@@ -32,6 +32,7 @@ class Scored:
     missing: list[str] = field(default_factory=list)
     reasons: list[str] = field(default_factory=list)
     min_years: int | None = None
+    parts: dict = field(default_factory=dict)  # points per factor, for the UI breakdown
 
 
 def location_ok(job: Job, cfg: dict) -> bool:
@@ -86,6 +87,8 @@ def score(job: Job, resume_skills: set[str], cfg: dict, yoe: float | None = None
     if NON_TECH.search(title):
         pts -= 30
 
+    title_pts = pts
+
     # Skill fit (0-50)
     analyze(job)
     job_skills = set(job.extra["skills"])
@@ -101,6 +104,8 @@ def score(job: Job, resume_skills: set[str], cfg: dict, yoe: float | None = None
     else:  # no description: judge on title only, give neutral-ish credit
         pts += min(18 + 6 * len(overlap), 30)
         s.reasons.append("title only, no description")
+
+    skill_pts = pts - title_pts
 
     # Experience fit (-45 .. +15)
     if yoe is None:
@@ -132,6 +137,8 @@ def score(job: Job, resume_skills: set[str], cfg: dict, yoe: float | None = None
             pts += 5
             s.reasons.append("0-1 yrs ok")
 
+    exp_pts = pts - title_pts - skill_pts
+
     # Recency (0-5)
     if job.posted:
         try:
@@ -141,6 +148,8 @@ def score(job: Job, resume_skills: set[str], cfg: dict, yoe: float | None = None
             pass
 
     s.score = max(0, min(100, round(pts)))
+    s.parts = {"skills": round(skill_pts), "title": round(title_pts), "experience": round(exp_pts),
+               "recency": round(pts - title_pts - skill_pts - exp_pts)}
     return s
 
 

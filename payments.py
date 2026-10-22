@@ -12,7 +12,7 @@ import time
 
 import requests
 
-from db import conn
+from db import conn, track
 
 PLANS = {
     "pro_month":   {"name": "Pro · Monthly",   "amount": 19900, "days": 30},
@@ -74,6 +74,7 @@ def _grant(order_id: str, payment_id: str) -> bool:
         db.execute("UPDATE users SET pro_until=? WHERE id=?", (start + days * 86400, row["user_id"]))
         db.execute("UPDATE payments SET status='paid', payment_id=? WHERE order_id=?", (payment_id, order_id))
         db.execute("COMMIT")
+        track("purchase", user_id=row["user_id"], amount=row["amount"], utm=row["plan"])
         return True
     except Exception:
         db.execute("ROLLBACK")

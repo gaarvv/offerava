@@ -1,0 +1,34 @@
+# Fly.io (~$2-4/month): fly launch --copy-config --no-deploy
+#   fly volumes create data --region bom --size 1
+#   fly secrets set RAZORPAY_KEY_ID=... RAZORPAY_KEY_SECRET=... SITE_URL=https://yourdomain ADMIN_EMAILS=you@gmail.com
+#   fly deploy
+#   fly certs add yourdomain.in     (then add the DNS records it prints)
+app = "hireorbit"
+primary_region = "bom"   # Mumbai
+
+[build]
+
+[env]
+  DB_PATH = "/data/app.db"
+  SECURE_COOKIES = "1"
+  REFRESH_HOURS = "6"
+  ENABLE_LINKEDIN = "0"
+
+[mounts]
+  source = "data"
+  destination = "/data"
+
+[http_service]
+  internal_port = 8000
+  force_https = true
+  auto_stop_machines = "off"   # must stay up: the scraper runs in the background
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    path = "/api/health"
+    interval = "30s"
+    timeout = "5s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"

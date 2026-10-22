@@ -1,0 +1,30 @@
+# Any Linux server (Oracle Cloud free VM, Hetzner, DigitalOcean...):
+#   1. Point your domain's A record at the server's public IP.
+#   2. cp .env.example .env  and fill it in (set SITE_URL and DOMAIN, remove DEMO_PAYMENTS).
+#   3. docker compose --env-file .env -f deploy/docker-compose.yml up -d --build   (from the repo root)
+# Caddy gets and renews the HTTPS certificate for your domain automatically.
+services:
+  app:
+    build: ..
+    restart: unless-stopped
+    env_file: ../.env
+    environment:
+      DB_PATH: /data/app.db
+      SECURE_COOKIES: "1"
+    volumes:
+      - appdata:/data
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in .env, e.g. hireorbit.in}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddydata:/data
+    depends_on: [app]
+
+volumes:
+  appdata:
+  caddydata:

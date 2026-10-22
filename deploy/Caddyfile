@@ -1,0 +1,7 @@
+{$DOMAIN}, www.{$DOMAIN} {
+	encode zstd gzip
+	@www host www.{$DOMAIN}
+	redir @www https://{$DOMAIN}{uri} permanent
+	header /static/* Cache-Control "public, max-age=3600"
+	reverse_proxy app:8000
+}

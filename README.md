@@ -28,17 +28,33 @@ The server also refreshes the job pool in the background every `REFRESH_HOURS`.
 
 Matching runs against the cached pool, so a user's matches come back in milliseconds.
 
-## Deploy (Render)
+## Deploy (cheapest first)
 
-1. Render dashboard → **New → Blueprint** → pick this repo. `render.yaml` sets everything up
-   (Starter instance + 1 GB disk for the SQLite DB, Singapore region).
-2. Set `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` in the service's Environment tab.
-3. Settings → **Custom Domains** → add your domain, then add the CNAME record Render shows
-   at your registrar. HTTPS is automatic.
-4. Razorpay → Webhooks → `https://YOUR-DOMAIN/api/billing/webhook`, events `payment.captured`
-   and `order.paid`; put the secret in `RAZORPAY_WEBHOOK_SECRET`.
-5. Fill in the `[PLACEHOLDERS]` in `static/legal.html`. Razorpay checks for these pages
-   before activating live payments.
+| Option | Cost | Notes |
+|---|---|---|
+| **Oracle Cloud Always Free** (ARM VM) | ₹0 | 2 OCPU / 12 GB free since mid-2026; needs a card at signup; free ARM capacity can be "out of stock" in a region, retry or pick another |
+| **Fly.io**, Mumbai | ~$2–4/mo | `fly.toml` included, 512 MB machine + 1 GB volume |
+| Hetzner / DigitalOcean VPS | ~$4–6/mo | same Docker setup as Oracle |
+
+**Any VPS (Oracle free / Hetzner / DO):** install Docker, clone the repo, `cp .env.example .env`
+and fill it in (set `DOMAIN`, `SITE_URL`, `ADMIN_EMAILS`, Razorpay keys; delete `DEMO_PAYMENTS`),
+point your domain's A record at the server IP, then:
+
+```
+docker compose --env-file .env -f deploy/docker-compose.yml up -d --build
+```
+
+Caddy issues and renews HTTPS for your domain automatically. Open ports 80 and 443 in the
+cloud firewall (Oracle: VCN security list *and* the VM's iptables).
+
+**Fly.io:** see the commands at the top of `fly.toml`.
+
+**Domain:** a `.in` costs ~₹500–800/yr. Use Cloudflare for DNS (free); turn on Cloudflare Web
+Analytics there and put the token in `CF_ANALYTICS_TOKEN`.
+
+After deploying: Razorpay → Webhooks → `https://YOUR-DOMAIN/api/billing/webhook` (events
+`payment.captured`, `order.paid`), fill in `static/legal.html`, and submit `/sitemap.xml` in
+Google Search Console. See `GROWTH.md` for getting your first users.
 
 ## Notes
 

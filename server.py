@@ -25,13 +25,14 @@ import time
 from collections import defaultdict
 
 from fastapi import Depends, FastAPI, File, HTTPException, Request, Response, UploadFile
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+import growth
 import jobstore
 import payments
-from db import conn
+from db import conn, track
 from scorer import rank
 from skills import extract_skills
 from sources import log
@@ -43,6 +44,7 @@ REFRESH_HOURS = float(os.environ.get("REFRESH_HOURS", "6"))
 ENABLE_LINKEDIN = os.environ.get("ENABLE_LINKEDIN", "0") == "1"
 SECURE_COOKIES = os.environ.get("SECURE_COOKIES", "0") == "1"
 ADMIN_TOKEN = os.environ.get("ADMIN_TOKEN", "")
+ADMIN_EMAILS = {e.strip().lower() for e in os.environ.get("ADMIN_EMAILS", "").split(",") if e.strip()}
 SESSION_DAYS = 30
 MAX_UPLOAD = 5 * 1024 * 1024
 
@@ -57,6 +59,10 @@ def _scheduler() -> None:
                 jobstore.refresh(CFG, linkedin=ENABLE_LINKEDIN)
         except Exception as e:  # keep the loop alive no matter what a source does
             log(f"refresh failed: {e!r}")
+        try:
+            growth.maybe_send_daily()
+        except Exception as e:
+            log(f"telegram digest failed: {e!r}")
         time.sleep(300)
 
 
@@ -115,6 +121,14 @@ def is_pro(user) -> bool:
     return (user["pro_until"] or 0) > time.time()
 
 
+def is_admin(user) -> bool:
+    return user["email"].lower() in ADMIN_EMAILS
+
+
+def _visitor(request: Request) -> str:
+    return re.sub(r"[^A-Za-z0-9_-]", "", request.headers.get("X-Visitor", ""))[:64]
+
+
 _attempts: dict[str, list[float]] = defaultdict(list)
 
 
@@ -154,6 +168,7 @@ def signup(body: SignupIn, request: Request, response: Response):
     except Exception:
         raise HTTPException(409, "An account with this email already exists")
     _start_session(response, cur.lastrowid)
+    track("signup", visitor=_visitor(request), user_id=cur.lastrowid)
     return {"ok": True}
 
 
@@ -184,7 +199,7 @@ def me(user=Depends(current_user)):
         "pro": is_pro(user), "pro_until": user["pro_until"],
         "resume": {"filename": r["filename"], "skills": json.loads(r["skills"] or "[]"),
                    "updated": r["updated"]} if r and r["skills"] else None,
-        "free_limit": FREE_LIMIT,
+        "free_limit": FREE_LIMIT, "admin": is_admin(user),
     }
 
 
@@ -235,6 +250,7 @@ async def upload_resume(file: UploadFile = File(...), user=Depends(current_user)
     if len(text.strip()) < 50:
         raise HTTPException(400, "That file has almost no text (scanned image?). Upload a text-based PDF.")
     skills = _save_resume(user["id"], file.filename or "resume", text)
+    track("resume_upload", user_id=user["id"])
     return {"skills": skills}
 
 
@@ -273,6 +289,7 @@ def put_builder(body: BuilderIn, user=Depends(current_user)):
         raise HTTPException(413, "Resume is too large")
     if body.use_for_matching:
         skills = _save_resume(user["id"], "Built with HireOrbit", _builder_text(body.data), raw)
+        track("resume_built", user_id=user["id"])
     else:
         conn().execute("""INSERT INTO resumes(user_id, builder, updated) VALUES(?,?,?)
                           ON CONFLICT(user_id) DO UPDATE SET builder=excluded.builder""",
@@ -301,6 +318,7 @@ def matches(user=Depends(current_user)):
         "title": s.job.title, "company": s.job.company, "location": s.job.location,
         "posted": s.job.posted[:10], "source": s.job.source, "url": s.job.url,
         "min_years": s.min_years, "matched": s.matched, "missing": s.missing, "reasons": s.reasons,
+        "parts": s.parts,
     } for s in visible]
     db.executemany("INSERT OR IGNORE INTO seen(user_id, job_key) VALUES(?,?)",
                    [(user["id"], j["key"]) for j in jobs])
@@ -347,6 +365,7 @@ def order(body: OrderIn, user=Depends(current_user)):
         raise HTTPException(503, "Payments aren't set up yet")
     _rate_limit(f"order:{user['id']}", limit=20)
     o = payments.create_order(user["id"], body.plan)
+    track("checkout_start", user_id=user["id"], utm=body.plan, amount=o["amount"])
     return {**o, "email": user["email"], "name": user["name"]}
 
 
@@ -393,6 +412,104 @@ def legal():
     return FileResponse(HERE / "static" / "legal.html")
 
 
+# ----------------------------------------------------------------------------- analytics
+class TrackIn(BaseModel):
+    path: str = Field(default="", max_length=200)
+    ref: str = Field(default="", max_length=300)
+    utm: str = Field(default="", max_length=120)
+
+
+@app.post("/api/track")
+def track_pageview(body: TrackIn, request: Request):
+    _rate_limit(f"track:{request.client.host if request.client else ''}", limit=300, window=600)
+    ref = re.sub(r"^https?://(www\.)?", "", body.ref).split("/")[0]
+    host = request.headers.get("host", "")
+    track("pageview", visitor=_visitor(request), path=body.path, ref="" if ref == host else ref, utm=body.utm)
+    return {"ok": True}
+
+
+@app.get("/api/admin/stats")
+def admin_stats(days: int = 30, user=Depends(current_user)):
+    if not is_admin(user):
+        raise HTTPException(403, "Admins only")
+    days = max(1, min(days, 365))
+    db, now = conn(), time.time()
+    since = now - days * 86400
+
+    def count(sql, *args):
+        return db.execute(sql, args).fetchone()[0] or 0
+
+    def window(d):
+        t = now - d * 86400
+        return {
+            "visitors": count("SELECT COUNT(DISTINCT visitor) FROM events WHERE kind='pageview' AND visitor!='' AND ts>=?", t),
+            "pageviews": count("SELECT COUNT(*) FROM events WHERE kind='pageview' AND ts>=?", t),
+            "signups": count("SELECT COUNT(*) FROM users WHERE created>=?", t),
+            "uploads": count("SELECT COUNT(DISTINCT user_id) FROM events WHERE kind IN ('resume_upload','resume_built') AND ts>=?", t),
+            "checkouts": count("SELECT COUNT(DISTINCT user_id) FROM events WHERE kind='checkout_start' AND ts>=?", t),
+            "buyers": count("SELECT COUNT(DISTINCT user_id) FROM payments WHERE status='paid' AND created>=?", t),
+            "revenue": count("SELECT SUM(amount) FROM payments WHERE status='paid' AND created>=?", t),
+        }
+
+    ist = "'unixepoch','+5 hours','+30 minutes'"
+    daily: dict[str, dict] = {}
+    for r in db.execute(f"SELECT date(ts,{ist}) d, COUNT(DISTINCT visitor) n FROM events "
+                        "WHERE kind='pageview' AND ts>=? GROUP BY d", (since,)):
+        daily.setdefault(r["d"], {})["visitors"] = r["n"]
+    for r in db.execute(f"SELECT date(created,{ist}) d, COUNT(*) n FROM users WHERE created>=? GROUP BY d", (since,)):
+        daily.setdefault(r["d"], {})["signups"] = r["n"]
+    for r in db.execute(f"SELECT date(created,{ist}) d, SUM(amount) n FROM payments "
+                        "WHERE status='paid' AND created>=? GROUP BY d", (since,)):
+        daily.setdefault(r["d"], {})["revenue"] = r["n"]
+    series = []
+    for i in range(days - 1, -1, -1):
+        d = time.strftime("%Y-%m-%d", time.gmtime(now + 19800 - i * 86400))
+        x = daily.get(d, {})
+        series.append({"date": d, "visitors": x.get("visitors", 0), "signups": x.get("signups", 0),
+                       "revenue": x.get("revenue", 0)})
+
+    def top(col):
+        return [dict(r) for r in db.execute(
+            f"SELECT {col} AS name, COUNT(DISTINCT visitor) AS visitors FROM events "
+            f"WHERE kind='pageview' AND ts>=? AND {col}!='' GROUP BY {col} ORDER BY visitors DESC LIMIT 8", (since,))]
+
+    return {
+        "today": window(1), "week": window(7), "period": window(days), "days": days, "series": series,
+        "referrers": top("ref"), "campaigns": top("utm"), "pages": top("path"),
+        "payments": [dict(r) for r in db.execute(
+            "SELECT p.created, p.plan, p.amount, p.status, u.email FROM payments p JOIN users u ON u.id=p.user_id "
+            "ORDER BY p.created DESC LIMIT 12")],
+        "recent_users": [dict(r) for r in db.execute(
+            "SELECT email, created, pro_until FROM users ORDER BY created DESC LIMIT 10")],
+        "totals": {"users": count("SELECT COUNT(*) FROM users"),
+                   "pro": count("SELECT COUNT(*) FROM users WHERE pro_until>?", now),
+                   "revenue": count("SELECT SUM(amount) FROM payments WHERE status='paid'")},
+    }
+
+
+# ----------------------------------------------------------------------------- public SEO pages
+@app.get("/jobs", response_class=HTMLResponse)
+def seo_index():
+    return growth.render_page(None)
+
+
+@app.get("/jobs/{slug}", response_class=HTMLResponse)
+def seo_page(slug: str):
+    if slug not in growth.categories():
+        raise HTTPException(404)
+    return growth.render_page(slug)
+
+
+@app.get("/sitemap.xml")
+def sitemap():
+    return Response(growth.sitemap(), media_type="application/xml")
+
+
+@app.get("/robots.txt", response_class=PlainTextResponse)
+def robots():
+    return f"User-agent: *\nAllow: /\nDisallow: /api/\nSitemap: {growth.SITE_URL}/sitemap.xml\n"
+
+
 @app.get("/api/sample")
 def sample():
     """A few fresh entry-level titles for the landing page carousel (no descriptions, no URLs)."""
@@ -411,8 +528,24 @@ def sample():
     return {"jobs": out}
 
 
+def _analytics_snippet() -> str:
+    """Optional third-party analytics, switched on by env vars."""
+    out = []
+    if cid := os.environ.get("CLARITY_ID"):  # Microsoft Clarity: free heatmaps + session recordings
+        out.append("<script>(function(c,l,a,r,i,t,y){c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};"
+                   "t=l.createElement(r);t.async=1;t.src='https://www.clarity.ms/tag/'+i;y=l.getElementsByTagName(r)[0];"
+                   f"y.parentNode.insertBefore(t,y);}})(window,document,'clarity','script',{json.dumps(cid)});</script>")
+    if tok := os.environ.get("CF_ANALYTICS_TOKEN"):  # Cloudflare Web Analytics: free, cookieless
+        beacon = json.dumps({"token": tok}).replace('"', "&quot;")
+        out.append(f'<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon="{beacon}"></script>')
+    return "\n".join(out)
+
+
+_INDEX = (HERE / "static" / "index.html").read_text(encoding="utf-8").replace("<!--ANALYTICS-->", _analytics_snippet())
+
+
 @app.get("/{path:path}")
 def spa(path: str):
     if path.startswith("api/"):
         raise HTTPException(404)
-    return FileResponse(HERE / "static" / "index.html", headers={"Cache-Control": "no-cache"})
+    return HTMLResponse(_INDEX, headers={"Cache-Control": "no-cache"})

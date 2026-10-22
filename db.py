@@ -2,6 +2,7 @@
 import os
 import sqlite3
 import threading
+import time
 from pathlib import Path
 
 DB_PATH = Path(os.environ.get("DB_PATH", Path(__file__).parent / "data" / "app.db"))
@@ -27,6 +28,11 @@ CREATE TABLE IF NOT EXISTS payments (
     plan TEXT, amount INTEGER, status TEXT, created REAL
 );
 CREATE TABLE IF NOT EXISTS seen (user_id INTEGER, job_key TEXT, PRIMARY KEY (user_id, job_key));
+CREATE TABLE IF NOT EXISTS events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, kind TEXT, visitor TEXT, user_id INTEGER,
+    path TEXT, ref TEXT, utm TEXT, amount INTEGER
+);
+CREATE INDEX IF NOT EXISTS events_ts ON events(ts);
 """
 
 
@@ -51,3 +57,10 @@ def get_meta(k: str, default: str | None = None) -> str | None:
 
 def set_meta(k: str, v: str) -> None:
     conn().execute("INSERT INTO meta(k, v) VALUES(?, ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (k, v))
+
+
+def track(kind: str, *, visitor: str = "", user_id: int | None = None, path: str = "", ref: str = "",
+          utm: str = "", amount: int | None = None) -> None:
+    """First-party analytics event (pageview, signup, resume_upload, checkout_start, purchase...)."""
+    conn().execute("INSERT INTO events(ts, kind, visitor, user_id, path, ref, utm, amount) VALUES(?,?,?,?,?,?,?,?)",
+                   (time.time(), kind, visitor[:64], user_id, path[:200], ref[:200], utm[:120], amount))

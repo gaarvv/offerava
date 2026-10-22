@@ -14,8 +14,24 @@ const store = {
 };
 
 /* ------------------------------------------------------------------ api */
+const VISITOR = (() => {
+  let v = store.get('ho.vid', null);
+  if (!v) { v = (crypto.randomUUID?.() || String(Math.random()).slice(2)).replace(/-/g, ''); store.set('ho.vid', v); }
+  return v;
+})();
+const FIRST = (() => {  // referrer + utm of the landing visit, sent once
+  const q = new URLSearchParams(location.search);
+  return { ref: document.referrer, utm: [q.get('utm_source'), q.get('utm_medium'), q.get('utm_campaign')].filter(Boolean).join(' / ') };
+})();
+let tracked = false;
+function trackView() {
+  const body = { path: (location.hash || '#/').split('?')[0].slice(0, 200), ref: tracked ? '' : FIRST.ref, utm: tracked ? '' : FIRST.utm };
+  tracked = true;
+  api('/api/track', { method: 'POST', json: body }).catch(() => {});
+}
+
 async function api(path, opts = {}) {
-  const init = { credentials: 'same-origin', ...opts, headers: { ...(opts.headers || {}) } };
+  const init = { credentials: 'same-origin', ...opts, headers: { 'X-Visitor': VISITOR, ...(opts.headers || {}) } };
   if (opts.json !== undefined) { init.body = JSON.stringify(opts.json); init.headers['Content-Type'] = 'application/json'; }
   const r = await fetch(path, init);
   let data = null;
@@ -45,7 +61,7 @@ function toast(msg) {
 function renderNav() {
   const me = state.me, route = location.hash || '#/';
   const links = me
-    ? [['#/matches', 'Matches'], ['#/builder', 'Resume builder'], ['#/billing', 'Billing'], ['#/settings', 'Settings']]
+    ? [['#/matches', 'Matches'], ['#/builder', 'Resume builder'], ['#/billing', 'Billing'], ['#/settings', 'Settings'], ...(me.admin ? [['#/admin', 'Dashboard']] : [])]
     : [['#/', 'Home'], ['#/#how', 'How it works'], ['#/#pricing', 'Pricing'], ['#/#faq', 'FAQ']];
   $('#navLinks').innerHTML = links.map(([h, t]) => `<a href="${h}" class="${route === h ? 'on' : ''}">${t}</a>`).join('');
   $('#navCta').innerHTML = me
@@ -61,16 +77,14 @@ document.addEventListener('click', e => {
 
 /* ------------------------------------------------------------------ shared 3D helpers */
 function tiltify(root = document) {
+  // Spotlight border + glow that follows the cursor on [data-spot] cards.
   if (!fine || reduce) return;
-  $$('[data-tilt]', root).forEach(el => {
-    const max = +el.dataset.tilt || 8, base = getComputedStyle(el).transform;
-    const keep = base && base !== 'none' ? base + ' ' : '';
+  $$('[data-spot]', root).forEach(el => {
+    if (!el.querySelector(':scope > .spot-glow')) el.insertAdjacentHTML('afterbegin', '<span class="spot-glow"></span>');
     el.addEventListener('pointermove', e => {
-      const r = el.getBoundingClientRect(), x = (e.clientX - r.left) / r.width - .5, y = (e.clientY - r.top) / r.height - .5;
-      el.style.transition = 'transform .08s linear';
-      el.style.transform = `${keep}rotateY(${x * max * 2}deg) rotateX(${-y * max * 2}deg) translateZ(14px)`;
+      const r = el.getBoundingClientRect();
+      el.style.setProperty('--mx', e.clientX - r.left + 'px'); el.style.setProperty('--my', e.clientY - r.top + 'px');
     });
-    el.addEventListener('pointerleave', () => { el.style.transition = ''; el.style.transform = ''; });
   });
 }
 let revealIO;
@@ -173,7 +187,7 @@ async function renderLanding() {
       ${[['Upload or build', 'Drop in a PDF or DOCX, or build a polished resume right here. We pick out your skills automatically.'],
          ['We scan & score', 'Thousands of fresh openings, each scored 0–100 on skills, seniority and recency.'],
          ['Apply with focus', 'Open your best matches, see the gaps, fix your resume, repeat. New jobs are flagged every visit.']]
-        .map(([t, d], i) => `<div class="step reveal" data-tilt="7" style="--d:${i * .12}s"><div class="num">0${i + 1}</div><h3>${t}</h3><p>${d}</p></div>`).join('')}
+        .map(([t, d], i) => `<div class="step reveal" data-spot style="--d:${i * .12}s"><div class="num">0${i + 1}</div><h3>${t}</h3><p>${d}</p></div>`).join('')}
     </div>
   </div></section>
 
@@ -187,7 +201,7 @@ async function renderLanding() {
     <div class="eyebrow reveal">Features</div>
     <h2 class="reveal">Built for people who’d rather <span class="grad-text">be interviewing.</span></h2>
     <p class="section-lead reveal">Everything you need between “I need a job” and “I got the offer”.</p>
-    <div class="features">${FEATURES.map(([i, t, d], k) => `<div class="feature reveal" data-tilt="9" style="--d:${(k % 3) * .1}s"><div class="ico">${i}</div><h3>${t}</h3><p>${d}</p></div>`).join('')}</div>
+    <div class="features">${FEATURES.map(([i, t, d], k) => `<div class="feature reveal" data-spot style="--d:${(k % 3) * .1}s"><div class="ico">${i}</div><h3>${t}</h3><p>${d}</p></div>`).join('')}</div>
   </div></section>
 
   <section class="block" id="pricing"><div class="wrap">
@@ -206,7 +220,7 @@ async function renderLanding() {
     <div class="eyebrow reveal" style="text-align:center">FAQ</div>
     <h2 class="reveal" style="text-align:center">Questions, answered.</h2>
     <div class="faq reveal">${FAQ.map(([q, a]) => `<details><summary>${q}</summary><p>${a}</p></details>`).join('')}</div>
-    <div class="cta-band reveal" data-tilt="3">
+    <div class="cta-band reveal" data-spot>
       <h2>Your next offer is <span class="grad-text">already posted.</span></h2>
       <p class="section-lead" style="margin:0 auto 24px">Find it in under a minute.</p>
       <button class="btn primary lg" data-auth="signup">Get my matches →</button>
@@ -234,7 +248,7 @@ async function renderLanding() {
 
 function planCard(p, per, yes, no = [], tag) {
   const free = !p.amount;
-  return `<div class="plan reveal ${tag ? 'hot' : ''}" data-tilt="6">
+  return `<div class="plan reveal ${tag ? 'hot' : ''}" data-spot>
     ${tag ? `<span class="tag">${tag}</span>` : ''}
     <h3>${esc(free ? 'Free' : p.name)}</h3>
     <div class="price">${free ? '₹0' : inr(p.amount)}<small>${free ? 'forever' : '/ ' + per}</small></div>
@@ -262,6 +276,9 @@ function footerHTML() {
 const tierColor = s => s >= 70 ? 'var(--hi)' : s >= 50 ? 'var(--mid)' : 'var(--lo)';
 const ago = d => { if (!d) return ''; const n = Math.round((Date.now() - new Date(d)) / 864e5); return n <= 0 ? 'today' : n === 1 ? 'yesterday' : `${n}d ago`; };
 const saved = new Set(store.get('ho.saved', [])), applied = new Set(store.get('ho.applied', []));
+const hue = s => [...String(s)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
+const initials = s => (String(s).replace(/[^A-Za-z0-9 ]/g, ' ').trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('') || '?').toUpperCase();
+const logoHTML = (co, lg) => `<span class="logo ${lg ? 'lg' : ''}" style="--h:${hue(co)}" aria-hidden="true">${esc(initials(co))}</span>`;
 
 async function renderMatches() {
   Scene.setMode('app');
@@ -275,136 +292,135 @@ async function renderMatches() {
   view.innerHTML = `<div class="app wrap page-in">
     <div class="app-head">
       <div><h1>Hi${me.name ? ', ' + esc(me.name.split(' ')[0]) : ''}. <span class="grad-text">${d.total} jobs fit you.</span></h1>
-      <div class="sub">Ranked against ${me.resume?.skills.length || 0} skills from <b>${esc(me.resume?.filename || 'your resume')}</b> · index of ${d.pool_size.toLocaleString('en-IN')} jobs · matched in ${d.ms} ms</div></div>
+      <div class="sub">Ranked against ${me.resume?.skills.length || 0} skills from <b>${esc(me.resume?.filename || 'your resume')}</b>, matched in ${d.ms} ms</div></div>
       <div class="right"><label class="btn sm" style="cursor:pointer">Replace resume<input type="file" accept=".pdf,.docx,.txt" hidden id="reup"></label>
       <a class="btn sm" href="#/builder">Edit in builder</a></div>
     </div>
-    <div class="stats">
-      ${[['Matches', d.total], ['Strong fits (70+)', d.strong], ['New for you', fresh], ['Jobs in index', d.pool_size]]
-        .map(([l, v], i) => `<div class="stat" style="--d:${i * .08}s" data-tilt="10"><span>${l}</span><b data-n="${v}">0</b></div>`).join('')}
+    <div class="kpis">
+      ${[[d.total, 'matches'], [d.strong, 'strong fits (70+)'], [fresh, 'new since last visit'], [d.pool_size, 'jobs in the index']]
+        .map(([v, l]) => `<div class="kpi"><b data-n="${v}">0</b><span>${l}</span></div>`).join('')}
     </div>
-    ${d.gaps.length ? `<div class="panel" style="margin-bottom:6px"><h3>Skills your best matches want that aren’t on your resume</h3>
-      <div class="gap">${d.gaps.map(([s, n]) => `<button data-s="${esc(s)}">${esc(s)}<i>${n}</i></button>`).join('')}</div></div>` : ''}
-    <div class="bar">
-      <input type="search" id="q" placeholder="Search title, company, city, skill…" aria-label="Search">
-      <div class="seg" id="seg"><button data-v="all" class="on">All</button><button data-v="new">New</button><button data-v="saved">★ Saved</button><button data-v="applied">Applied</button></div>
-      <select id="sort" aria-label="Sort"><option value="score">Best match</option><option value="posted">Newest</option><option value="company">Company A–Z</option></select>
-      <label class="range">Min <input type="range" id="min" min="0" max="100" value="0"><b id="minv">0</b></label>
-      <span class="count" id="count"></span>
+    ${d.gaps.length ? `<div class="gaps-row">Skills your matches ask for that aren’t on your resume:
+      <div class="gap">${d.gaps.slice(0, 10).map(([s, n]) => `<button data-s="${esc(s)}" title="Show jobs asking for ${esc(s)}">${esc(s)}<i>${n}</i></button>`).join('')}</div></div>` : ''}
+    <div class="jobs-layout">
+      <section class="jobs-list" aria-label="Job matches">
+        <div class="jl-bar">
+          <input type="search" class="input" id="q" placeholder="Search title, company, city, skill" aria-label="Search">
+          <div class="tabs" id="tabs" role="tablist">${[['all', 'All'], ['new', 'New'], ['saved', 'Saved'], ['applied', 'Applied']]
+            .map(([v, t], i) => `<button data-v="${v}" class="${i ? '' : 'on'}" role="tab">${t}</button>`).join('')}</div>
+          <select id="sort" class="input" aria-label="Sort"><option value="score">Best match</option><option value="posted">Newest</option><option value="company">Company A–Z</option></select>
+        </div>
+        <div class="jl-count" id="count"></div>
+        <div id="rows"></div>
+      </section>
+      <aside class="job-detail" id="detail" aria-live="polite"></aside>
     </div>
-    <section class="grid" id="grid"></section>
   </div>`;
-  $$('.stat b').forEach(b => countUp(b, +b.dataset.n));
-  tiltify();
+  $$('.kpi b').forEach(b => countUp(b, +b.dataset.n, 900));
   $('#reup').onchange = e => uploadResume(e.target.files[0]);
-  let seg = 'all';
-  $('#seg').onclick = e => { const b = e.target.closest('button'); if (!b) return; seg = b.dataset.v; $$('#seg button').forEach(x => x.classList.toggle('on', x === b)); draw(); };
-  ['q', 'sort', 'min'].forEach(id => $('#' + id).addEventListener('input', draw));
+
+  let tab = 'all', list = [], sel = null;
+  $('#tabs').onclick = e => { const b = e.target.closest('button'); if (!b) return; tab = b.dataset.v; $$('#tabs button').forEach(x => x.classList.toggle('on', x === b)); draw(); };
+  ['q', 'sort'].forEach(id => $('#' + id).addEventListener('input', draw));
   $('.gap')?.addEventListener('click', e => { const b = e.target.closest('button'); if (b) { $('#q').value = b.dataset.s; draw(); } });
 
   function draw() {
-    const q = $('#q').value.trim().toLowerCase(), min = +$('#min').value, sort = $('#sort').value;
-    $('#minv').textContent = min;
-    const list = d.jobs.filter(j => j.score >= min &&
-      (seg === 'all' || (seg === 'new' && j.new) || (seg === 'saved' && saved.has(j.key)) || (seg === 'applied' && applied.has(j.key))) &&
+    const q = $('#q').value.trim().toLowerCase(), sort = $('#sort').value;
+    list = d.jobs.filter(j =>
+      (tab === 'all' || (tab === 'new' && j.new) || (tab === 'saved' && saved.has(j.key)) || (tab === 'applied' && applied.has(j.key))) &&
       (!q || [j.title, j.company, j.location, j.source, ...j.matched, ...j.missing].join(' ').toLowerCase().includes(q)))
       .sort(sort === 'posted' ? (a, b) => (b.posted || '').localeCompare(a.posted || '') : sort === 'company' ? (a, b) => a.company.localeCompare(b.company) : (a, b) => b.score - a.score);
-    $('#count').textContent = `${list.length} shown`;
-    $('#grid').innerHTML = (list.length ? list.map(cardHTML).join('') : '<div class="empty">No jobs match these filters.</div>') + (d.locked ? lockedHTML(d) : '');
-    animateCards();
-    $('#grid [data-plan]')?.addEventListener('click', () => { location.hash = '#/billing'; });
+    $('#count').textContent = `${list.length} ${list.length === 1 ? 'job' : 'jobs'}${d.locked ? ` · ${d.locked} more with Pro` : ''}`;
+    $('#rows').innerHTML = (list.length ? list.map(rowHTML).join('') : '<div class="jd-empty">No jobs match these filters.</div>') + (d.locked && tab === 'all' && !q ? lockedHTML(d) : '');
+    $('#rows .unlock .btn')?.addEventListener('click', () => { location.hash = '#/billing'; });
+    if (!list.some(j => j.key === sel)) sel = list[0]?.key ?? null;
+    select(sel, false);
   }
+
+  function select(key, open = true) {
+    sel = key;
+    $$('.jrow').forEach(r => { const on = r.dataset.k === key; r.classList.toggle('on', on); r.setAttribute('aria-selected', on); });
+    const j = d.jobs.find(x => x.key === key);
+    $('#detail').innerHTML = j ? detailHTML(j) : '<div class="jd-empty">Pick a job to see why it matches.</div>';
+    if (j) requestAnimationFrame(() => { const v = $('#detail .big-ring .val'); if (v) v.style.strokeDashoffset = v.dataset.off; $$('#detail .fill').forEach(f => f.style.width = f.dataset.w); });
+    if (open && innerWidth <= 900 && j) $('#detail').classList.add('open');
+  }
+
+  $('#rows').addEventListener('click', e => { const r = e.target.closest('.jrow'); if (r) select(r.dataset.k); });
+  $('#detail').addEventListener('click', e => {
+    const act = e.target.closest('[data-act]')?.dataset.act;
+    if (act === 'close') return $('#detail').classList.remove('open');
+    if (act !== 'save' && act !== 'applied') return;
+    const set = act === 'save' ? saved : applied;
+    set.has(sel) ? set.delete(sel) : set.add(sel);
+    store.set(act === 'save' ? 'ho.saved' : 'ho.applied', [...set]);
+    select(sel, false);
+  });
+  // j/k or arrow keys move through the list
+  view.onkeydown = e => {
+    if (!$('#rows') || e.target.matches('input, textarea, select')) return;
+    const dir = { ArrowDown: 1, j: 1, ArrowUp: -1, k: -1 }[e.key];
+    if (!dir || !list.length) return;
+    e.preventDefault();
+    const i = Math.max(0, Math.min(list.length - 1, list.findIndex(x => x.key === sel) + dir));
+    select(list[i].key, false);
+    const row = $(`.jrow[data-k="${CSS.escape(list[i].key)}"]`);
+    row?.focus({ preventScroll: true }); row?.scrollIntoView({ block: 'nearest' });
+  };
   draw();
 }
 
-function cardHTML(j, i) {
-  const off = 163.4 - 163.4 * j.score / 100;
-  return `<article class="card" data-k="${esc(j.key)}" style="--d:${(i % 9) * .06}s;--edge:${tierColor(j.score)}">
-  <div class="tilt"><div class="flip">
-    <div class="face front"><div class="glare"></div>
-      <div class="top">
-        <div class="ring" data-off="${off}"><svg width="60" height="60"><circle class="track" cx="30" cy="30" r="26"/><circle class="val" cx="30" cy="30" r="26"/></svg><b>${j.score}</b></div>
-        <div style="min-width:0"><div class="title">${esc(j.title)}</div><div class="co">${esc(j.company)}</div></div>
-      </div>
-      <div class="meta"><span>📍 ${esc(j.location || '—')}</span>${j.posted ? `<span>🕒 ${ago(j.posted)}</span>` : ''}${j.min_years != null ? `<span>⏳ ${j.min_years}+ yrs</span>` : ''}</div>
-      <div class="chips">${j.matched.slice(0, 8).map(s => `<span class="chip">${esc(s)}</span>`).join('')}</div>
-      <div class="foot">
-        ${j.new ? '<span class="badge">NEW</span>' : ''}
-        <button class="icon-btn ${saved.has(j.key) ? 'on' : ''}" data-act="save" title="Save" aria-label="Save">★</button>
-        <button class="icon-btn ${applied.has(j.key) ? 'on' : ''}" data-act="applied" title="Mark applied" aria-label="Mark applied">✓</button>
-        <span class="src">${esc(j.source)}</span>
-        <a class="btn sm primary" href="${esc(j.url)}" target="_blank" rel="noopener" data-act="open">Apply ↗</a>
-      </div>
-    </div>
-    <div class="face back"><div class="glare"></div>
-      <div class="title" style="-webkit-line-clamp:1">${esc(j.title)}</div>
-      <div class="co" style="margin-bottom:10px">${esc(j.company)}${j.posted ? ' · ' + esc(j.posted) : ''}</div>
-      <div class="scroll">
-        ${j.reasons.length ? `<div class="why">Why this score: ${esc(j.reasons.join(' · '))}</div>` : ''}
-        <h4>You have (${j.matched.length})</h4>
-        <div class="chips">${j.matched.map(s => `<span class="chip">${esc(s)}</span>`).join('') || '<span class="co">—</span>'}</div>
-        <h4>They also want (${j.missing.length})</h4>
-        <div class="chips">${j.missing.map(s => `<span class="chip miss">${esc(s)}</span>`).join('') || '<span class="co">Nothing extra 🎉</span>'}</div>
-      </div>
-      <div class="foot"><span class="src" style="margin-left:0">Click to flip back</span>
-        <a class="btn sm primary" style="margin-left:auto" href="${esc(j.url)}" target="_blank" rel="noopener" data-act="open">Open posting ↗</a></div>
-    </div>
-  </div></div></article>`;
+function rowHTML(j, i) {
+  return `<button class="jrow" data-k="${esc(j.key)}" style="--d:${Math.min(i, 12) * .03}s" role="option">
+    ${logoHTML(j.company)}
+    <span style="min-width:0">
+      <span class="jtitle">${esc(j.title)}</span>
+      <span class="jsub">${esc(j.company)}${j.location ? ' · ' + esc(j.location) : ''}${j.posted ? ' · ' + ago(j.posted) : ''}</span>
+      <span class="jtags">${j.matched.slice(0, 3).map(s => `<span class="chip">${esc(s)}</span>`).join('')}${j.missing.length ? `<span class="chip miss">+${j.missing.length} to learn</span>` : ''}</span>
+    </span>
+    <span class="jscore"><span class="pill" style="--t:${tierColor(j.score)}">${j.score}%</span>${j.new ? '<span class="newdot">NEW</span>' : ''}${applied.has(j.key) ? '<span class="newdot" style="color:var(--hi)">APPLIED</span>' : ''}</span>
+  </button>`;
 }
 
-function lockedHTML(d) {
-  return `<div class="locked">
-    <div class="deck">${d.locked_scores.slice(0, 5).map((s, i) => {
-      const a = (i - 2) * 9;
-      return `<div class="ghost" style="--d:${i * .3}s;transform:rotate(${a}deg) translateX(${(i - 2) * 70}px) translateZ(${-Math.abs(i - 2) * 40}px)">
-        <div class="mini-ring" style="--s:${s}"><span>${s}</span></div><div style="flex:1"><i style="width:80%"></i><i style="width:55%"></i></div></div>`;
-    }).join('')}</div>
-    <h3>${d.locked} more matches are waiting</h3>
-    <p>Including scores up to ${d.locked_scores[0] ?? ''}. Unlock every match, all resume templates and NEW-job flags.</p>
-    <button class="btn primary lg" data-plan="1">Unlock with Pro →</button>
+function detailHTML(j) {
+  const C = 2 * Math.PI * 44, p = j.parts || {};
+  const bars = [['Skills', p.skills, 50], ['Role fit', p.title, 25], ['Experience', p.experience, 15], ['Freshness', p.recency, 5]];
+  const why = [
+    j.matched.length && `You have ${j.matched.length} of the skills this posting mentions.`,
+    ...j.reasons.map(r => ({ 'title match': 'The title matches roles you’re targeting.', 'entry-level title': 'It’s an entry-level role.', 'senior title': 'It’s a senior role, so it ranks lower for you.', '0-1 yrs ok': 'It accepts 0–1 years of experience.', 'title only, no description': 'Scored from the title only; the full description wasn’t available.' }[r] || (r.startsWith('needs') ? `It asks for ${r.slice(6)} of experience.` : r))),
+  ].filter(Boolean);
+  return `<div class="jd-in">
+    <button class="icon-btn sheet-close" data-act="close" aria-label="Close">✕</button>
+    <div class="jd-head">${logoHTML(j.company, true)}<div style="min-width:0"><h2>${esc(j.title)}</h2><div class="co">${esc(j.company)}</div></div></div>
+    <div class="jd-meta">${j.location ? `<span>${esc(j.location)}</span>` : ''}${j.posted ? `<span>Posted ${ago(j.posted)}</span>` : ''}${j.min_years != null ? `<span>${j.min_years}+ yrs asked</span>` : ''}<span>via ${esc(j.source)}</span></div>
+    <div class="jd-actions">
+      <a class="btn primary" href="${esc(j.url)}" target="_blank" rel="noopener">Apply on ${esc(j.source === 'LinkedIn' ? 'LinkedIn' : 'company site')} ↗</a>
+      <button class="btn ${saved.has(j.key) ? 'on' : ''}" data-act="save">${saved.has(j.key) ? '★ Saved' : '☆ Save'}</button>
+      <button class="btn" data-act="applied">${applied.has(j.key) ? '✓ Applied' : 'Mark applied'}</button>
+    </div>
+    <div class="jd-sec"><h4>Match breakdown</h4><div class="breakdown">
+      <div class="big-ring" style="--t:${tierColor(j.score)}"><svg width="104" height="104"><circle class="track" cx="52" cy="52" r="44"/>
+        <circle class="val" cx="52" cy="52" r="44" stroke-dasharray="${C}" stroke-dashoffset="${C}" data-off="${C * (1 - j.score / 100)}"/></svg><b>${j.score}</b><small>match</small></div>
+      <div class="bars">${bars.map(([l, v = 0, max]) => `<div class="barrow"><span>${l}</span><div class="track"><div class="fill ${v < 0 ? 'neg' : ''}" style="width:0" data-w="${Math.min(100, Math.abs(v) / max * 100)}%"></div></div><b>${l === 'Experience' && v > 0 ? '+' : ''}${v}</b></div>`).join('')}</div>
+    </div></div>
+    ${why.length ? `<div class="jd-sec"><h4>Why it’s here</h4><ul class="why-list">${why.map(w => `<li>${esc(w)}</li>`).join('')}</ul></div>` : ''}
+    <div class="jd-sec"><h4>Skills you have · ${j.matched.length}</h4><div class="chips">${j.matched.map(s => `<span class="chip">${esc(s)}</span>`).join('') || '<span class="hint">None detected in the posting.</span>'}</div></div>
+    <div class="jd-sec"><h4>Skills to add · ${j.missing.length}</h4><div class="chips">${j.missing.map(s => `<span class="chip miss">${esc(s)}</span>`).join('') || '<span class="hint">Nothing missing. Apply with confidence.</span>'}</div>
+      ${j.missing.length ? `<p class="hint" style="margin:12px 0 0">Know any of these? <a href="#/builder" style="color:var(--c)">Add them in the resume builder</a> and your scores update.</p>` : ''}</div>
   </div>`;
 }
 
-let cardIO;
-function animateCards() {
-  const show = c => { c.classList.add('in'); const r = $('.ring', c); $('.val', r).style.strokeDashoffset = r.dataset.off; };
-  if (reduce || !('IntersectionObserver' in window)) return $$('.card').forEach(show);
-  cardIO ??= new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { show(e.target); cardIO.unobserve(e.target); } }), { threshold: .1 });
-  $$('.card').forEach(c => cardIO.observe(c));
-}
-
-view.addEventListener('click', e => {
-  const card = e.target.closest('.card'); if (!card) return;
-  const act = e.target.closest('[data-act]')?.dataset.act;
-  if (act === 'open') return;
-  if (act === 'save' || act === 'applied') {
-    const set = act === 'save' ? saved : applied, k = card.dataset.k;
-    set.has(k) ? set.delete(k) : set.add(k);
-    store.set(act === 'save' ? 'ho.saved' : 'ho.applied', [...set]);
-    e.target.closest('button').classList.toggle('on', set.has(k));
-    return;
-  }
-  card.classList.toggle('flipped');
-});
-if (fine && !reduce) {
-  view.addEventListener('pointermove', e => {
-    const card = e.target.closest('.card'); if (!card) return;
-    const t = $('.tilt', card), r = card.getBoundingClientRect();
-    const x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
-    t.style.transition = 'transform .08s linear';
-    t.style.transform = `rotateY(${(x - .5) * 20}deg) rotateX(${(.5 - y) * 16}deg) translateZ(24px)`;
-    $$('.face', card).forEach(f => { f.style.setProperty('--gx', x * 100 + '%'); f.style.setProperty('--gy', y * 100 + '%'); f.style.setProperty('--ang', Math.atan2(y - .5, x - .5) * 57.3 + 'deg'); });
-  });
-  view.addEventListener('pointerout', e => {
-    const card = e.target.closest('.card'); if (!card || card.contains(e.relatedTarget)) return;
-    const t = $('.tilt', card); t.style.transition = ''; t.style.transform = '';
-  });
+function lockedHTML(d) {
+  const fake = d.locked_scores.slice(0, 4).map((s, i) => rowHTML({ key: 'locked' + i, score: s, title: 'Software Engineer, Platform', company: 'Hidden company ' + i,
+    location: 'Bengaluru, India', posted: '', matched: ['React', 'Node.js', 'SQL'], missing: [], new: false }, 0)).join('');
+  return `<div class="locked-rows">${fake}<div class="unlock"><h3>${d.locked} more matches</h3>
+    <p>Scores up to ${d.locked_scores[0] ?? ''}%. Unlock all of them with Pro.</p><button class="btn primary">Unlock with Pro →</button></div></div>`;
 }
 
 /* ------------------------------------------------------------------ upload */
 function renderUpload() {
   view.innerHTML = `<div class="app wrap page-in" style="max-width:820px">
-    <div class="drop" id="drop" data-tilt="4">
+    <div class="drop" id="drop" data-spot>
       <div class="paper"><div></div><div></div><div><i></i><i></i><i style="width:80%"></i><i></i><i style="width:65%"></i><i></i><i style="width:70%"></i></div></div>
       <h2>Drop your resume to see your matches</h2>
       <p>PDF, DOCX or TXT, up to 5 MB. We only read the text to find your skills.</p>
@@ -693,12 +709,110 @@ function renderSettings() {
   };
 }
 
+/* ------------------------------------------------------------------ admin dashboard */
+const fmtINR = paise => '₹' + Math.round(paise / 100).toLocaleString('en-IN');
+const fmtN = n => (n || 0).toLocaleString('en-IN');
+const pct = (a, b) => b ? Math.round(a / b * 1000) / 10 + '%' : '–';
+
+async function renderAdmin(days = 30) {
+  Scene.setMode('app');
+  if (!state.me?.admin) { location.hash = '#/matches'; return; }
+  view.innerHTML = `<div class="app wrap page-in"><div class="spinner"></div></div>`;
+  let d;
+  try { d = await api('/api/admin/stats?days=' + days); } catch (e) { return authFail(e); }
+  const P = d.period, T = d.today;
+  const funnel = [['Visitors', P.visitors], ['Signed up', P.signups], ['Added a resume', P.uploads], ['Started checkout', P.checkouts], ['Paid', P.buyers]];
+  const table = (rows, cols) => rows.length
+    ? `<table class="tbl"><thead><tr>${cols.map(c => `<th${c[2] ? ' class="num"' : ''}>${c[0]}</th>`).join('')}</tr></thead>
+       <tbody>${rows.map(r => `<tr>${cols.map(c => `<td${c[2] ? ' class="num"' : ''}>${c[1](r)}</td>`).join('')}</tr>`).join('')}</tbody></table>`
+    : '<p class="hint">No data yet.</p>';
+  const when = ts => new Date(ts * 1000).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+
+  view.innerHTML = `<div class="app wrap page-in">
+    <div class="app-head"><div><h1>Dashboard</h1><div class="sub">${fmtN(d.totals.users)} users · ${fmtN(d.totals.pro)} on Pro · ${fmtINR(d.totals.revenue)} lifetime revenue</div></div>
+      <div class="right"><div class="tabs" id="range">${[7, 30, 90].map(n => `<button data-d="${n}" class="${n === days ? 'on' : ''}">${n} days</button>`).join('')}</div></div></div>
+
+    <div class="tiles">
+      ${[['Visitors', fmtN(P.visitors), `${fmtN(T.visitors)} today`],
+         ['Signups', fmtN(P.signups), `${pct(P.signups, P.visitors)} of visitors`],
+         ['Paying customers', fmtN(P.buyers), `${pct(P.buyers, P.signups)} of signups`],
+         ['Revenue', fmtINR(P.revenue), `${fmtINR(T.revenue)} today`]]
+        .map(([l, v, s]) => `<div class="tile"><span>${l}</span><b>${v}</b><small>${s}</small></div>`).join('')}
+    </div>
+
+    <div class="charts">
+      <figure class="chart-card"><figcaption>Daily visitors</figcaption><div class="chart" data-k="visitors"></div></figure>
+      <figure class="chart-card"><figcaption>Daily signups</figcaption><div class="chart" data-k="signups"></div></figure>
+      <figure class="chart-card"><figcaption>Daily revenue</figcaption><div class="chart" data-k="revenue" data-money="1"></div></figure>
+    </div>
+
+    <div class="admin-grid">
+      <section class="panel"><h3>Conversion funnel · last ${days} days</h3>
+        <div class="funnel">${funnel.map(([l, v], i) => `<div class="frow"><span>${l}</span>
+          <div class="ftrack"><div class="ffill" style="width:${funnel[0][1] ? Math.max(2, v / funnel[0][1] * 100) : 0}%"></div></div>
+          <b>${fmtN(v)}</b><small>${i ? pct(v, funnel[i - 1][1]) : ''}</small></div>`).join('')}</div>
+        <p class="hint" style="margin:12px 0 0">The % on each step is conversion from the step above. The biggest drop is where to focus.</p></section>
+      <section class="panel"><h3>Where visitors come from</h3>
+        ${table(d.referrers, [['Referrer', r => esc(r.name)], ['Visitors', r => fmtN(r.visitors), 1]])}
+        <h3 style="margin-top:18px">Campaigns (utm_source)</h3>
+        ${table(d.campaigns, [['Campaign', r => esc(r.name)], ['Visitors', r => fmtN(r.visitors), 1]])}</section>
+      <section class="panel"><h3>Recent payments</h3>
+        ${table(d.payments, [['When', r => when(r.created)], ['Customer', r => esc(r.email)], ['Plan', r => esc(r.plan)],
+          ['Status', r => `<span class="st ${r.status === 'paid' ? 'ok' : ''}">${r.status === 'paid' ? '● Paid' : '○ ' + esc(r.status)}</span>`], ['Amount', r => fmtINR(r.amount), 1]])}</section>
+      <section class="panel"><h3>Newest users</h3>
+        ${table(d.recent_users, [['Email', r => esc(r.email)], ['Joined', r => when(r.created)], ['Plan', r => r.pro_until * 1000 > Date.now() ? 'Pro' : 'Free']])}
+        <h3 style="margin-top:18px">Top pages</h3>
+        ${table(d.pages, [['Page', r => esc(r.name)], ['Visitors', r => fmtN(r.visitors), 1]])}</section>
+    </div>
+    <p class="hint" style="margin-top:20px">Card and UPI settlements, refunds and payouts live in your Razorpay dashboard. Heatmaps and session recordings are in Microsoft Clarity once <code>CLARITY_ID</code> is set.</p>
+  </div>`;
+
+  $('#range').onclick = e => { const b = e.target.closest('button'); if (b) renderAdmin(+b.dataset.d); };
+  $$('.chart').forEach(el => barChart(el, d.series, el.dataset.k, el.dataset.money ? fmtINR : fmtN));
+}
+
+/* Single-series bar chart: thin bars, rounded data-ends, recessive grid, hover tooltip. */
+function barChart(el, series, key, fmt) {
+  const W = Math.max(280, Math.round(el.clientWidth || 640)), H = 190, L = 44, B = 24, T = 10, R = 6;
+  const vals = series.map(s => s[key] || 0), max = Math.max(1, ...vals);
+  const nice = (() => { const m = Math.pow(10, Math.floor(Math.log10(max))); return Math.ceil(max / m) * m; })();
+  const n = series.length, slot = (W - L - R) / n, bw = Math.max(2, Math.min(18, slot - 2));
+  const y = v => H - B - (v / nice) * (H - B - T);
+  const ticks = [0, nice / 2, nice];
+  const bar = (v, i) => {
+    const x = L + i * slot + (slot - bw) / 2, top = y(v), h = H - B - top;
+    if (v <= 0) return '';
+    const r = Math.min(4, bw / 2, h);
+    return `<path d="M${x},${H - B}V${top + r}q0,-${r} ${r},-${r}h${bw - 2 * r}q${r},0 ${r},${r}V${H - B}Z"/>`;
+  };
+  const step = Math.ceil(n / 6);
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${esc(key)} per day">
+    ${ticks.map(t => `<line x1="${L}" x2="${W - R}" y1="${y(t)}" y2="${y(t)}" class="grid"/><text x="${L - 8}" y="${y(t) + 4}" class="ax" text-anchor="end">${fmt(t)}</text>`).join('')}
+    <g class="bars">${vals.map(bar).join('')}</g>
+    ${series.map((s, i) => i % step === 0 || i === n - 1 ? `<text x="${L + i * slot + slot / 2}" y="${H - 6}" class="ax" text-anchor="middle">${s.date.slice(8)}/${s.date.slice(5, 7)}</text>` : '').join('')}
+    <g class="hits">${series.map((s, i) => `<rect x="${L + i * slot}" y="${T}" width="${slot}" height="${H - B - T}" data-i="${i}"/>`).join('')}</g>
+  </svg><div class="tip" hidden></div>`;
+  const tip = $('.tip', el), svg = $('svg', el);
+  svg.addEventListener('pointermove', e => {
+    const r = e.target.closest('rect'); if (!r) return;
+    const s = series[+r.dataset.i];
+    $$('.hits rect', el).forEach(x => x.classList.toggle('on', x === r));
+    tip.hidden = false;
+    tip.innerHTML = `<b>${fmt(s[key] || 0)}</b><span>${new Date(s.date).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}</span>`;
+    const box = el.getBoundingClientRect();
+    tip.style.left = Math.min(box.width - 120, Math.max(0, e.clientX - box.left + 12)) + 'px';
+    tip.style.top = Math.max(0, e.clientY - box.top - 46) + 'px';
+  });
+  svg.addEventListener('pointerleave', () => { tip.hidden = true; $$('.hits rect', el).forEach(x => x.classList.remove('on')); });
+}
+
 /* ------------------------------------------------------------------ router */
-const PRIVATE = { '#/matches': renderMatches, '#/builder': renderBuilder, '#/billing': renderBilling, '#/settings': renderSettings };
+const PRIVATE = { '#/matches': renderMatches, '#/builder': renderBuilder, '#/billing': renderBilling, '#/settings': renderSettings, '#/admin': () => renderAdmin() };
 async function route() {
   const h = location.hash || '#/';
   const base = h.split('#').slice(0, 2).join('#');
   renderNav();
+  trackView();
   if (PRIVATE[base]) {
     if (!state.me) { location.hash = '#/'; openAuth('login'); return; }
     scrollTo(0, 0); return PRIVATE[base]();
