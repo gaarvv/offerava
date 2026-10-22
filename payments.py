@@ -15,10 +15,14 @@ import requests
 from db import conn, track
 
 PLANS = {
-    "pro_month":   {"name": "Pro · Monthly",   "amount": 19900, "days": 30},
-    "pro_quarter": {"name": "Pro · 3 Months",  "amount": 49900, "days": 90},
-    "pro_year":    {"name": "Pro · Yearly",    "amount": 149900, "days": 365},
+    "pro_week":    {"name": "Sprint · 7 days",           "amount": 9900,   "days": 7},
+    "pro_season":  {"name": "Placement season · 90 days", "amount": 29900,  "days": 90},
+    "pro_year":    {"name": "Pro · 1 year",              "amount": 99900,  "days": 365},
+    # Retired plans: kept so orders created before the switch can still be fulfilled by the webhook.
+    "pro_month":   {"name": "Pro · Monthly",   "amount": 19900, "days": 30, "retired": True},
+    "pro_quarter": {"name": "Pro · 3 Months",  "amount": 49900, "days": 90, "retired": True},
 }
+PUBLIC_PLANS = {k: v for k, v in PLANS.items() if not v.get("retired")}
 
 KEY_ID = os.environ.get("RAZORPAY_KEY_ID", "")
 KEY_SECRET = os.environ.get("RAZORPAY_KEY_SECRET", "")
@@ -61,18 +65,16 @@ def _grant(order_id: str, payment_id: str) -> bool:
     db = conn()
     db.execute("BEGIN IMMEDIATE")
     try:
-        row = db.execute("SELECT * FROM payments WHERE order_id=?", (order_id,)).fetchone()
+        # Claiming the order and extending in single statements keeps concurrent verify + webhook calls safe.
+        row = db.execute("UPDATE payments SET status='paid', payment_id=? WHERE order_id=? AND status!='paid' "
+                         "RETURNING user_id, plan, amount", (payment_id, order_id)).fetchone()
         if not row:
-            db.execute("ROLLBACK")
-            return False
-        if row["status"] == "paid":
+            exists = db.execute("SELECT 1 FROM payments WHERE order_id=?", (order_id,)).fetchone()
             db.execute("COMMIT")
-            return True
-        days = PLANS[row["plan"]]["days"]
-        user = db.execute("SELECT pro_until FROM users WHERE id=?", (row["user_id"],)).fetchone()
-        start = max(time.time(), user["pro_until"] or 0)
-        db.execute("UPDATE users SET pro_until=? WHERE id=?", (start + days * 86400, row["user_id"]))
-        db.execute("UPDATE payments SET status='paid', payment_id=? WHERE order_id=?", (payment_id, order_id))
+            return bool(exists)
+        now, days = time.time(), PLANS[row["plan"]]["days"]
+        db.execute("UPDATE users SET pro_until=(CASE WHEN pro_until > ? THEN pro_until ELSE ? END) + ? WHERE id=?",
+                   (now, now, days * 86400, row["user_id"]))
         db.execute("COMMIT")
         track("purchase", user_id=row["user_id"], amount=row["amount"], utm=row["plan"])
         return True

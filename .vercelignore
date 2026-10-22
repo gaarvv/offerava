@@ -1,0 +1,15 @@
+.env
+.git
+data/
+results/
+__pycache__/
+*.pyc
+.venv/
+deploy/
+Dockerfile
+fly.toml
+.env.local
+.vercel
+.agents/
+.claude/
+skills-lock.json

@@ -1,0 +1,17 @@
+# Second daily job refresh (Vercel Hobby allows one cron run a day; this adds the evening run).
+# Needs a repository secret CRON_SECRET with the same value as on Vercel.
+name: Refresh jobs
+on:
+  schedule:
+    - cron: "30 13 * * *"   # 19:00 IST
+  workflow_dispatch:
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Call the refresh endpoint
+        run: |
+          curl -fsS --max-time 310 -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
+            "${SITE_URL:-https://offerorbit.vercel.app}/api/cron/refresh"
+        env:
+          SITE_URL: ${{ vars.SITE_URL }}

@@ -1,4 +1,4 @@
-"""HireOrbit web app: accounts, resume upload/builder, instant job matching, Razorpay billing.
+"""OfferOrbit web app: accounts, resume upload/builder, instant job matching, Razorpay billing.
 
 Run locally:   uvicorn server:app --reload
 Env vars:      see .env.example
@@ -29,24 +29,33 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTex
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+import ai
+import alerts
+import ats
+import emailer
 import growth
 import jobstore
 import payments
-from db import conn, track
+from db import conn, ist_day, track
 from scorer import rank
 from skills import extract_skills
 from sources import log
 
 HERE = Path(__file__).parent
 CFG = json.loads((HERE / "config.json").read_text(encoding="utf-8"))
-FREE_LIMIT = int(os.environ.get("FREE_MATCHES", "5"))
+FREE_ATS_PER_DAY = int(os.environ.get("FREE_ATS_PER_DAY", "3"))
+FREE_TAILORS = int(os.environ.get("FREE_TAILORS", "1"))       # lifetime trial of the Pro tailoring
+PRO_TAILORS_PER_DAY = int(os.environ.get("PRO_TAILORS_PER_DAY", "25"))  # cost guard
+TRACK_STATUSES = ("saved", "applied", "interview", "offer", "rejected")
 REFRESH_HOURS = float(os.environ.get("REFRESH_HOURS", "6"))
 ENABLE_LINKEDIN = os.environ.get("ENABLE_LINKEDIN", "0") == "1"
 SECURE_COOKIES = os.environ.get("SECURE_COOKIES", "0") == "1"
 ADMIN_TOKEN = os.environ.get("ADMIN_TOKEN", "")
 ADMIN_EMAILS = {e.strip().lower() for e in os.environ.get("ADMIN_EMAILS", "").split(",") if e.strip()}
 SESSION_DAYS = 30
-MAX_UPLOAD = 5 * 1024 * 1024
+MAX_UPLOAD = 4 * 1024 * 1024  # Vercel rejects request bodies over 4.5 MB
+ON_VERCEL = bool(os.environ.get("VERCEL"))
+CRON_SECRET = os.environ.get("CRON_SECRET", "")
 
 
 
@@ -63,18 +72,23 @@ def _scheduler() -> None:
             growth.maybe_send_daily()
         except Exception as e:
             log(f"telegram digest failed: {e!r}")
+        try:
+            alerts.send_due(CFG)
+        except Exception as e:
+            log(f"job alerts failed: {e!r}")
         time.sleep(300)
 
 
 @asynccontextmanager
 async def lifespan(_app):
     conn()
-    if os.environ.get("DISABLE_SCHEDULER") != "1":
+    # Serverless instances freeze between requests, so on Vercel the refresh runs from Vercel Cron.
+    if os.environ.get("DISABLE_SCHEDULER") != "1" and not ON_VERCEL:
         threading.Thread(target=_scheduler, daemon=True).start()
     yield
 
 
-app = FastAPI(title="HireOrbit", docs_url=None, redoc_url=None, lifespan=lifespan)
+app = FastAPI(title="OfferOrbit", docs_url=None, redoc_url=None, lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
 
 
@@ -156,6 +170,34 @@ class LoginIn(BaseModel):
 EMAIL_RX = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
+def _new_token(user_id: int, kind: str, hours: float) -> str:
+    t = secrets.token_urlsafe(32)
+    db = conn()
+    db.execute("DELETE FROM tokens WHERE user_id=? AND kind=?", (user_id, kind))
+    db.execute("INSERT INTO tokens(token, user_id, kind, expires) VALUES(?,?,?,?)",
+               (_tok_hash(t), user_id, kind, time.time() + hours * 3600))
+    return t
+
+
+def _use_token(t: str, kind: str) -> int:
+    """Consume a one-time token, returning its user id. Raises 400 if it's wrong or expired."""
+    row = conn().execute("DELETE FROM tokens WHERE token=? AND kind=? RETURNING user_id, expires",
+                         (_tok_hash(t or ""), kind)).fetchone()
+    if not row or row["expires"] < time.time():
+        raise HTTPException(400, "This link has expired or was already used. Request a new one.")
+    return row["user_id"]
+
+
+def _send_verify(user_id: int, email: str) -> bool:
+    if not emailer.enabled():
+        return False
+    t = _new_token(user_id, "verify", 72)
+    return emailer.send(email, "Confirm your email for OfferOrbit",
+                        "<p>Confirm your email so we can send you job alerts and let you reset your password.</p>"
+                        + emailer.button(f"{growth.SITE_URL}/#/verify?t={t}", "Confirm my email")
+                        + "<p style='color:#6b7080'>The link works for 3 days.</p>")
+
+
 @app.post("/api/signup")
 def signup(body: SignupIn, request: Request, response: Response):
     _rate_limit(f"signup:{request.client.host if request.client else ''}")
@@ -163,12 +205,13 @@ def signup(body: SignupIn, request: Request, response: Response):
     if not EMAIL_RX.match(email):
         raise HTTPException(400, "Enter a valid email")
     try:
-        cur = conn().execute("INSERT INTO users(email, name, pw_hash, created) VALUES(?,?,?,?)",
-                             (email, body.name.strip(), _hash_pw(body.password), time.time()))
+        uid = conn().execute("INSERT INTO users(email, name, pw_hash, created) VALUES(?,?,?,?) RETURNING id",
+                             (email, body.name.strip(), _hash_pw(body.password), time.time())).fetchone()[0]
     except Exception:
         raise HTTPException(409, "An account with this email already exists")
-    _start_session(response, cur.lastrowid)
-    track("signup", visitor=_visitor(request), user_id=cur.lastrowid)
+    _start_session(response, uid)
+    track("signup", visitor=_visitor(request), user_id=uid)
+    _send_verify(uid, email)
     return {"ok": True}
 
 
@@ -191,6 +234,91 @@ def logout(request: Request, response: Response):
     return {"ok": True}
 
 
+class ForgotIn(BaseModel):
+    email: str = Field(max_length=200)
+
+
+@app.post("/api/password/forgot")
+def forgot(body: ForgotIn, request: Request):
+    """Answers the same way whether or not the account exists, so it can't be used to probe emails."""
+    email = body.email.strip().lower()
+    _rate_limit(f"forgot:{request.client.host if request.client else ''}", limit=5)
+    _rate_limit(f"forgot:{email}", limit=3, window=3600)
+    if not emailer.enabled():
+        raise HTTPException(503, "Password reset by email isn't switched on yet. Write to us from the Contact page.")
+    row = conn().execute("SELECT id FROM users WHERE email=?", (email,)).fetchone()
+    if row:
+        t = _new_token(row["id"], "reset", 1)
+        emailer.send(email, "Reset your OfferOrbit password",
+                     "<p>Someone (hopefully you) asked to reset your password.</p>"
+                     + emailer.button(f"{growth.SITE_URL}/#/reset?t={t}", "Choose a new password")
+                     + "<p style='color:#6b7080'>The link works for 1 hour. If you didn't ask, ignore this email.</p>")
+    return {"ok": True}
+
+
+class ResetIn(BaseModel):
+    token: str = Field(max_length=200)
+    password: str = Field(min_length=8, max_length=200)
+
+
+@app.post("/api/password/reset")
+def reset_password(body: ResetIn, response: Response):
+    uid = _use_token(body.token, "reset")
+    db = conn()
+    # The link came from their inbox, so the email is confirmed too. Old sessions end everywhere.
+    db.execute("UPDATE users SET pw_hash=?, verified=1 WHERE id=?", (_hash_pw(body.password), uid))
+    db.execute("DELETE FROM sessions WHERE user_id=?", (uid,))
+    _start_session(response, uid)
+    return {"ok": True}
+
+
+class ChangePwIn(BaseModel):
+    current: str = Field(max_length=200)
+    password: str = Field(min_length=8, max_length=200)
+
+
+@app.post("/api/password/change")
+def change_password(body: ChangePwIn, request: Request, user=Depends(current_user)):
+    _rate_limit(f"pwchange:{user['id']}", limit=5)
+    if not _check_pw(body.current, user["pw_hash"]):
+        raise HTTPException(400, "Your current password is wrong")
+    db = conn()
+    db.execute("UPDATE users SET pw_hash=? WHERE id=?", (_hash_pw(body.password), user["id"]))
+    # Log out every other device; keep this one.
+    db.execute("DELETE FROM sessions WHERE user_id=? AND token!=?",
+               (user["id"], _tok_hash(request.cookies.get("sid", ""))))
+    return {"ok": True}
+
+
+class TokenIn(BaseModel):
+    token: str = Field(max_length=200)
+
+
+@app.post("/api/verify")
+def verify_email(body: TokenIn):
+    conn().execute("UPDATE users SET verified=1 WHERE id=?", (_use_token(body.token, "verify"),))
+    return {"ok": True}
+
+
+@app.post("/api/verify/send")
+def resend_verify(user=Depends(current_user)):
+    _rate_limit(f"verify:{user['id']}", limit=3, window=3600)
+    if user["verified"]:
+        return {"ok": True, "already": True}
+    if not _send_verify(user["id"], user["email"]):
+        raise HTTPException(503, "Email isn't switched on yet")
+    return {"ok": True}
+
+
+def _usage(user_id: int) -> dict:
+    db, day = conn(), time.time() - 86400
+
+    def n(kind: str, since: float = 0) -> int:
+        return db.execute("SELECT COUNT(*) FROM events WHERE user_id=? AND kind=? AND ts>=?",
+                          (user_id, kind, since)).fetchone()[0]
+    return {"ats_today": n("ats_check", day), "tailor_today": n("tailor", day), "tailor_total": n("tailor")}
+
+
 @app.get("/api/me")
 def me(user=Depends(current_user)):
     r = conn().execute("SELECT filename, skills, updated FROM resumes WHERE user_id=?", (user["id"],)).fetchone()
@@ -199,18 +327,31 @@ def me(user=Depends(current_user)):
         "pro": is_pro(user), "pro_until": user["pro_until"],
         "resume": {"filename": r["filename"], "skills": json.loads(r["skills"] or "[]"),
                    "updated": r["updated"]} if r and r["skills"] else None,
-        "free_limit": FREE_LIMIT, "admin": is_admin(user),
+        "admin": is_admin(user), "grad_year": user["grad_year"], "verified": bool(user["verified"]),
+        "alerts": user["alerts"] is None or bool(user["alerts"]),
+        "prefs": json.loads(user["prefs"] or "{}"),
+        "limits": {"ats_per_day": FREE_ATS_PER_DAY, "free_tailors": FREE_TAILORS,
+                   "pro_tailors_per_day": PRO_TAILORS_PER_DAY},
+        "usage": _usage(user["id"]),
+        "features": {"email": emailer.enabled(), "ai": ai.enabled()},
     }
 
 
 class SettingsIn(BaseModel):
     yoe: float = Field(ge=0, le=40)
     name: str = Field(default="", max_length=100)
+    grad_year: int | None = Field(default=None, ge=2015, le=2035)
+    alerts: bool = True
+    prefs: dict = Field(default_factory=dict)
 
 
 @app.patch("/api/settings")
 def settings(body: SettingsIn, user=Depends(current_user)):
-    conn().execute("UPDATE users SET yoe=?, name=? WHERE id=?", (body.yoe, body.name.strip(), user["id"]))
+    cities = body.prefs.get("cities", [])
+    prefs = {"cities": [str(c)[:40] for c in cities][:10] if isinstance(cities, list) else [],
+             "remote": bool(body.prefs.get("remote", True))}
+    conn().execute("UPDATE users SET yoe=?, name=?, grad_year=?, alerts=?, prefs=? WHERE id=?",
+                   (body.yoe, body.name.strip(), body.grad_year, int(body.alerts), json.dumps(prefs), user["id"]))
     return {"ok": True}
 
 
@@ -230,7 +371,7 @@ def _save_resume(user_id: int, filename: str, text: str, builder: str | None = N
 async def upload_resume(file: UploadFile = File(...), user=Depends(current_user)):
     data = await file.read(MAX_UPLOAD + 1)
     if len(data) > MAX_UPLOAD:
-        raise HTTPException(413, "File too large (max 5 MB)")
+        raise HTTPException(413, "File too large (max 4 MB)")
     name = (file.filename or "resume").lower()
     try:
         if name.endswith(".pdf"):
@@ -288,7 +429,7 @@ def put_builder(body: BuilderIn, user=Depends(current_user)):
     if len(raw) > 200_000:
         raise HTTPException(413, "Resume is too large")
     if body.use_for_matching:
-        skills = _save_resume(user["id"], "Built with HireOrbit", _builder_text(body.data), raw)
+        skills = _save_resume(user["id"], "Built with OfferOrbit", _builder_text(body.data), raw)
         track("resume_built", user_id=user["id"])
     else:
         conn().execute("""INSERT INTO resumes(user_id, builder, updated) VALUES(?,?,?)
@@ -299,41 +440,47 @@ def put_builder(body: BuilderIn, user=Depends(current_user)):
 
 
 # ----------------------------------------------------------------------------- matches
+def _eligible(batches: list[int], grad_year: int | None) -> bool | None:
+    """True/False when the posting names graduation batches and we know the user's; None otherwise."""
+    return (grad_year in batches) if batches and grad_year else None
+
+
 @app.get("/api/matches")
 def matches(user=Depends(current_user)):
-    r = conn().execute("SELECT skills FROM resumes WHERE user_id=?", (user["id"],)).fetchone()
+    db = conn()
+    r = db.execute("SELECT skills FROM resumes WHERE user_id=?", (user["id"],)).fetchone()
     pool = jobstore.pool()
-    meta = {"pool_size": len(pool), "last_refresh": jobstore.last_refresh(), "pro": is_pro(user)}
+    meta = {"pool_size": len(pool), "last_refresh": jobstore.last_refresh(), "pro": is_pro(user),
+            "companies": len({j.company for j in pool})}
     if not r or not r["skills"]:
-        return {**meta, "need_resume": True, "jobs": [], "locked": 0}
+        return {**meta, "need_resume": True, "jobs": []}
 
     t0 = time.perf_counter()
-    ranked = rank(pool, set(json.loads(r["skills"])), CFG, yoe=user["yoe"], limit=300)
-    db = conn()
+    ranked = rank(pool, set(json.loads(r["skills"])), CFG, yoe=user["yoe"], limit=400)
     seen = {row["job_key"] for row in db.execute("SELECT job_key FROM seen WHERE user_id=?", (user["id"],))}
-
-    visible = ranked if is_pro(user) else ranked[:FREE_LIMIT]
+    tracked = {row["job_key"]: row["status"] for row in
+               db.execute("SELECT job_key, status FROM tracker WHERE user_id=?", (user["id"],))}
     jobs = [{
         "key": s.job.key, "score": s.score, "new": s.job.key not in seen,
         "title": s.job.title, "company": s.job.company, "location": s.job.location,
         "posted": s.job.posted[:10], "source": s.job.source, "url": s.job.url,
         "min_years": s.min_years, "matched": s.matched, "missing": s.missing, "reasons": s.reasons,
-        "parts": s.parts,
-    } for s in visible]
-    db.executemany("INSERT OR IGNORE INTO seen(user_id, job_key) VALUES(?,?)",
-                   [(user["id"], j["key"]) for j in jobs])
+        "parts": s.parts, "level": s.job.extra.get("level", ""), "batches": s.job.extra.get("batches", []),
+        "eligible": _eligible(s.job.extra.get("batches", []), user["grad_year"]),
+        "status": tracked.get(s.job.key, ""),
+    } for s in ranked]
+    fresh = [(user["id"], j["key"]) for j in jobs if j["new"]]
+    if fresh:
+        db.executemany("INSERT OR IGNORE INTO seen(user_id, job_key) VALUES(?,?)", fresh)
 
-    # Skill gaps across the user's strong matches (computed from all, shown to everyone as a teaser).
+    # Skills that the user's good matches keep asking for: the "what to learn next" list.
     gaps: dict[str, int] = defaultdict(int)
     for s in ranked:
         if s.score >= 50:
             for k in s.missing:
                 gaps[k] += 1
     return {
-        **meta, "jobs": jobs,
-        "locked": len(ranked) - len(visible),
-        "locked_scores": [s.score for s in ranked[len(visible):len(visible) + 6]],
-        "total": len(ranked), "strong": sum(1 for s in ranked if s.score >= 70),
+        **meta, "jobs": jobs, "total": len(ranked), "strong": sum(1 for s in ranked if s.score >= 70),
         "gaps": sorted(gaps.items(), key=lambda kv: -kv[1])[:14],
         "ms": round((time.perf_counter() - t0) * 1000),
     }
@@ -342,15 +489,159 @@ def matches(user=Depends(current_user)):
 @app.get("/api/stats")
 def public_stats():
     pool = jobstore.pool()
-    return {"jobs": len(pool), "companies": len({j.company for j in pool}),
+    by_co: dict[str, int] = defaultdict(int)
+    for j in pool:
+        by_co[j.company] += 1
+    return {"jobs": len(pool), "companies": len(by_co),
+            "fresher": sum(1 for j in pool if j.extra.get("level") in ("intern", "fresher")),
+            "top_companies": [c for c, _ in sorted(by_co.items(), key=lambda kv: -kv[1])[:30]],
             "last_refresh": jobstore.last_refresh()}
+
+
+# ----------------------------------------------------------------------------- per-job tools
+class JobIn(BaseModel):
+    job_key: str = Field(max_length=300)
+
+
+def _job(key: str):
+    j = jobstore.get(key)
+    if not j:
+        raise HTTPException(404, "This job has closed or was removed from its board")
+    return j
+
+
+def _resume_text(user_id: int) -> str:
+    r = conn().execute("SELECT text FROM resumes WHERE user_id=?", (user_id,)).fetchone()
+    if not r or not (r["text"] or "").strip():
+        raise HTTPException(400, "Add your resume first")
+    return r["text"]
+
+
+@app.post("/api/jobs/ats")
+def job_ats(body: JobIn, user=Depends(current_user)):
+    if not is_pro(user) and _usage(user["id"])["ats_today"] >= FREE_ATS_PER_DAY:
+        raise HTTPException(402, f"You've used today's {FREE_ATS_PER_DAY} free ATS checks. Pro has unlimited checks.")
+    j = _job(body.job_key)
+    report = ats.check(_resume_text(user["id"]), j.title, j.description)
+    track("ats_check", user_id=user["id"])
+    return report
+
+
+@app.post("/api/jobs/tailor")
+def job_tailor(body: JobIn, user=Depends(current_user)):
+    used = _usage(user["id"])
+    if is_pro(user):
+        if used["tailor_today"] >= PRO_TAILORS_PER_DAY:
+            raise HTTPException(429, f"That's {PRO_TAILORS_PER_DAY} tailored resumes today. More tomorrow!")
+    elif used["tailor_total"] >= FREE_TAILORS:
+        raise HTTPException(402, "Tailored resumes and referral messages are part of Pro.")
+    _rate_limit(f"tailor:{user['id']}", limit=6, window=60)
+    j, text = _job(body.job_key), _resume_text(user["id"])
+    result, note = None, ""
+    if ai.enabled():
+        try:
+            result = ai.tailor(text, j.title, j.company, j.description, user["name"] or "").model_dump() | {"ai": True}
+        except Exception as e:  # any API problem: fall back to the rule-based version rather than failing
+            log(f"tailor failed for user {user['id']}: {e!r}")
+            note = "The AI writer is busy, so these are rule-based suggestions. Try again in a minute."
+    if result is None:
+        result = ats.drafts(text, j.title, j.company, j.description, user["name"] or "")
+    track("tailor", user_id=user["id"])
+    return {**result, "note": note, "job": {"title": j.title, "company": j.company}}
+
+
+# ----------------------------------------------------------------------------- application tracker
+class TrackerIn(BaseModel):
+    job_key: str = Field(max_length=300)
+    status: str = Field(max_length=20)       # one of TRACK_STATUSES, or "" to remove
+    note: str | None = Field(default=None, max_length=1000)
+
+
+@app.get("/api/tracker")
+def tracker_list(user=Depends(current_user)):
+    rows = conn().execute("SELECT job_key, status, title, company, url, note, updated FROM tracker WHERE user_id=? "
+                          "ORDER BY updated DESC", (user["id"],))
+    out = []
+    for r in rows:
+        j = jobstore.get(r["job_key"])
+        out.append({**dict(r), "open": j is not None, "location": j.location if j else "",
+                    "posted": j.posted if j else ""})
+    return {"items": out}
+
+
+@app.put("/api/tracker")
+def tracker_set(body: TrackerIn, user=Depends(current_user)):
+    db = conn()
+    if not body.status:
+        db.execute("DELETE FROM tracker WHERE user_id=? AND job_key=?", (user["id"], body.job_key))
+        return {"ok": True}
+    if body.status not in TRACK_STATUSES:
+        raise HTTPException(400, "Unknown status")
+    j = jobstore.get(body.job_key)
+    old = db.execute("SELECT title, company, url FROM tracker WHERE user_id=? AND job_key=?",
+                     (user["id"], body.job_key)).fetchone()
+    if not j and not old:
+        raise HTTPException(404, "This job has closed or was removed from its board")
+    title, company, url = (j.title, j.company, j.url) if j else (old["title"], old["company"], old["url"])
+    db.execute("""INSERT INTO tracker(user_id, job_key, status, title, company, url, note, updated) VALUES(?,?,?,?,?,?,?,?)
+                  ON CONFLICT(user_id, job_key) DO UPDATE SET status=excluded.status, updated=excluded.updated,
+                  note=COALESCE(excluded.note, tracker.note)""",
+               (user["id"], body.job_key, body.status, title, company, url, body.note, time.time()))
+    if body.status in ("applied", "interview", "offer"):
+        track(body.status, user_id=user["id"])
+    return {"ok": True}
+
+
+# ----------------------------------------------------------------------------- off-campus drives
+def _today_ist() -> str:
+    return time.strftime("%Y-%m-%d", time.gmtime(time.time() + 19800))
+
+
+@app.get("/api/drives")
+def drives():
+    rows = conn().execute("SELECT id, company, role, batches, location, ctc, deadline, url, notes FROM drives "
+                          "WHERE deadline='' OR deadline>=? ORDER BY CASE WHEN deadline='' THEN 1 ELSE 0 END, deadline",
+                          (_today_ist(),))
+    return {"drives": [dict(r) for r in rows]}
+
+
+class DriveIn(BaseModel):
+    company: str = Field(min_length=1, max_length=80)
+    role: str = Field(min_length=1, max_length=120)
+    batches: str = Field(default="", max_length=60)
+    location: str = Field(default="", max_length=80)
+    ctc: str = Field(default="", max_length=40)
+    deadline: str = Field(default="", pattern=r"^(\d{4}-\d{2}-\d{2})?$")
+    url: str = Field(pattern=r"^https://", max_length=500)
+    notes: str = Field(default="", max_length=300)
+
+
+def _admin(user):
+    if not is_admin(user):
+        raise HTTPException(403, "Admins only")
+
+
+@app.post("/api/admin/drives")
+def drive_add(body: DriveIn, user=Depends(current_user)):
+    _admin(user)
+    conn().execute("INSERT INTO drives(company, role, batches, location, ctc, deadline, url, notes, created) "
+                   "VALUES(?,?,?,?,?,?,?,?,?)", (body.company.strip(), body.role.strip(), body.batches.strip(),
+                   body.location.strip(), body.ctc.strip(), body.deadline, body.url.strip(), body.notes.strip(), time.time()))
+    return {"ok": True}
+
+
+@app.delete("/api/admin/drives/{drive_id}")
+def drive_delete(drive_id: int, user=Depends(current_user)):
+    _admin(user)
+    conn().execute("DELETE FROM drives WHERE id=?", (drive_id,))
+    return {"ok": True}
 
 
 # ----------------------------------------------------------------------------- billing
 @app.get("/api/plans")
 def plans():
-    return {"mode": payments.mode(), "free_limit": FREE_LIMIT,
-            "plans": [{"id": k, **v} for k, v in payments.PLANS.items()]}
+    return {"mode": payments.mode(), "limits": {"ats_per_day": FREE_ATS_PER_DAY, "free_tailors": FREE_TAILORS},
+            "plans": [{"id": k, **v} for k, v in payments.PUBLIC_PLANS.items()]}
 
 
 class OrderIn(BaseModel):
@@ -359,7 +650,7 @@ class OrderIn(BaseModel):
 
 @app.post("/api/billing/order")
 def order(body: OrderIn, user=Depends(current_user)):
-    if body.plan not in payments.PLANS:
+    if body.plan not in payments.PUBLIC_PLANS:
         raise HTTPException(400, "Unknown plan")
     if payments.mode() == "disabled":
         raise HTTPException(503, "Payments aren't set up yet")
@@ -398,8 +689,28 @@ async def razorpay_webhook(request: Request):
 def admin_refresh(request: Request):
     if not ADMIN_TOKEN or not secrets.compare_digest(request.headers.get("X-Admin-Token", ""), ADMIN_TOKEN):
         raise HTTPException(403)
+    if ON_VERCEL:  # a background thread would be frozen with the instance, so run it in the request
+        return jobstore.refresh(CFG, ENABLE_LINKEDIN, budget=240)
     threading.Thread(target=jobstore.refresh, args=(CFG, ENABLE_LINKEDIN), daemon=True).start()
     return {"started": True}
+
+
+@app.get("/api/cron/refresh")
+def cron_refresh(request: Request):
+    """Vercel Cron (see vercel.json) calls this with "Authorization: Bearer $CRON_SECRET"."""
+    if not CRON_SECRET or not secrets.compare_digest(request.headers.get("Authorization", ""), f"Bearer {CRON_SECRET}"):
+        raise HTTPException(403)
+    # Vercel stops the function at 300 s; leave time for the alerts and digest after the scrape.
+    stats = jobstore.refresh(CFG, linkedin=ENABLE_LINKEDIN, budget=200 if ON_VERCEL else None)
+    try:
+        stats["alerts"] = alerts.send_due(CFG)
+    except Exception as e:
+        log(f"job alerts failed: {e!r}")
+    try:
+        stats["telegram"] = growth.send_digest()
+    except Exception as e:
+        log(f"telegram digest failed: {e!r}")
+    return stats
 
 
 @app.get("/api/health")
@@ -446,19 +757,20 @@ def admin_stats(days: int = 30, user=Depends(current_user)):
             "pageviews": count("SELECT COUNT(*) FROM events WHERE kind='pageview' AND ts>=?", t),
             "signups": count("SELECT COUNT(*) FROM users WHERE created>=?", t),
             "uploads": count("SELECT COUNT(DISTINCT user_id) FROM events WHERE kind IN ('resume_upload','resume_built') AND ts>=?", t),
+            "applied": count("SELECT COUNT(DISTINCT user_id) FROM events WHERE kind='applied' AND ts>=?", t),
+            "tailors": count("SELECT COUNT(*) FROM events WHERE kind='tailor' AND ts>=?", t),
             "checkouts": count("SELECT COUNT(DISTINCT user_id) FROM events WHERE kind='checkout_start' AND ts>=?", t),
             "buyers": count("SELECT COUNT(DISTINCT user_id) FROM payments WHERE status='paid' AND created>=?", t),
             "revenue": count("SELECT SUM(amount) FROM payments WHERE status='paid' AND created>=?", t),
         }
 
-    ist = "'unixepoch','+5 hours','+30 minutes'"
     daily: dict[str, dict] = {}
-    for r in db.execute(f"SELECT date(ts,{ist}) d, COUNT(DISTINCT visitor) n FROM events "
+    for r in db.execute(f"SELECT {ist_day('ts')} d, COUNT(DISTINCT visitor) n FROM events "
                         "WHERE kind='pageview' AND ts>=? GROUP BY d", (since,)):
         daily.setdefault(r["d"], {})["visitors"] = r["n"]
-    for r in db.execute(f"SELECT date(created,{ist}) d, COUNT(*) n FROM users WHERE created>=? GROUP BY d", (since,)):
+    for r in db.execute(f"SELECT {ist_day('created')} d, COUNT(*) n FROM users WHERE created>=? GROUP BY d", (since,)):
         daily.setdefault(r["d"], {})["signups"] = r["n"]
-    for r in db.execute(f"SELECT date(created,{ist}) d, SUM(amount) n FROM payments "
+    for r in db.execute(f"SELECT {ist_day('created')} d, SUM(amount) n FROM payments "
                         "WHERE status='paid' AND created>=? GROUP BY d", (since,)):
         daily.setdefault(r["d"], {})["revenue"] = r["n"]
     series = []

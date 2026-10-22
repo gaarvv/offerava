@@ -1,4 +1,4 @@
-# HireOrbit
+# OfferOrbit
 
 Upload a resume, get fresh jobs ranked by how well you fit, and build an ATS-friendly resume.
 Free tier shows the top matches; Pro (paid via Razorpay) unlocks everything.
@@ -18,11 +18,15 @@ The server also refreshes the job pool in the background every `REFRESH_HOURS`.
 
 | Piece | File |
 |---|---|
-| Scrapers (Greenhouse, Lever, Ashby, Remotive, RemoteOK, optional LinkedIn) | `sources.py` |
+| Scrapers (Greenhouse, Lever, Ashby, Workday, SmartRecruiters, Workable, remote boards, optional LinkedIn) | `sources.py` |
 | Job pool: scrape → analyze once → SQLite → in-memory | `jobstore.py`, `db.py` |
 | Scoring 0–100 (skills, title, seniority, recency) | `scorer.py`, `skills.py` |
 | Web API: auth, resume upload/builder, matches, billing | `server.py` |
 | Razorpay orders, signature verification, webhook | `payments.py` |
+| Per-job ATS check + rule-based tailoring drafts | `ats.py` |
+| AI tailoring + referral/cold-email drafts (Claude, optional) | `ai.py` |
+| Email (reset, verification) + Pro job alerts via Resend | `emailer.py`, `alerts.py` |
+| Vercel entrypoint, daily cron, 2nd refresh via GitHub Actions | `api/index.py`, `vercel.json`, `.github/workflows/refresh.yml` |
 | Frontend (no build step) + three.js scene | `static/` |
 | CLI for personal use | `main.py` (`--cached` matches instantly from the pool) |
 
@@ -32,6 +36,7 @@ Matching runs against the cached pool, so a user's matches come back in millisec
 
 | Option | Cost | Notes |
 |---|---|---|
+| **Vercel Hobby + Neon Postgres** (live: offerorbit.vercel.app) | ₹0 | `vercel.json` + `api/index.py`; `DATABASE_URL` switches storage to Postgres; Vercel Cron refreshes jobs daily at 9:30 IST (Hobby allows one cron run a day) |
 | **Oracle Cloud Always Free** (ARM VM) | ₹0 | 2 OCPU / 12 GB free since mid-2026; needs a card at signup; free ARM capacity can be "out of stock" in a region, retry or pick another |
 | **Fly.io**, Mumbai | ~$2–4/mo | `fly.toml` included, 512 MB machine + 1 GB volume |
 | Hetzner / DigitalOcean VPS | ~$4–6/mo | same Docker setup as Oracle |

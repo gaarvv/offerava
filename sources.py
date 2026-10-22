@@ -186,6 +186,124 @@ def ashby(company: str) -> list[Job]:
     return out
 
 
+def workable(company: str) -> list[Job]:
+    data = get(f"https://apply.workable.com/api/v1/widget/accounts/{company}?details=true", as_json=True) or {}
+    out = []
+    for j in data.get("jobs", []):
+        locs = [", ".join(filter(None, [l.get("city"), l.get("country")])) for l in j.get("locations") or []]
+        locs = locs or [", ".join(filter(None, [j.get("city"), j.get("country")]))]
+        if j.get("telecommuting"):
+            locs.append("Remote")
+        out.append(Job(
+            source="Workable", id=j.get("shortcode", ""), title=j.get("title", ""),
+            company=data.get("name") or company.title(), location=" · ".join(filter(None, locs)),
+            url=j.get("url") or j.get("shortlink", ""), description=html_to_text(j.get("description", "")),
+            posted=(j.get("published_on") or j.get("created_at") or "")[:10],
+        ))
+    return out
+
+
+_SR_API = "https://api.smartrecruiters.com/v1/companies/{}/postings"
+
+
+def smartrecruiters(company: str) -> list[Job]:
+    """India postings only (the API filters by country). Descriptions come later from fill_details()."""
+    out, offset = [], 0
+    while offset < 1000:
+        data = get(f"{_SR_API.format(company)}?country=in&limit=100&offset={offset}", as_json=True) or {}
+        items = data.get("content", [])
+        for j in items:
+            loc = j.get("location") or {}
+            where = ", ".join(filter(None, [loc.get("city"), "India"]))
+            out.append(Job(
+                source="SmartRecruiters", id=str(j.get("id", "")), title=j.get("name", ""),
+                company=(j.get("company") or {}).get("name") or company,
+                location=where + (" · Remote" if loc.get("remote") else ""),
+                url=f"https://jobs.smartrecruiters.com/{company}/{j.get('id', '')}",
+                posted=(j.get("releasedDate") or "")[:10],
+                extra={"detail": ("smartrecruiters", j.get("ref") or f"{_SR_API.format(company)}/{j.get('id')}")},
+            ))
+        offset += 100
+        if len(items) < 100 or offset >= data.get("totalFound", 0):
+            break
+    return out
+
+
+_WD_POSTED = re.compile(r"(\d+)\+?\s*days?", re.I)
+
+
+def _wd_posted(s: str) -> str:
+    s = (s or "").lower()
+    days = 0 if "today" in s else 1 if "yesterday" in s else int(m.group(1)) if (m := _WD_POSTED.search(s)) else None
+    return time.strftime("%Y-%m-%d", time.gmtime(time.time() - days * 86400)) if days is not None else ""
+
+
+def workday(spec: str) -> list[Job]:
+    """spec = "tenant|wdN|site|Company Name". Lists India results; descriptions come from fill_details()."""
+    tenant, wd, site, name = (spec.split("|") + [""] * 4)[:4]
+    host = f"https://{tenant}.{wd}.myworkdayjobs.com"
+    api = f"{host}/wday/cxs/{tenant}/{site}"
+    out, offset, total = [], 0, 1
+    while offset < min(total, 200):
+        try:
+            r = session.post(f"{api}/jobs", timeout=20, headers={"Accept": "application/json"},
+                             json={"appliedFacets": {}, "limit": 20, "offset": offset, "searchText": "India"})
+            if r.status_code != 200:
+                break
+            data = r.json()
+        except (requests.RequestException, ValueError):
+            break
+        if offset == 0:
+            total = data.get("total") or 0
+        posts = data.get("jobPostings") or []
+        for p in posts:
+            path = p.get("externalPath", "")
+            if not path:
+                continue
+            out.append(Job(
+                source="Workday", id=f"{tenant}:{path.rsplit('/', 1)[-1]}", title=p.get("title", ""),
+                company=name or tenant.title(), location=p.get("locationsText", ""),
+                url=f"{host}/en-US/{site}{path}", posted=_wd_posted(p.get("postedOn", "")),
+                extra={"detail": ("workday", api + path)},
+            ))
+        if not posts:
+            break
+        offset += 20
+    return out
+
+
+def _detail(j: Job) -> None:
+    kind, url = j.extra.pop("detail")
+    if kind == "workday":
+        info = (get(url, as_json=True) or {}).get("jobPostingInfo") or {}
+        j.description = html_to_text(info.get("jobDescription", ""))
+        locs = [info.get("location", "")] + list(info.get("additionalLocations") or [])
+        if any(locs):
+            j.location = " · ".join(filter(None, locs))
+        j.posted = (info.get("startDate") or j.posted or "")[:10]
+        j.url = info.get("externalUrl") or j.url
+    elif kind == "smartrecruiters":
+        d = get(url, as_json=True) or {}
+        secs = ((d.get("jobAd") or {}).get("sections") or {})
+        j.description = " ".join(html_to_text((secs.get(k) or {}).get("text", ""))
+                                 for k in ("jobDescription", "qualifications", "additionalInformation"))
+        j.url = d.get("postingUrl") or j.url
+
+
+def fill_details(jobs: list[Job], deadline: float, workers: int = 12) -> int:
+    """Fetch full descriptions for jobs whose board lists them without one. Stops at the deadline."""
+    def run(j):
+        if time.time() > deadline:
+            return False
+        try:
+            _detail(j)
+        except Exception as e:  # one bad posting shouldn't stop the rest
+            log(f"  detail failed for {j.key}: {e!r}")
+        return True
+    with ThreadPoolExecutor(max_workers=workers) as ex:
+        return sum(ex.map(run, jobs))
+
+
 # ----------------------------------------------------------------------------- Remote boards
 def remotive() -> list[Job]:
     data = get("https://remotive.com/api/remote-jobs?category=software-dev", as_json=True)
@@ -209,22 +327,35 @@ def remoteok() -> list[Job]:
     ) for j in data if isinstance(j, dict) and j.get("position")]
 
 
+BOARDS = {"greenhouse_companies": greenhouse, "lever_companies": lever, "ashby_companies": ashby,
+          "workable_companies": workable, "smartrecruiters_companies": smartrecruiters, "workday_sites": workday}
+
+
 def fetch_boards(cfg: dict) -> list[Job]:
-    tasks = ([(greenhouse, c) for c in cfg.get("greenhouse_companies", [])] +
-             [(lever, c) for c in cfg.get("lever_companies", [])] +
-             [(ashby, c) for c in cfg.get("ashby_companies", [])])
+    """Entries are "slug" or "slug|Display Name" (Workday: "tenant|wdN|site|Display Name")."""
+    tasks = []
+    for key, fn in BOARDS.items():
+        for entry in cfg.get(key, []):
+            if fn is workday:
+                tasks.append((fn, entry, ""))
+            else:
+                slug, _, name = entry.partition("|")
+                tasks.append((fn, slug, name))
     if cfg.get("remote_boards", {}).get("enabled"):
-        tasks += [(remotive, None), (remoteok, None)]
+        tasks += [(remotive, None, ""), (remoteok, None, "")]
 
     def run(task):
-        fn, arg = task
+        fn, arg, name = task
         try:
             res = fn(arg) if arg else fn()
         except Exception as e:  # one broken board shouldn't kill the run
             log(f"  {fn.__name__}({arg or ''}) failed: {e}")
             return []
-        log(f"  {fn.__name__:<10} {arg or '':<32} {len(res):>4} jobs")
+        if name:
+            for j in res:
+                j.company = name
+        log(f"  {fn.__name__:<15} {(arg or '')[:40]:<40} {len(res):>4} jobs")
         return res
 
-    with ThreadPoolExecutor(max_workers=8) as ex:
+    with ThreadPoolExecutor(max_workers=12) as ex:
         return [j for batch in ex.map(run, tasks) for j in batch]

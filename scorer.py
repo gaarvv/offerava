@@ -13,8 +13,8 @@ SENIOR_TITLE = re.compile(
 JUNIOR_TITLE = re.compile(
     r"\b(intern(ship)?|junior|jr\.?|fresher|graduate|new grad|entry|trainee|apprentice|associate|"
     r"early career|campus|(?:engineer|developer|sde)[\s-]*(?:i|1)|sde[\s-]*(?:i|1))\b", re.I)
-TECH_TITLE = re.compile(r"\b(engineer|developer|programmer|sde|swe|devops|full[\s-]?stack|"
-                        r"backend|frontend|technical staff|mts)\b", re.I)
+TECH_TITLE = re.compile(r"\b(engineer|developer|programmer|sde|sdet|swe|devops|full[\s-]?stack|"
+                        r"backend|frontend|technical staff|mts|data scientist)\b", re.I)
 NON_TECH = re.compile(r"\b(sales|marketing|recruit\w*|talent|account (?:executive|manager)|"
                       r"business development|hr|human resources|finance|legal|counsel|"
                       r"customer success|support specialist|designer|writer|analyst)\b", re.I)
@@ -22,6 +22,51 @@ YEARS = re.compile(
     r"(?:minimum|min\.?|at least|over)?\s*(\d{1,2})\s*(?:\+|plus)?\s*(?:-|–|to)?\s*(\d{1,2})?\s*\+?\s*"
     r"(?:years?|yrs?)(?:\s*of)?(?:\s*\w+){0,4}?\s*(?:experience|exp\b)", re.I)
 GLOBAL_REMOTE = re.compile(r"\b(worldwide|anywhere|global|apac|asia)\b", re.I)
+# Roles we never show: the product is for students, freshers and early-career engineers (0-3 yrs).
+TOO_SENIOR = re.compile(r"\b(senior|sr\.?|staff|principal|lead|manager|director|head|architect|vp|vice president|"
+                        r"chief|distinguished|fellow)\b", re.I)
+# "Engineer" titles outside software (Bosch, GE, Baker Hughes post many of these).
+NON_SOFTWARE = re.compile(r"\b(mechanical|civil|electrical|chemical|structural|piping|hvac|manufacturing|"
+                          r"process engineer|field service|sales engineer|instrumentation|"
+                          r"mechatronics|tooling|plant engineer|commissioning|welding|"
+                          r"analog|rf|layout|physical design|design verification|asic|fpga|silicon|vlsi|circuit|"
+                          r"pcb|hardware)\b", re.I)
+INTERN = re.compile(r"\b(intern|internship|apprentice|trainee)\b", re.I)
+_YEARS = r"20[2-3]\d(?:\s*(?:/|,|&|and|or|-|–|to)\s*(?:20)?[2-3]\d)*"
+_BATCH_CTX = re.compile(rf"(?:batch|graduat\w*|pass(?:ing)?[\s-]?outs?|passed out|class of|yop|"
+                        rf"year of (?:passing|graduation))[^.\n]{{0,40}}?({_YEARS})"
+                        rf"|({_YEARS})\s*(?:batch|graduates?|pass[\s-]?outs?)", re.I)
+
+
+def batches(text: str) -> list[int]:
+    """Graduation years a posting is limited to ("2025/2026 batch", "graduating in 2027"), if it says."""
+    years: set[int] = set()
+    for m in _BATCH_CTX.finditer(text or ""):
+        span = m.group(1) or m.group(2)
+        nums = [int(n) if len(n) == 4 else 2000 + int(n) for n in re.findall(r"20[2-3]\d|(?<!\d)[2-3]\d(?!\d)", span)]
+        if re.search(r"-|–|to", span) and len(nums) == 2 and nums[0] < nums[1] <= nums[0] + 6:
+            nums = list(range(nums[0], nums[1] + 1))
+        years.update(n for n in nums if 2020 <= n <= 2032)
+    return sorted(years)
+
+
+def level(job: Job) -> str:
+    """intern | fresher (0-1 yrs or junior title) | junior (up to 3 yrs) | experienced."""
+    if INTERN.search(job.title):
+        return "intern"
+    y = job.extra.get("min_years")
+    if JUNIOR_TITLE.search(job.title) and (y is None or y <= 2):
+        return "fresher"
+    if SENIOR_TITLE.search(job.title):
+        return "experienced"
+    if y is None or y <= 1:
+        return "fresher"
+    return "junior" if y <= 3 else "experienced"
+
+
+def keep(job: Job) -> bool:
+    """Should this posting be in the pool at all?"""
+    return title_relevant(job.title) and not TOO_SENIOR.search(job.title) and not NON_SOFTWARE.search(job.title)
 
 
 @dataclass
@@ -68,6 +113,9 @@ def analyze(job: Job) -> None:
     if "skills" not in job.extra:
         job.extra["skills"] = sorted(extract_skills(f"{job.title} {job.description}"))
         job.extra["min_years"] = required_years(job.description)
+    if "level" not in job.extra:
+        job.extra["batches"] = batches(job.description)
+        job.extra["level"] = level(job)
 
 
 def score(job: Job, resume_skills: set[str], cfg: dict, yoe: float | None = None) -> Scored:
@@ -76,12 +124,12 @@ def score(job: Job, resume_skills: set[str], cfg: dict, yoe: float | None = None
     s = Scored(job=job, score=0)
     pts = 0.0
 
-    # Title fit (0-25)
+    # Title fit (0-20)
     if any(t in tl for t in cfg["target_titles"]):
-        pts += 25
+        pts += 20
         s.reasons.append("title match")
     elif TECH_TITLE.search(title):
-        pts += 12
+        pts += 10
     else:
         pts -= 30
     if NON_TECH.search(title):
@@ -89,7 +137,7 @@ def score(job: Job, resume_skills: set[str], cfg: dict, yoe: float | None = None
 
     title_pts = pts
 
-    # Skill fit (0-50)
+    # Skill fit (0-55). Long postings list many nice-to-haves, so coverage counts at most 8 skills.
     analyze(job)
     job_skills = set(job.extra["skills"])
     overlap = job_skills & resume_skills
@@ -98,23 +146,23 @@ def score(job: Job, resume_skills: set[str], cfg: dict, yoe: float | None = None
     if job.description:
         ow = sum(_weight(k) for k in overlap)
         jw = sum(_weight(k) for k in job_skills)
-        coverage = ow / max(jw, 3)
-        strength = min(ow, 6) / 6
-        pts += 50 * (0.55 * coverage + 0.45 * strength)
+        coverage = min(1.0, ow / max(3.0, min(jw, 8.0)))
+        strength = min(ow, 5) / 5
+        pts += 55 * (0.6 * coverage + 0.4 * strength)
     else:  # no description: judge on title only, give neutral-ish credit
-        pts += min(18 + 6 * len(overlap), 30)
+        pts += min(20 + 6 * len(overlap), 32)
         s.reasons.append("title only, no description")
 
     skill_pts = pts - title_pts
 
-    # Experience fit (-45 .. +15)
+    # Experience fit (-45 .. +20)
     if yoe is None:
         yoe = float(cfg.get("years_of_experience", 0))
     if SENIOR_TITLE.search(title):
         pts -= 35
         s.reasons.append("senior title")
     elif JUNIOR_TITLE.search(title):
-        pts += 10
+        pts += 12 if yoe < 2 else 4
         s.reasons.append("entry-level title")
     sen = job.seniority.lower()
     if sen:
@@ -133,9 +181,11 @@ def score(job: Job, resume_skills: set[str], cfg: dict, yoe: float | None = None
         elif gap >= 2:
             pts -= 15
             s.reasons.append(f"needs {s.min_years}+ yrs")
-        elif s.min_years <= 1:
-            pts += 5
-            s.reasons.append("0-1 yrs ok")
+        elif s.min_years <= max(1, yoe):
+            pts += 8
+            s.reasons.append("0-1 yrs ok" if s.min_years <= 1 else "experience fits")
+    elif not SENIOR_TITLE.search(title) and yoe < 2:
+        pts += 4  # a non-senior role with no experience bar stated
 
     exp_pts = pts - title_pts - skill_pts
 

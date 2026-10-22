@@ -85,7 +85,7 @@ def render_page(slug: str | None) -> str:
                     for s, c in cats.items())
     canonical = f"{SITE_URL}/jobs/{slug}" if slug else f"{SITE_URL}/jobs"
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{e(h1)} · HireOrbit</title><meta name="description" content="{e(desc)}"><link rel="canonical" href="{canonical}">
+<title>{e(h1)} · OfferOrbit</title><meta name="description" content="{e(desc)}"><link rel="canonical" href="{canonical}">
 <meta property="og:title" content="{e(h1)}"><meta property="og:description" content="{e(desc)}">
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/static/app.css"><style>
@@ -103,7 +103,7 @@ def render_page(slug: str | None) -> str:
 .seo-job a{{font:600 16px "Space Grotesk";text-decoration:none}}.seo-job a:hover{{color:var(--c)}}
 .seo-job .chips{{margin-top:8px}}
 </style></head><body>
-<header class="nav" style="animation:none"><a class="brand" href="/"><span class="orb"></span>HireOrbit</a>
+<header class="nav" style="animation:none"><a class="brand" href="/"><span class="orb"></span>OfferOrbit</a>
 <div class="nav-cta"><a class="btn sm primary" href="/?utm_source=seo&utm_medium={e(slug or 'jobs')}#/">Match my resume</a></div></header>
 <main class="seo"><h1>{e(h1)}</h1><p class="lead">{e(desc)} {len(jobs)} openings right now.</p>
 <nav class="seo-links" aria-label="Browse jobs">{links}</nav>

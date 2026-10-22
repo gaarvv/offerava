@@ -1,4 +1,4 @@
-# HireOrbit growth playbook
+# OfferOrbit growth playbook
 
 Goal for the first 30 days: **500 visitors → 100 signups → 5 paying users.** Revenue comes later;
 right now every channel should push people to *upload a resume*, because that's when the product clicks.
@@ -12,9 +12,9 @@ right now every channel should push people to *upload a resume*, because that's 
 | Careerflow | Resume, LinkedIn optimizer, tracker | paid tiers, limited free |
 | CV Prime / ResumeGyani (India) | Resume builder + ATS check | ₹249/mo, ₹299/7 days–₹1,499/yr |
 | AutoApplyMax (India) | Resumes + Naukri/LinkedIn autofill | ₹579/mo |
-| **HireOrbit** | Job matching **and** resume builder, INR + UPI | **₹199/mo, ₹1,499/yr** |
+| **OfferOrbit** | Job matching **and** resume builder, INR + UPI | **₹199/mo, ₹1,499/yr** |
 
-**Your edge:** Indian tools are resume builders; the matching tools are US-priced. HireOrbit is the
+**Your edge:** Indian tools are resume builders; the matching tools are US-priced. OfferOrbit is the
 only one doing *fresh jobs ranked against your resume* at an Indian-student price. Say that in every post.
 
 **Their playbook to borrow (patterns, not content):** a generous free tier with a visible paywall
@@ -25,7 +25,7 @@ only one doing *fresh jobs ranked against your resume* at an Indian-student pric
 
 1. **Your own LinkedIn (day 1).** You're a 2026 grad: your network *is* the target market.
    Post the build story + a screenshot of your own match results. Pin a comment with the link.
-2. **Telegram channel (day 1, then automatic).** Create `@hireorbit_jobs`, make a bot with
+2. **Telegram channel (day 1, then automatic).** Create `@offerorbit_jobs`, make a bot with
    @BotFather, add it as channel admin, set `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID`. The server
    posts 10 fresh entry-level jobs every morning at 9:30 IST with a link back. Share the channel in
    college / placement WhatsApp groups. Job channels grow on their own once they're useful.
@@ -48,7 +48,7 @@ only one doing *fresh jobs ranked against your resume* at an Indian-student pric
 **LinkedIn**
 > I got tired of scrolling 200 job posts to find 5 I actually qualified for, so I built a tool for it.
 >
-> HireOrbit reads your resume, pulls fresh openings from company career pages every few hours,
+> OfferOrbit reads your resume, pulls fresh openings from company career pages every few hours,
 > and scores every job 0–100 on your actual skills, the experience it asks for, and how new it is.
 > It also tells you which skills each job wants that your resume is missing.
 >
