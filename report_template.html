@@ -1,0 +1,392 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Job Matches</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#07080f; --bg2:#0d1020; --glass:rgba(16,19,38,.86); --glass-hi:rgba(28,33,62,.92);
+  --line:rgba(140,150,255,.16); --fg:#eef0ff; --mute:#9aa0c3; --dim:#6b7194;
+  --a1:#7c5cff; --a2:#22d3ee; --a3:#f472b6;
+  --hi:#34d399; --mid:#fbbf24; --lo:#94a3b8;
+  --ok-bg:rgba(52,211,153,.14); --ok-fg:#6ee7b7; --miss-bg:rgba(251,146,60,.14); --miss-fg:#fdba74;
+  --shadow:0 30px 60px -20px rgba(0,0,0,.7);
+}
+@media (prefers-color-scheme:light){:root:not([data-theme="dark"]){
+  --bg:#eef0fb; --bg2:#e2e6f8; --glass:rgba(255,255,255,.72); --glass-hi:rgba(255,255,255,.9);
+  --line:rgba(80,90,180,.16); --fg:#141633; --mute:#545a80; --dim:#7a80a6;
+  --ok-bg:#dcf7ea; --ok-fg:#047857; --miss-bg:#ffedd5; --miss-fg:#b45309;
+  --shadow:0 30px 60px -24px rgba(40,50,120,.35);
+}}
+:root[data-theme="light"]{
+  --bg:#eef0fb; --bg2:#e2e6f8; --glass:rgba(255,255,255,.72); --glass-hi:rgba(255,255,255,.9);
+  --line:rgba(80,90,180,.16); --fg:#141633; --mute:#545a80; --dim:#7a80a6;
+  --ok-bg:#dcf7ea; --ok-fg:#047857; --miss-bg:#ffedd5; --miss-fg:#b45309;
+  --shadow:0 30px 60px -24px rgba(40,50,120,.35);
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 Inter,system-ui,sans-serif;overflow-x:hidden}
+#bg3d{position:fixed;inset:0;z-index:0;pointer-events:none}
+.blob{position:fixed;width:46vmax;height:46vmax;border-radius:50%;filter:blur(90px);opacity:.28;z-index:0;pointer-events:none;animation:drift 22s ease-in-out infinite alternate}
+.blob.b1{background:var(--a1);top:-18vmax;left:-12vmax}
+.blob.b2{background:var(--a2);bottom:-20vmax;right:-14vmax;animation-delay:-8s}
+@keyframes drift{to{transform:translate(8vmax,6vmax) scale(1.15)}}
+main{position:relative;z-index:1;max-width:1320px;margin:0 auto;padding:40px 16px 80px}
+
+/* ---------- hero ---------- */
+.hero{perspective:1200px;margin-bottom:28px}
+.hero-inner{transform-style:preserve-3d;animation:heroIn 1.2s cubic-bezier(.2,.8,.2,1) both}
+@keyframes heroIn{from{opacity:0;transform:rotateX(35deg) translateY(40px) translateZ(-200px)}}
+.eyebrow{font:600 12px/1 Inter;letter-spacing:.18em;text-transform:uppercase;color:var(--a2)}
+h1{font:700 clamp(32px,6vw,64px)/1.02 "Space Grotesk",sans-serif;margin:10px 0 10px;letter-spacing:-.02em;
+  background:linear-gradient(100deg,var(--fg) 20%,var(--a1) 55%,var(--a2) 80%);-webkit-background-clip:text;background-clip:text;color:transparent;
+  background-size:200% 100%;animation:shine 8s linear infinite}
+@keyframes shine{to{background-position:-200% 0}}
+.sub{color:var(--mute);max-width:720px}
+.theme{position:absolute;top:0;right:0;background:var(--glass);border:1px solid var(--line);color:var(--fg);border-radius:999px;
+  width:40px;height:40px;cursor:pointer;font-size:16px;backdrop-filter:blur(10px)}
+
+/* ---------- stats ---------- */
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:26px 0 18px;perspective:900px}
+.stat{background:var(--glass);border:1px solid var(--line);border-radius:18px;padding:18px 18px 16px;backdrop-filter:blur(14px);
+  transform-style:preserve-3d;animation:flipIn .9s cubic-bezier(.2,.8,.2,1) both;box-shadow:var(--shadow)}
+.stat:nth-child(2){animation-delay:.1s}.stat:nth-child(3){animation-delay:.2s}.stat:nth-child(4){animation-delay:.3s}
+@keyframes flipIn{from{opacity:0;transform:rotateY(-80deg) translateZ(-80px)}}
+.stat b{display:block;font:700 34px/1 "Space Grotesk";transform:translateZ(30px)}
+.stat span{color:var(--mute);font-size:12px;text-transform:uppercase;letter-spacing:.1em}
+
+/* ---------- skill gap ---------- */
+.panel{background:var(--glass);border:1px solid var(--line);border-radius:18px;padding:16px 18px;backdrop-filter:blur(14px);margin-bottom:18px}
+.panel h3{margin:0 0 10px;font:600 13px/1 Inter;color:var(--mute);letter-spacing:.08em;text-transform:uppercase}
+.gap{display:flex;flex-wrap:wrap;gap:8px}
+.gap button{all:unset;cursor:pointer;font-size:12px;padding:5px 11px;border-radius:999px;background:var(--miss-bg);color:var(--miss-fg);
+  transition:transform .25s}
+.gap button:hover{transform:translateY(-2px) scale(1.06)}
+.gap button i{font-style:normal;opacity:.65;margin-left:6px}
+
+/* ---------- toolbar ---------- */
+.bar{position:sticky;top:10px;z-index:5;display:flex;flex-wrap:wrap;gap:10px;align-items:center;background:var(--glass-hi);
+  border:1px solid var(--line);border-radius:16px;padding:10px;backdrop-filter:blur(18px);margin-bottom:22px;box-shadow:var(--shadow)}
+.bar input[type=search],.bar select{background:transparent;color:var(--fg);border:1px solid var(--line);border-radius:10px;padding:9px 12px;font:inherit}
+.bar input[type=search]{flex:1;min-width:200px}
+.bar select option{background:var(--bg2);color:var(--fg)}
+.seg{display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.seg button{all:unset;cursor:pointer;padding:8px 12px;font-size:13px;color:var(--mute)}
+.seg button.on{background:linear-gradient(135deg,var(--a1),var(--a2));color:#fff}
+.range{display:flex;align-items:center;gap:8px;color:var(--mute);font-size:13px}
+.range input{accent-color:var(--a1);width:110px}
+.count{color:var(--mute);font-size:13px;margin-left:auto}
+
+/* ---------- cards ---------- */
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:22px;perspective:1400px}
+.card{height:300px;perspective:1000px;opacity:0;transform:rotateX(-35deg) translateY(60px) translateZ(-160px);
+  transition:opacity .8s, transform .9s cubic-bezier(.2,.8,.2,1);transition-delay:var(--d,0s)}
+.card.in{opacity:1;transform:none}
+.tilt{position:relative;height:100%;transform-style:preserve-3d;transition:transform .5s cubic-bezier(.2,.8,.2,1);will-change:transform}
+.card.flipped .flip{transform:rotateY(180deg)}
+.flip{position:absolute;inset:0;transform-style:preserve-3d;transition:transform .8s cubic-bezier(.3,1.3,.4,1)}
+.face{position:absolute;inset:0;backface-visibility:hidden;-webkit-backface-visibility:hidden;border-radius:20px;padding:18px;
+  background:var(--glass);border:1px solid var(--line);backdrop-filter:blur(14px);box-shadow:var(--shadow);
+  display:flex;flex-direction:column;overflow:hidden}
+.face::before{content:"";position:absolute;inset:-1px;border-radius:inherit;padding:1px;pointer-events:none;
+  background:linear-gradient(var(--ang,135deg),transparent 30%,var(--edge,var(--a1)) 50%,transparent 70%);opacity:.55;
+  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude}
+.glare{position:absolute;inset:0;border-radius:inherit;pointer-events:none;opacity:0;transition:opacity .3s;
+  background:radial-gradient(circle at var(--gx,50%) var(--gy,50%),rgba(255,255,255,.22),transparent 55%)}
+.card:hover .glare{opacity:1}
+.back{transform:rotateY(180deg)}
+.top{display:flex;gap:14px;align-items:flex-start}
+.ring{flex:none;width:58px;height:58px;position:relative}
+.ring svg{transform:rotate(-90deg)}
+.ring circle{fill:none;stroke-width:5}
+.ring .track{stroke:var(--line)}
+.ring .val{stroke:var(--c);stroke-linecap:round;stroke-dasharray:157;stroke-dashoffset:157;transition:stroke-dashoffset 1.4s cubic-bezier(.2,.8,.2,1) .2s;
+  filter:drop-shadow(0 0 6px var(--c))}
+.ring b{position:absolute;inset:0;display:grid;place-items:center;font:700 17px "Space Grotesk"}
+.title{font:600 16px/1.3 "Space Grotesk";margin:2px 0 4px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.co{color:var(--mute);font-size:13px}
+.meta{display:flex;flex-wrap:wrap;gap:6px 12px;color:var(--dim);font-size:12px;margin:12px 0 10px}
+.chips{display:flex;flex-wrap:wrap;gap:5px;overflow:hidden;max-height:58px}
+.chip{font-size:11px;padding:2px 9px;border-radius:999px;background:var(--ok-bg);color:var(--ok-fg)}
+.chip.miss{background:var(--miss-bg);color:var(--miss-fg)}
+.foot{margin-top:auto;display:flex;align-items:center;gap:8px}
+.btn{all:unset;cursor:pointer;font-size:12px;font-weight:600;padding:7px 12px;border-radius:10px;border:1px solid var(--line);color:var(--fg);
+  transition:transform .2s,background .2s}
+.btn:hover{transform:translateY(-2px);background:var(--glass-hi)}
+.btn.primary{background:linear-gradient(135deg,var(--a1),var(--a2));color:#fff;border:0;box-shadow:0 8px 20px -8px var(--a1)}
+.btn.icon{padding:7px 9px}
+.btn.on{background:var(--a1);color:#fff;border-color:transparent}
+.badge{font:700 10px/1 Inter;letter-spacing:.08em;padding:4px 7px;border-radius:6px;background:linear-gradient(135deg,var(--a3),#fb923c);color:#fff;
+  box-shadow:0 0 14px -2px var(--a3);animation:pulse 2s ease-in-out infinite}
+@keyframes pulse{50%{box-shadow:0 0 22px 0 var(--a3)}}
+.src{margin-left:auto;font-size:11px;color:var(--dim)}
+.back h4{margin:0 0 6px;font:600 12px Inter;color:var(--mute);text-transform:uppercase;letter-spacing:.08em}
+.back .scroll{overflow:auto;flex:1;padding-right:4px}
+.back .chips{max-height:none;margin-bottom:12px}
+.why{font-size:12px;color:var(--mute);margin-bottom:10px}
+.empty{text-align:center;color:var(--mute);padding:60px 0;grid-column:1/-1}
+.hint{color:var(--dim);font-size:12px;text-align:center;margin-top:30px}
+
+@media (max-width:760px){.stats{grid-template-columns:repeat(2,1fr)}.count{margin-left:0}.bar{position:static}}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none!important;transition:none!important}
+  .card{opacity:1;transform:none}
+}
+</style>
+</head>
+<body>
+<div class="blob b1"></div><div class="blob b2"></div>
+<canvas id="bg3d"></canvas>
+<main>
+  <section class="hero"><div class="hero-inner" style="position:relative">
+    <button class="theme" id="theme" title="Toggle theme">◐</button>
+    <div class="eyebrow" id="date"></div>
+    <h1>Your job matches</h1>
+    <div class="sub" id="subline"></div>
+  </div></section>
+
+  <section class="stats">
+    <div class="stat"><span>Matches</span><b data-count id="sMatches">0</b></div>
+    <div class="stat"><span>New today</span><b data-count id="sNew">0</b></div>
+    <div class="stat"><span>Strong fits (70+)</span><b data-count id="sStrong">0</b></div>
+    <div class="stat"><span>Postings scanned</span><b data-count id="sScanned">0</b></div>
+  </section>
+
+  <section class="panel"><h3>Skills employers want that aren't on your resume</h3><div class="gap" id="gap"></div></section>
+
+  <div class="bar">
+    <input type="search" id="q" placeholder="Search title, company, city, skill…">
+    <div class="seg" id="view">
+      <button data-v="all" class="on">All</button><button data-v="new">New</button>
+      <button data-v="saved">★ Saved</button><button data-v="applied">Applied</button>
+    </div>
+    <select id="src"><option value="">All sources</option></select>
+    <select id="sort">
+      <option value="score">Best match</option><option value="posted">Newest</option><option value="company">Company A–Z</option>
+    </select>
+    <label class="range">Min <input type="range" id="min" min="0" max="100" value="0"><b id="minv">0</b></label>
+    <span class="count" id="count"></span>
+  </div>
+
+  <section class="grid" id="grid"></section>
+  <div class="hint">Tip: click a card to flip it for details. Saved / applied marks are kept in this browser.</div>
+</main>
+
+<script>window.REPORT = /*__DATA__*/;</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(() => {
+const R = window.REPORT, jobs = R.jobs;
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const fine = matchMedia('(pointer: fine)').matches;
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+/* ---------- persisted per-browser state ---------- */
+const store = {
+  get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d } catch { return d } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)) } catch {} }
+};
+const saved = new Set(store.get('jm.saved', [])), applied = new Set(store.get('jm.applied', []));
+const theme = store.get('jm.theme', null);
+if (theme) document.documentElement.dataset.theme = theme;
+$('#theme').onclick = () => {
+  const cur = document.documentElement.dataset.theme ||
+    (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+  const next = cur === 'light' ? 'dark' : 'light';
+  document.documentElement.dataset.theme = next; store.set('jm.theme', next); scene && scene.recolor();
+};
+
+/* ---------- header + stats ---------- */
+$('#date').textContent = new Date(R.generated).toLocaleDateString(undefined, {weekday:'long', day:'numeric', month:'long', year:'numeric'});
+$('#subline').textContent = `Ranked against your resume (${R.skills.length} skills detected): ${R.skills.join(', ')}.`;
+const stats = {sMatches: jobs.length, sNew: jobs.filter(j => j.new).length,
+  sStrong: jobs.filter(j => j.score >= 70).length, sScanned: R.scanned};
+for (const [id, v] of Object.entries(stats)) countUp($('#' + id), v, 1400);
+function countUp(el, to, ms) {
+  if (reduce) { el.textContent = to; return }
+  const t0 = performance.now();
+  const step = t => { const p = Math.min(1, (t - t0) / ms); el.textContent = Math.round(to * (1 - Math.pow(1 - p, 3))); if (p < 1) requestAnimationFrame(step) };
+  requestAnimationFrame(step);
+}
+
+/* ---------- skill gap cloud ---------- */
+const gapCount = {};
+jobs.filter(j => j.score >= 50).forEach(j => j.missing.forEach(s => gapCount[s] = (gapCount[s] || 0) + 1));
+const gaps = Object.entries(gapCount).sort((a, b) => b[1] - a[1]).slice(0, 14);
+$('#gap').innerHTML = gaps.length ? gaps.map(([s, n]) => `<button data-s="${esc(s)}">${esc(s)}<i>${n}</i></button>`).join('')
+  : '<span class="co">Nothing notable, your skills cover the top matches.</span>';
+$('#gap').onclick = e => { const b = e.target.closest('button'); if (b) { $('#q').value = b.dataset.s; render() } };
+
+/* ---------- toolbar ---------- */
+[...new Set(jobs.map(j => j.source))].sort().forEach(s => $('#src').insertAdjacentHTML('beforeend', `<option>${esc(s)}</option>`));
+let view = 'all';
+$('#view').onclick = e => { const b = e.target.closest('button'); if (!b) return;
+  view = b.dataset.v; [...$('#view').children].forEach(x => x.classList.toggle('on', x === b)); render() };
+['q', 'src', 'sort', 'min'].forEach(id => $('#' + id).addEventListener('input', render));
+
+/* ---------- cards ---------- */
+const tier = s => s >= 70 ? 'var(--hi)' : s >= 50 ? 'var(--mid)' : 'var(--lo)';
+const ago = d => { if (!d) return ''; const n = Math.round((Date.now() - new Date(d)) / 864e5);
+  return n <= 0 ? 'today' : n === 1 ? 'yesterday' : `${n}d ago` };
+
+function cardHTML(j, i) {
+  const off = 157 - 157 * j.score / 100;
+  return `<article class="card" data-k="${esc(j.key)}" style="--d:${(i % 9) * 0.06}s;--c:${tier(j.score)};--edge:${tier(j.score)}">
+  <div class="tilt"><div class="flip">
+    <div class="face front">
+      <div class="glare"></div>
+      <div class="top">
+        <div class="ring" data-off="${off}"><svg width="58" height="58"><circle class="track" cx="29" cy="29" r="25"/><circle class="val" cx="29" cy="29" r="25"/></svg><b>${j.score}</b></div>
+        <div style="min-width:0"><div class="title">${esc(j.title)}</div><div class="co">${esc(j.company)}</div></div>
+      </div>
+      <div class="meta"><span>📍 ${esc(j.location || '—')}</span>${j.posted ? `<span>🕒 ${ago(j.posted)}</span>` : ''}${j.min_years != null ? `<span>⏳ ${j.min_years}+ yrs</span>` : ''}</div>
+      <div class="chips">${j.matched.slice(0, 8).map(s => `<span class="chip">${esc(s)}</span>`).join('')}</div>
+      <div class="foot">
+        ${j.new ? '<span class="badge">NEW</span>' : ''}
+        <button class="btn icon ${saved.has(j.key) ? 'on' : ''}" data-act="save" title="Save">★</button>
+        <button class="btn icon ${applied.has(j.key) ? 'on' : ''}" data-act="applied" title="Mark applied">✓</button>
+        <span class="src">${esc(j.source)}</span>
+        <a class="btn primary" href="${esc(j.url)}" target="_blank" rel="noopener" data-act="open">Apply ↗</a>
+      </div>
+    </div>
+    <div class="face back">
+      <div class="glare"></div>
+      <div class="title" style="-webkit-line-clamp:1">${esc(j.title)}</div>
+      <div class="co" style="margin-bottom:10px">${esc(j.company)} · ${esc(j.posted || '')}</div>
+      <div class="scroll">
+        ${j.reasons.length ? `<div class="why">Why: ${esc(j.reasons.join(' · '))}</div>` : ''}
+        <h4>You have (${j.matched.length})</h4>
+        <div class="chips">${j.matched.map(s => `<span class="chip">${esc(s)}</span>`).join('') || '<span class="co">—</span>'}</div>
+        <h4>They also want (${j.missing.length})</h4>
+        <div class="chips">${j.missing.map(s => `<span class="chip miss">${esc(s)}</span>`).join('') || '<span class="co">Nothing extra 🎉</span>'}</div>
+      </div>
+      <div class="foot"><span class="src" style="margin-left:0">Click to flip back</span>
+        <a class="btn primary" style="margin-left:auto" href="${esc(j.url)}" target="_blank" rel="noopener" data-act="open">Open posting ↗</a></div>
+    </div>
+  </div></div></article>`;
+}
+
+const io = 'IntersectionObserver' in window ? new IntersectionObserver(es => es.forEach(e => {
+  if (!e.isIntersecting) return;
+  e.target.classList.add('in');
+  const r = e.target.querySelector('.ring'); r.querySelector('.val').style.strokeDashoffset = r.dataset.off;
+  io.unobserve(e.target);
+}), {threshold: .12}) : null;
+
+function render() {
+  const q = $('#q').value.trim().toLowerCase(), src = $('#src').value, min = +$('#min').value, sort = $('#sort').value;
+  $('#minv').textContent = min;
+  let list = jobs.filter(j => j.score >= min && (!src || j.source === src) &&
+    (view === 'all' || (view === 'new' && j.new) || (view === 'saved' && saved.has(j.key)) || (view === 'applied' && applied.has(j.key))) &&
+    (!q || [j.title, j.company, j.location, j.source, ...j.matched, ...j.missing].join(' ').toLowerCase().includes(q)));
+  list.sort(sort === 'posted' ? (a, b) => (b.posted || '').localeCompare(a.posted || '')
+          : sort === 'company' ? (a, b) => a.company.localeCompare(b.company) : (a, b) => b.score - a.score);
+  $('#count').textContent = `${list.length} of ${jobs.length}`;
+  $('#grid').innerHTML = list.length ? list.map(cardHTML).join('') : '<div class="empty">No jobs match these filters.</div>';
+  document.querySelectorAll('.card').forEach(c => {
+    if (io && !reduce) io.observe(c);
+    else { c.classList.add('in'); const r = c.querySelector('.ring'); r.querySelector('.val').style.strokeDashoffset = r.dataset.off }
+  });
+}
+
+/* card interactions: flip, save, applied */
+$('#grid').addEventListener('click', e => {
+  const card = e.target.closest('.card'); if (!card) return;
+  const act = e.target.closest('[data-act]')?.dataset.act;
+  if (act === 'open') return;
+  if (act === 'save' || act === 'applied') {
+    const set = act === 'save' ? saved : applied, k = card.dataset.k;
+    set.has(k) ? set.delete(k) : set.add(k);
+    store.set(act === 'save' ? 'jm.saved' : 'jm.applied', [...set]);
+    e.target.closest('button').classList.toggle('on', set.has(k));
+    return;
+  }
+  card.classList.toggle('flipped');
+});
+
+/* 3D tilt + glare following the pointer */
+if (fine && !reduce) {
+  $('#grid').addEventListener('pointermove', e => {
+    const card = e.target.closest('.card'); if (!card) return;
+    const t = card.querySelector('.tilt'), r = card.getBoundingClientRect();
+    const x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+    t.style.transition = 'transform .08s linear';
+    t.style.transform = `rotateY(${(x - .5) * 18}deg) rotateX(${(.5 - y) * 14}deg) translateZ(20px)`;
+    card.querySelectorAll('.face').forEach(f => { f.style.setProperty('--gx', x * 100 + '%'); f.style.setProperty('--gy', y * 100 + '%');
+      f.style.setProperty('--ang', (Math.atan2(y - .5, x - .5) * 180 / Math.PI + 90) + 'deg') });
+  });
+  $('#grid').addEventListener('pointerout', e => {
+    const card = e.target.closest('.card'); if (!card || card.contains(e.relatedTarget)) return;
+    const t = card.querySelector('.tilt'); t.style.transition = ''; t.style.transform = '';
+  });
+}
+render();
+
+/* ---------- three.js background: particle galaxy + wireframe shapes ---------- */
+let scene = null;
+if (window.THREE && !reduce) scene = (() => {
+  const canvas = $('#bg3d');
+  const renderer = new THREE.WebGLRenderer({canvas, alpha: true, antialias: true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  const sc = new THREE.Scene(), cam = new THREE.PerspectiveCamera(60, 1, .1, 200);
+  cam.position.z = 30;
+
+  const N = 1800, pos = new Float32Array(N * 3), col = new Float32Array(N * 3);
+  const cA = new THREE.Color(), cB = new THREE.Color();
+  const pts = new THREE.BufferGeometry();
+  for (let i = 0; i < N; i++) {   // spiral galaxy
+    const arm = i % 3, r = Math.pow(Math.random(), .7) * 38, a = r * .22 + arm * 2.094 + (Math.random() - .5) * .6;
+    pos.set([Math.cos(a) * r, (Math.random() - .5) * (6 - r * .1), Math.sin(a) * r], i * 3);
+  }
+  pts.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  pts.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  const pm = new THREE.PointsMaterial({size: .22, vertexColors: true, transparent: true, opacity: .85, depthWrite: false, blending: THREE.AdditiveBlending});
+  const galaxy = new THREE.Points(pts, pm); galaxy.rotation.x = 1.1; sc.add(galaxy);
+
+  const wm = () => new THREE.MeshBasicMaterial({wireframe: true, transparent: true, opacity: .22});
+  const shapes = [
+    new THREE.Mesh(new THREE.IcosahedronGeometry(5, 1), wm()),
+    new THREE.Mesh(new THREE.TorusKnotGeometry(3, .9, 90, 10), wm()),
+    new THREE.Mesh(new THREE.OctahedronGeometry(3.2, 0), wm()),
+  ];
+  shapes[0].position.set(16, 7, -6); shapes[1].position.set(-18, -8, -10); shapes[2].position.set(-14, 11, -4);
+  shapes.forEach(s => sc.add(s));
+
+  function recolor() {
+    const light = (document.documentElement.dataset.theme || (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark')) === 'light';
+    cA.set(light ? '#6d4dff' : '#7c5cff'); cB.set(light ? '#0891b2' : '#22d3ee');
+    for (let i = 0; i < N; i++) { const c = cA.clone().lerp(cB, (i % 97) / 97); col.set([c.r, c.g, c.b], i * 3) }
+    pts.attributes.color.needsUpdate = true;
+    pm.blending = light ? THREE.NormalBlending : THREE.AdditiveBlending; pm.opacity = light ? .55 : .85; pm.needsUpdate = true;
+    shapes.forEach((s, i) => s.material.color.set([cA, cB, '#f472b6'][i]));
+  }
+  recolor();
+
+  let mx = 0, my = 0, sy = 0;
+  addEventListener('pointermove', e => { mx = e.clientX / innerWidth - .5; my = e.clientY / innerHeight - .5 });
+  addEventListener('scroll', () => sy = scrollY, {passive: true});
+  function resize() { renderer.setSize(innerWidth, innerHeight, false); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix() }
+  addEventListener('resize', resize); resize();
+
+  const clock = new THREE.Clock();
+  (function loop() {
+    const t = clock.getElapsedTime();
+    galaxy.rotation.z = t * .03 + sy * .0004;
+    shapes.forEach((s, i) => { s.rotation.x = t * (.15 + i * .05); s.rotation.y = t * (.2 + i * .04); s.position.y += Math.sin(t + i * 2) * .004 });
+    cam.position.x += (mx * 8 - cam.position.x) * .04;
+    cam.position.y += (-my * 6 - sy * .006 - cam.position.y) * .04;
+    cam.lookAt(0, -sy * .006, 0);
+    if (!document.hidden) renderer.render(sc, cam);
+    requestAnimationFrame(loop);
+  })();
+  return {recolor};
+})();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,56 @@
+{
+  "resume_path": "C:/Users/GARV SHRIVASTAVA/Downloads/Garv_Shrivastava_SWE_Resume.pdf",
+
+  "years_of_experience": 0.5,
+
+  "target_titles": [
+    "software engineer", "software developer", "sde", "full stack", "fullstack", "full-stack",
+    "backend", "back end", "back-end", "frontend", "front end", "front-end",
+    "web developer", "react", "node", "mern", "javascript", "typescript", "python developer",
+    "ai engineer", "llm", "genai", "generative ai", "application developer", "associate engineer",
+    "graduate engineer", "member of technical staff", "java developer"
+  ],
+
+  "linkedin": {
+    "enabled": true,
+    "queries": [
+      "software engineer",
+      "full stack developer",
+      "backend developer node.js",
+      "react developer",
+      "MERN stack developer",
+      "SDE 1",
+      "software engineer fresher",
+      "python fastapi developer",
+      "AI engineer LLM",
+      "frontend developer react"
+    ],
+    "locations": ["India"],
+    "posted_within_days": 7,
+    "experience_levels": ["internship", "entry", "associate"],
+    "pages_per_query": 3,
+    "fetch_descriptions_for_top": 120
+  },
+
+  "greenhouse_companies": [
+    "razorpaysoftwareprivatelimited", "groww", "hackerrank", "druva", "inmobi", "rubrik",
+    "databricks", "stripe", "cloudflare", "mongodb", "gitlab", "twilio", "elastic",
+    "coinbase", "airbnb", "figma", "discord", "slice"
+  ],
+  "lever_companies": ["meesho", "cred", "freshworks", "zeta"],
+  "ashby_companies": ["notion", "navi", "figma"],
+
+  "remote_boards": {
+    "enabled": true,
+    "accept_locations": ["worldwide", "anywhere", "global", "india", "asia", "apac"]
+  },
+
+  "accepted_locations": [
+    "india", "bengaluru", "bangalore", "hyderabad", "pune", "mumbai", "chennai", "gurgaon",
+    "gurugram", "noida", "delhi", "new delhi", "kolkata", "ahmedabad", "chandigarh", "mohali",
+    "jaipur", "indore", "kochi", "trivandrum", "coimbatore", "remote"
+  ],
+
+  "min_score": 35,
+  "max_results": 200
+}
