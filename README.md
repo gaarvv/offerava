@@ -1,5 +1,7 @@
 # OfferOrbit
 
+Live at **https://offerorbit.vercel.app**. Pushing to `main` deploys to Vercel automatically.
+
 Upload a resume, get fresh jobs ranked by how well you fit, and build an ATS-friendly resume.
 Free tier shows the top matches; Pro (paid via Razorpay) unlocks everything.
 
