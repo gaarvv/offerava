@@ -1,7 +1,8 @@
-"""Resume-driven job scraper.
+"""Resume-driven job scraper (CLI).
 
 Usage:
-    python main.py                      # full run using config.json
+    python main.py                      # refresh the job pool, then match
+    python main.py --cached             # skip scraping, match instantly against the cached pool
     python main.py --quick              # fewer LinkedIn queries/pages, faster
     python main.py --resume other.pdf   # use a different resume
     python main.py --no-linkedin        # only company boards + remote boards
@@ -9,28 +10,23 @@ Usage:
 import argparse
 import csv
 import json
-import re
 import sys
 import webbrowser
 from datetime import datetime
 from pathlib import Path
 
+import jobstore
 from resume import load_profile
-from scorer import Scored, location_ok, score, title_relevant
-from sources import fetch_boards, linkedin_fill_details, linkedin_search, log
+from scorer import Scored, rank
+from sources import log
 
 HERE = Path(__file__).parent
 OUT = HERE / "results"
 SEEN_FILE = OUT / "seen.json"
 
 
-def dedupe(items: list[Scored]) -> list[Scored]:
-    best: dict[str, Scored] = {}
-    for s in items:
-        key = re.sub(r"\W+", " ", f"{s.job.company} {s.job.title}".lower()).strip()
-        if key not in best or s.score > best[key].score:
-            best[key] = s
-    return list(best.values())
+def load_config(path: str | Path = HERE / "config.json") -> dict:
+    return json.loads(Path(path).read_text(encoding="utf-8"))
 
 
 def main() -> None:
@@ -38,12 +34,13 @@ def main() -> None:
     ap = argparse.ArgumentParser(description="Find jobs that match your resume.")
     ap.add_argument("--config", default=str(HERE / "config.json"))
     ap.add_argument("--resume")
+    ap.add_argument("--cached", action="store_true", help="don't scrape, use the cached job pool")
     ap.add_argument("--quick", action="store_true", help="fewer LinkedIn queries/pages")
     ap.add_argument("--no-linkedin", action="store_true")
     ap.add_argument("--no-open", action="store_true", help="don't open the HTML report")
     args = ap.parse_args()
 
-    cfg = json.loads(Path(args.config).read_text(encoding="utf-8"))
+    cfg = load_config(args.config)
     li = cfg["linkedin"]
     if args.quick:
         li["queries"] = li["queries"][:4]
@@ -53,23 +50,10 @@ def main() -> None:
     profile = load_profile(args.resume or cfg["resume_path"])
     log(f"Resume skills ({len(profile.skills)}): {', '.join(sorted(profile.skills))}\n")
 
-    candidates = []
-    if li.get("enabled") and not args.no_linkedin:
-        log("Searching LinkedIn ...")
-        li_jobs = [j for j in linkedin_search(li) if title_relevant(j.title)]
-        # Rank by title-only score, then pull full descriptions for the most promising.
-        li_jobs.sort(key=lambda j: score(j, profile.skills, cfg).score, reverse=True)
-        top = li_jobs[: int(li.get("fetch_descriptions_for_top", 100))]
-        log(f"Fetching descriptions for {len(top)} of {len(li_jobs)} LinkedIn jobs ...")
-        linkedin_fill_details(top)
-        candidates += li_jobs
-
-    log("\nFetching company & remote boards ...")
-    candidates += [j for j in fetch_boards(cfg) if title_relevant(j.title) and location_ok(j, cfg)]
-
-    scored = dedupe([score(j, profile.skills, cfg) for j in candidates])
-    results = sorted((s for s in scored if s.score >= cfg.get("min_score", 0)),
-                     key=lambda s: s.score, reverse=True)[: cfg.get("max_results", 200)]
+    if not args.cached:
+        jobstore.refresh(cfg, linkedin=not args.no_linkedin)
+    candidates = jobstore.pool()
+    results = rank(candidates, profile.skills, cfg)
 
     OUT.mkdir(exist_ok=True)
     seen = set(json.loads(SEEN_FILE.read_text())) if SEEN_FILE.exists() else set()
@@ -83,7 +67,7 @@ def main() -> None:
     write_html(html_path, results, new_keys, profile.skills, len(candidates))
     (OUT / "latest.html").write_text(html_path.read_text(encoding="utf-8"), encoding="utf-8")
 
-    log(f"\n{len(candidates)} relevant postings scanned -> {len(results)} matches "
+    log(f"\n{len(candidates)} postings in pool -> {len(results)} matches "
         f"(score >= {cfg.get('min_score', 0)}), {len(new_keys)} new since last run.\n")
     for i, s in enumerate(results[:25], 1):
         flag = "NEW " if s.job.key in new_keys else "    "

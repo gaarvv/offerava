@@ -66,65 +66,73 @@ _LI_SEARCH = "https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/se
 _LI_DETAIL = "https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/{}"
 
 
-def linkedin_search(cfg: dict) -> list[Job]:
+def _linkedin_query(q: str, loc: str, cfg: dict) -> list[Job]:
     days = int(cfg.get("posted_within_days", 7))
     exp = ",".join(_LI_EXP[e] for e in cfg.get("experience_levels", []) if e in _LI_EXP)
+    out = []
+    for page in range(int(cfg.get("pages_per_query", 2))):
+        url = (f"{_LI_SEARCH}?keywords={quote_plus(q)}&location={quote_plus(loc)}"
+               f"&f_TPR=r{days * 86400}&start={page * 25}")
+        if exp:
+            url += f"&f_E={quote_plus(exp)}"
+        page_html = get(url)
+        if not page_html:
+            break
+        cards = BeautifulSoup(page_html, "html.parser").select("div.base-search-card")
+        if not cards:
+            break
+        for c in cards:
+            jid = c.get("data-entity-urn", "").rsplit(":", 1)[-1]
+            if not jid:
+                continue
+            title = c.select_one(".base-search-card__title")
+            comp = c.select_one(".base-search-card__subtitle")
+            loc_el = c.select_one(".job-search-card__location")
+            t = c.select_one("time")
+            link = c.select_one("a.base-card__full-link")
+            out.append(Job(
+                source="LinkedIn", id=jid,
+                title=title.get_text(strip=True) if title else "",
+                company=comp.get_text(strip=True) if comp else "",
+                location=loc_el.get_text(strip=True) if loc_el else "",
+                url=(link["href"].split("?")[0] if link else f"https://www.linkedin.com/jobs/view/{jid}"),
+                posted=t.get("datetime", "") if t else "",
+            ))
+        time.sleep(0.4 + random.random() * 0.6)
+    log(f"  LinkedIn  '{q}' @ {loc}: {len(out)} cards")
+    return out
+
+
+def linkedin_search(cfg: dict, workers: int = 3) -> list[Job]:
+    tasks = [(q, loc) for loc in cfg.get("locations", ["India"]) for q in cfg["queries"]]
     jobs: dict[str, Job] = {}
-    for loc in cfg.get("locations", ["India"]):
-        for q in cfg["queries"]:
-            found = 0
-            for page in range(int(cfg.get("pages_per_query", 2))):
-                url = (f"{_LI_SEARCH}?keywords={quote_plus(q)}&location={quote_plus(loc)}"
-                       f"&f_TPR=r{days * 86400}&start={page * 25}")
-                if exp:
-                    url += f"&f_E={quote_plus(exp)}"
-                page_html = get(url)
-                if not page_html:
-                    break
-                cards = BeautifulSoup(page_html, "html.parser").select("div.base-search-card")
-                if not cards:
-                    break
-                for c in cards:
-                    urn = c.get("data-entity-urn", "")
-                    jid = urn.rsplit(":", 1)[-1]
-                    if not jid or jid in jobs:
-                        continue
-                    title = c.select_one(".base-search-card__title")
-                    comp = c.select_one(".base-search-card__subtitle")
-                    loc_el = c.select_one(".job-search-card__location")
-                    t = c.select_one("time")
-                    link = c.select_one("a.base-card__full-link")
-                    jobs[jid] = Job(
-                        source="LinkedIn", id=jid,
-                        title=title.get_text(strip=True) if title else "",
-                        company=comp.get_text(strip=True) if comp else "",
-                        location=loc_el.get_text(strip=True) if loc_el else "",
-                        url=(link["href"].split("?")[0] if link else
-                             f"https://www.linkedin.com/jobs/view/{jid}"),
-                        posted=t.get("datetime", "") if t else "",
-                    )
-                    found += 1
-                time.sleep(0.8 + random.random())
-            log(f"  LinkedIn  '{q}' @ {loc}: {found} new")
+    with ThreadPoolExecutor(max_workers=workers) as ex:
+        for batch in ex.map(lambda t: _linkedin_query(t[0], t[1], cfg), tasks):
+            for j in batch:
+                jobs.setdefault(j.id, j)
     return list(jobs.values())
 
 
-def linkedin_fill_details(jobs: list[Job]) -> None:
-    """Fetch full description + seniority for the given LinkedIn jobs (sequential, polite)."""
-    for i, j in enumerate(jobs, 1):
-        page = get(_LI_DETAIL.format(j.id))
-        if page:
-            soup = BeautifulSoup(page, "html.parser")
-            desc = soup.select_one(".description__text, .show-more-less-html__markup")
-            j.description = desc.get_text(" ", strip=True) if desc else ""
-            for item in soup.select(".description__job-criteria-item"):
-                head = item.select_one(".description__job-criteria-subheader")
-                val = item.select_one(".description__job-criteria-text")
-                if head and val and "seniority" in head.get_text().lower():
-                    j.seniority = val.get_text(strip=True)
-        if i % 20 == 0:
-            log(f"  LinkedIn details: {i}/{len(jobs)}")
-        time.sleep(0.6 + random.random() * 0.8)
+def _linkedin_detail(j: Job) -> None:
+    page = get(_LI_DETAIL.format(j.id))
+    if page:
+        soup = BeautifulSoup(page, "html.parser")
+        desc = soup.select_one(".description__text, .show-more-less-html__markup")
+        j.description = desc.get_text(" ", strip=True) if desc else ""
+        for item in soup.select(".description__job-criteria-item"):
+            head = item.select_one(".description__job-criteria-subheader")
+            val = item.select_one(".description__job-criteria-text")
+            if head and val and "seniority" in head.get_text().lower():
+                j.seniority = val.get_text(strip=True)
+    time.sleep(0.3 + random.random() * 0.5)
+
+
+def linkedin_fill_details(jobs: list[Job], workers: int = 4) -> None:
+    """Fetch full description + seniority for the given LinkedIn jobs, a few at a time."""
+    with ThreadPoolExecutor(max_workers=workers) as ex:
+        for i, _ in enumerate(ex.map(_linkedin_detail, jobs), 1):
+            if i % 25 == 0:
+                log(f"  LinkedIn details: {i}/{len(jobs)}")
 
 
 # ----------------------------------------------------------------------------- ATS boards

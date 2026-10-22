@@ -62,7 +62,14 @@ def _weight(skill: str) -> float:
     return 0.4 if skill in LOW_SIGNAL else 1.0
 
 
-def score(job: Job, resume_skills: set[str], cfg: dict) -> Scored:
+def analyze(job: Job) -> None:
+    """Precompute the expensive, user-independent parts (cached on job.extra)."""
+    if "skills" not in job.extra:
+        job.extra["skills"] = sorted(extract_skills(f"{job.title} {job.description}"))
+        job.extra["min_years"] = required_years(job.description)
+
+
+def score(job: Job, resume_skills: set[str], cfg: dict, yoe: float | None = None) -> Scored:
     title = job.title
     tl = title.lower()
     s = Scored(job=job, score=0)
@@ -80,7 +87,8 @@ def score(job: Job, resume_skills: set[str], cfg: dict) -> Scored:
         pts -= 30
 
     # Skill fit (0-50)
-    job_skills = extract_skills(f"{title} {job.description}")
+    analyze(job)
+    job_skills = set(job.extra["skills"])
     overlap = job_skills & resume_skills
     s.matched = sorted(overlap, key=lambda k: (k in LOW_SIGNAL, k))
     s.missing = sorted(k for k in job_skills - resume_skills if k not in LOW_SIGNAL)
@@ -95,7 +103,8 @@ def score(job: Job, resume_skills: set[str], cfg: dict) -> Scored:
         s.reasons.append("title only, no description")
 
     # Experience fit (-45 .. +15)
-    yoe = float(cfg.get("years_of_experience", 0))
+    if yoe is None:
+        yoe = float(cfg.get("years_of_experience", 0))
     if SENIOR_TITLE.search(title):
         pts -= 35
         s.reasons.append("senior title")
@@ -110,7 +119,7 @@ def score(job: Job, resume_skills: set[str], cfg: dict) -> Scored:
             pts -= 12
         elif "director" in sen or "executive" in sen:
             pts -= 40
-    s.min_years = required_years(job.description)
+    s.min_years = job.extra["min_years"]
     if s.min_years is not None:
         gap = s.min_years - yoe
         if gap >= 3:
@@ -133,3 +142,19 @@ def score(job: Job, resume_skills: set[str], cfg: dict) -> Scored:
 
     s.score = max(0, min(100, round(pts)))
     return s
+
+
+def rank(jobs: list[Job], resume_skills: set[str], cfg: dict, yoe: float | None = None,
+         min_score: int | None = None, limit: int | None = None) -> list[Scored]:
+    """Score every job, keep the best copy of duplicates, filter and sort."""
+    floor = cfg.get("min_score", 0) if min_score is None else min_score
+    best: dict[str, Scored] = {}
+    for j in jobs:
+        s = score(j, resume_skills, cfg, yoe)
+        if s.score < floor:
+            continue
+        k = re.sub(r"\W+", " ", f"{j.company} {j.title}".lower()).strip()
+        if k not in best or s.score > best[k].score:
+            best[k] = s
+    out = sorted(best.values(), key=lambda s: s.score, reverse=True)
+    return out[: limit or cfg.get("max_results", 200)]
