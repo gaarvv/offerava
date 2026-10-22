@@ -322,7 +322,7 @@ function heroStackHTML() {
 function footerHTML() {
   return `<footer><div class="wrap"><div><a class="brand" href="#/" style="margin-bottom:8px"><span class="orb"></span>OfferOrbit</a>
     <div>© ${new Date().getFullYear()} OfferOrbit. Jobs link to their original postings.</div></div>
-    <div><a href="/jobs">Browse jobs</a><a href="#/drives">Drives</a><a href="/legal#terms">Terms</a><a href="/legal#privacy">Privacy</a><a href="/legal#refunds">Refunds</a><a href="/legal#contact">Contact</a></div></div></footer>`;
+    <div><a href="/jobs">Browse jobs</a><a href="#/drives">Drives</a><a href="/legal#terms">Terms</a><a href="/legal#privacy">Privacy</a><a href="/legal#refunds">Refunds</a><a href="/legal#shipping">Delivery</a><a href="/legal#contact">Contact</a></div></div></footer>`;
 }
 
 /* ------------------------------------------------------------------ matches */
