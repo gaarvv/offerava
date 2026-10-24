@@ -6,6 +6,8 @@ UPI:      create order -> buyer pays the QR / upi:// link -> enters the UTR -> a
 Env vars:
     RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET   from the Razorpay dashboard (test keys start rzp_test_)
     RAZORPAY_WEBHOOK_SECRET                optional, for the /api/billing/webhook backup path
+    RAZORPAY_TEST_KEY_ID/_SECRET           test keys used only for RAZORPAY_TEST_EMAILS (e.g. Razorpay's
+    RAZORPAY_TEST_EMAILS                   website reviewer), so they see a working checkout before go-live
     UPI_ID, UPI_NAME                       direct UPI while Razorpay isn't live (e.g. yourname@okaxis)
     RESUME_FIX_MAX_OPEN                    Resume Fix orders you can have in progress at once (default 10)
     DEMO_PAYMENTS=1                        local dev only: fake checkout when nothing else is set
@@ -35,6 +37,13 @@ PUBLIC_PLANS = {k: v for k, v in PLANS.items() if not v.get("retired")}
 
 KEY_ID = os.environ.get("RAZORPAY_KEY_ID", "")
 KEY_SECRET = os.environ.get("RAZORPAY_KEY_SECRET", "")
+# On the live site, test keys as the main keys would let anyone get Pro with a test card. Ignore them there.
+if os.environ.get("VERCEL") and KEY_ID.startswith("rzp_test_"):
+    print("RAZORPAY_KEY_ID is a test key; ignoring it in production. Use RAZORPAY_TEST_* for reviewers.")
+    KEY_ID = KEY_SECRET = ""
+TEST_KEY_ID = os.environ.get("RAZORPAY_TEST_KEY_ID", "")
+TEST_KEY_SECRET = os.environ.get("RAZORPAY_TEST_KEY_SECRET", "")
+TEST_EMAILS = {e.strip().lower() for e in os.environ.get("RAZORPAY_TEST_EMAILS", "").split(",") if e.strip()}
 WEBHOOK_SECRET = os.environ.get("RAZORPAY_WEBHOOK_SECRET", "")
 UPI_ID = os.environ.get("UPI_ID", "").strip()
 UPI_NAME = os.environ.get("UPI_NAME", "OfferOrbit").strip()
@@ -44,8 +53,21 @@ RESUME_FIX_MAX_OPEN = int(os.environ.get("RESUME_FIX_MAX_OPEN", "10"))
 UTR_RX = re.compile(r"^[A-Za-z0-9]{10,30}$")
 
 
-def mode() -> str:
+def _creds(email: str | None = None) -> tuple[str, str] | None:
+    """Razorpay (key id, secret) for this buyer: the live keys, or test keys for listed reviewer accounts."""
     if KEY_ID and KEY_SECRET:
+        return KEY_ID, KEY_SECRET
+    if email and email.lower() in TEST_EMAILS and TEST_KEY_ID and TEST_KEY_SECRET:
+        return TEST_KEY_ID, TEST_KEY_SECRET
+    return None
+
+
+def _secret_for(key_id: str) -> str:
+    return {k: v for k, v in ((KEY_ID, KEY_SECRET), (TEST_KEY_ID, TEST_KEY_SECRET)) if k and v}.get(key_id, "")
+
+
+def mode(email: str | None = None) -> str:
+    if _creds(email):
         return "razorpay"
     return "upi" if UPI_ID else "demo" if DEMO else "disabled"
 
@@ -107,47 +129,53 @@ def coupons() -> list[dict]:
     return [dict(r) for r in rows]
 
 
-def create_order(user_id: int, plan: str, notes: str = "", coupon: dict | None = None) -> dict:
+def create_order(user_id: int, plan: str, notes: str = "", coupon: dict | None = None, email: str = "") -> dict:
     p = PLANS[plan]
     amount = discounted(p["amount"], coupon["pct"]) if coupon else p["amount"]
     if amount <= 0:  # a 100% code: nothing to pay, so grant straight away
         order_id = f"free_{user_id}_{int(time.time() * 1000)}"
-        conn().execute("INSERT INTO payments(user_id, order_id, plan, amount, status, created, notes, coupon) "
-                       "VALUES(?,?,?,?,?,?,?,?)", (user_id, order_id, plan, 0, "created", time.time(), notes,
-                                                   coupon["code"]))
+        conn().execute("INSERT INTO payments(user_id, order_id, plan, amount, status, created, notes, coupon, gateway) "
+                       "VALUES(?,?,?,?,?,?,?,?,?)", (user_id, order_id, plan, 0, "created", time.time(), notes,
+                                                     coupon["code"], "free"))
         _grant(order_id, "coupon")
         return {"order_id": order_id, "amount": 0, "currency": "INR", "plan_name": p["name"], "mode": "free"}
-    if mode() == "razorpay":
-        r = requests.post("https://api.razorpay.com/v1/orders", auth=(KEY_ID, KEY_SECRET), timeout=20, json={
+    m, creds = mode(email), _creds(email)
+    if m == "razorpay":
+        r = requests.post("https://api.razorpay.com/v1/orders", auth=creds, timeout=20, json={
             "amount": amount, "currency": "INR", "receipt": f"u{user_id}-{int(time.time())}",
             "notes": {"user_id": str(user_id), "plan": plan},
         })
         r.raise_for_status()
         order_id = r.json()["id"]
-    elif mode() == "upi":
+    elif m == "upi":
         order_id = f"upi_{user_id}_{int(time.time() * 1000)}"
-    elif mode() == "demo":
+    elif m == "demo":
         order_id = f"demo_{user_id}_{int(time.time() * 1000)}"
     else:
         raise RuntimeError("Payments are not configured")
-    pid = conn().execute("INSERT INTO payments(user_id, order_id, plan, amount, status, created, notes, coupon) "
-                         "VALUES(?,?,?,?,?,?,?,?) RETURNING id",
+    # gateway: the Razorpay key id the order was made with (so verify uses the matching secret), or upi/demo.
+    gateway = creds[0] if m == "razorpay" else m
+    pid = conn().execute("INSERT INTO payments(user_id, order_id, plan, amount, status, created, notes, coupon, gateway) "
+                         "VALUES(?,?,?,?,?,?,?,?,?) RETURNING id",
                          (user_id, order_id, plan, amount, "created", time.time(), notes,
-                          coupon["code"] if coupon else None)).fetchone()[0]
-    out = {"order_id": order_id, "amount": amount, "currency": "INR", "key_id": KEY_ID,
-           "plan_name": p["name"], "mode": mode()}
-    if mode() == "upi":
+                          coupon["code"] if coupon else None, gateway)).fetchone()[0]
+    out = {"order_id": order_id, "amount": amount, "currency": "INR", "key_id": creds[0] if creds else "",
+           "plan_name": p["name"], "mode": m, "test": gateway.startswith("rzp_test_")}
+    if m == "upi":
         ref = f"OO{pid}"  # goes in the UPI note so the payment is easy to find in your bank app
         out |= {"upi_id": UPI_ID, "upi_name": UPI_NAME, "upi_link": upi_link(amount, ref), "ref": ref}
     return out
 
 
 def _sig_ok(order_id: str, payment_id: str, signature: str) -> bool:
-    if mode() == "demo":
-        return order_id.startswith("demo_")
-    if mode() != "razorpay":  # an empty secret would make the signature forgeable
+    row = conn().execute("SELECT gateway FROM payments WHERE order_id=?", (order_id,)).fetchone()
+    gateway = (row["gateway"] if row else "") or (KEY_ID if order_id.startswith("order_") else "")
+    if gateway == "demo":
+        return mode() == "demo" and order_id.startswith("demo_")
+    secret = _secret_for(gateway)
+    if not secret:  # an empty secret would make the signature forgeable
         return False
-    expected = hmac.new(KEY_SECRET.encode(), f"{order_id}|{payment_id}".encode(), hashlib.sha256).hexdigest()
+    expected = hmac.new(secret.encode(), f"{order_id}|{payment_id}".encode(), hashlib.sha256).hexdigest()
     return hmac.compare_digest(expected, signature or "")
 
 
@@ -157,8 +185,10 @@ def _grant(order_id: str, payment_id: str) -> bool:
     db.execute("BEGIN IMMEDIATE")
     try:
         # Claiming the order and extending in single statements keeps concurrent verify + webhook calls safe.
-        row = db.execute("UPDATE payments SET status='paid', payment_id=? WHERE order_id=? AND status!='paid' "
-                         "RETURNING user_id, plan, amount", (payment_id, order_id)).fetchone()
+        # Test-key payments (reviewer checkout) unlock Pro but are kept out of revenue as 'test_paid'.
+        row = db.execute("UPDATE payments SET payment_id=?, status=CASE WHEN COALESCE(gateway, '') LIKE 'rzp_test_%' "
+                         "THEN 'test_paid' ELSE 'paid' END WHERE order_id=? AND status NOT IN ('paid','test_paid') "
+                         "RETURNING user_id, plan, amount, status", (payment_id, order_id)).fetchone()
         if not row:
             exists = db.execute("SELECT 1 FROM payments WHERE order_id=?", (order_id,)).fetchone()
             db.execute("COMMIT")
@@ -167,7 +197,8 @@ def _grant(order_id: str, payment_id: str) -> bool:
         db.execute("UPDATE users SET pro_until=(CASE WHEN pro_until > ? THEN pro_until ELSE ? END) + ? WHERE id=?",
                    (now, now, days * 86400, row["user_id"]))
         db.execute("COMMIT")
-        track("purchase", user_id=row["user_id"], amount=row["amount"], utm=row["plan"])
+        if row["status"] == "paid":
+            track("purchase", user_id=row["user_id"], amount=row["amount"], utm=row["plan"])
         return True
     except Exception:
         db.execute("ROLLBACK")

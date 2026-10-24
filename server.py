@@ -697,9 +697,17 @@ def drive_delete(drive_id: int, user=Depends(current_user)):
 
 
 # ----------------------------------------------------------------------------- billing
+def _maybe_user(request: Request):
+    try:
+        return current_user(request)
+    except HTTPException:
+        return None
+
+
 @app.get("/api/plans")
-def plans():
-    return {"mode": payments.mode(), "limits": {"ats_per_day": FREE_ATS_PER_DAY, "free_tailors": FREE_TAILORS},
+def plans(request: Request):
+    u = _maybe_user(request)  # reviewer accounts get the Razorpay test checkout
+    return {"mode": payments.mode(u["email"] if u else None), "limits": {"ats_per_day": FREE_ATS_PER_DAY, "free_tailors": FREE_TAILORS},
             "plans": [{"id": k, **v} for k, v in payments.PUBLIC_PLANS.items()],
             "resume_fix_open": payments.open_services() < payments.RESUME_FIX_MAX_OPEN}
 
@@ -731,7 +739,7 @@ def order(body: OrderIn, user=Depends(current_user)):
                           (user["id"], coupon["code"])).fetchone():
             raise HTTPException(400, "You've already used this code")
     free = bool(coupon) and payments.discounted(payments.PLANS[body.plan]["amount"], coupon["pct"]) <= 0
-    if payments.mode() == "disabled" and not free:
+    if payments.mode(user["email"]) == "disabled" and not free:
         raise HTTPException(503, "Payments aren't set up yet")
     if body.plan in payments.SERVICE_PLANS:
         if len(body.notes.strip()) < 3:
@@ -742,7 +750,7 @@ def order(body: OrderIn, user=Depends(current_user)):
         if payments.open_services() >= payments.RESUME_FIX_MAX_OPEN:
             raise HTTPException(409, "Resume Fix is fully booked right now. Check back in a day or two.")
     _rate_limit(f"order:{user['id']}", limit=20)
-    o = payments.create_order(user["id"], body.plan, body.notes.strip(), coupon)
+    o = payments.create_order(user["id"], body.plan, body.notes.strip(), coupon, user["email"])
     track("checkout_start", user_id=user["id"], utm=body.plan, amount=o["amount"])
     return {**o, "email": user["email"], "name": user["name"]}
 

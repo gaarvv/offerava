@@ -66,6 +66,7 @@ MIGRATIONS = [
     ("payments", "delivered", "REAL DEFAULT 0"),
     ("payments", "coupon", "TEXT"),
     ("payments", "kit", "TEXT"),            # Resume Fix delivery kit (JSON, see fulfil.py)
+    ("payments", "gateway", "TEXT"),        # Razorpay key id the order was made with, or upi/demo/free
 ]
 
 # Postgres REAL is 4-byte, too coarse for unix timestamps.

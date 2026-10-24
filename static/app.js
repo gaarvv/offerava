@@ -46,7 +46,9 @@ async function api(path, opts = {}) {
 const state = { me: null, plans: null, matches: null, stats: null };
 
 async function loadMe() {
+  const was = state.me?.email;
   try { state.me = await api('/api/me'); } catch { state.me = null; }
+  if (state.me?.email !== was) state.plans = null;  // payment mode can differ per account (reviewer test checkout)
   renderNav();
 }
 
