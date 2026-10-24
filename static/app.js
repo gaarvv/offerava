@@ -407,7 +407,8 @@ async function renderMatches() {
   $('#reup').onchange = e => uploadResume(e.target.files[0]);
   $('#resendVerify')?.addEventListener('click', async e => { e.target.disabled = true; try { await api('/api/verify/send', { method: 'POST' }); toast('Sent. Check your inbox.'); } catch (err) { toast(err.message); } });
 
-  let list = [], sel = null, tab = 'fit';
+  let list = [], sel = null, tab = 'about';
+  const jdc = {};
   const ats = {}, tailor = {};
   const save = () => store.set('oo.filters', F);
   $('#fchips').addEventListener('click', e => {
@@ -440,13 +441,18 @@ async function renderMatches() {
   }
 
   function select(key, open = true) {
-    if (key !== sel) tab = 'fit';
+    if (key !== sel) tab = 'about';
     sel = key;
     $$('.jrow').forEach(r => { const on = r.dataset.k === key; r.classList.toggle('on', on); r.setAttribute('aria-selected', on); });
     const j = d.jobs.find(x => x.key === key);
-    $('#detail').innerHTML = j ? detailHTML(j, tab, ats[key], tailor[key]) : '<div class="jd-empty">Pick a job to see why it matches.</div>';
+    $('#detail').innerHTML = j ? detailHTML(j, tab, ats[key], tailor[key], jdc[key]) : '<div class="jd-empty">Pick a job to see why it matches.</div>';
     if (j && tab === 'fit') requestAnimationFrame(() => { const v = $('#detail .big-ring .val'); if (v) v.style.strokeDashoffset = v.dataset.off; $$('#detail .fill').forEach(f => f.style.width = f.dataset.w); });
     if (open && innerWidth <= 900 && j) $('#detail').classList.add('open');
+    if (j && tab === 'about' && !jdc[key]) {
+      jdc[key] = { loading: true };
+      api('/api/jobs/detail?key=' + encodeURIComponent(key)).then(r => jdc[key] = r, e => jdc[key] = { error: e.message })
+        .then(() => { if (sel === key && tab === 'about') select(key, false); });
+    }
   }
 
   async function runTool(kind) {
@@ -507,8 +513,8 @@ function rowHTML(j, i) {
   </button>`;
 }
 
-function detailHTML(j, tab, atsR, tailorR) {
-  const tabs = [['fit', 'Why it fits'], ['ats', 'ATS check'], ['tailor', 'Tailor it']];
+function detailHTML(j, tab, atsR, tailorR, jdR) {
+  const tabs = [['about', 'About the role'], ['fit', 'Why it fits'], ['ats', 'ATS check'], ['tailor', 'Tailor it']];
   return `<div class="jd-in">
     <button class="icon-btn sheet-close" data-act="close" aria-label="Close">✕</button>
     <div class="jd-head">${logoHTML(j.company, true)}<div style="min-width:0"><h2>${esc(j.title)}</h2><div class="co">${esc(j.company)}</div></div></div>
@@ -520,8 +526,22 @@ function detailHTML(j, tab, atsR, tailorR) {
       <select class="input status-sel" data-act="status" aria-label="Tracker status"><option value="">${j.status ? 'Remove from tracker' : '+ Track this job'}</option>${STATUSES.map(([v, t]) => `<option value="${v}" ${j.status === v ? 'selected' : ''}>${t}</option>`).join('')}</select>
     </div>
     <div class="dtabs" role="tablist">${tabs.map(([k, t]) => `<button role="tab" data-act="tab" data-tab="${k}" aria-selected="${tab === k}">${t}</button>`).join('')}</div>
-    ${tab === 'fit' ? fitHTML(j) : tab === 'ats' ? atsHTML(atsR) : tailorHTML(tailorR)}
+    ${tab === 'about' ? aboutHTML(j, jdR) : tab === 'fit' ? fitHTML(j) : tab === 'ats' ? atsHTML(atsR) : tailorHTML(tailorR)}
   </div>`;
+}
+
+function aboutHTML(j, r) {
+  if (!r || r.loading) return `<div class="jd-sec"><div class="spinner"></div></div>`;
+  if (r.error) return `<div class="jd-sec"><p class="hint">${esc(r.error)}</p></div>`;
+  const skills = (r.skills || []).map(s => `<span class="chip ${j.matched.includes(s) ? '' : 'miss'}">${esc(s)}</span>`).join('');
+  const lines = String(r.description || '').split(/\n+/).map(x => x.trim()).filter(Boolean);
+  const body = lines.length ? lines.map(l => /^[-•*·]\s+/.test(l) ? `<li>${esc(l.replace(/^[-•*·]\s+/, ''))}</li>` : `<p>${esc(l)}</p>`).join('')
+    : `<p class="hint">The company hasn't published the full description on its board yet. Open the posting to read it.</p>`;
+  return `<div class="jd-sec"><h4>At a glance</h4>
+      <div class="jd-meta" style="margin:0">${j.location ? `<span>📍 ${esc(j.location)}</span>` : ''}${LEVEL[j.level] ? `<span>${LEVEL[j.level][0]}</span>` : ''}${r.min_years != null ? `<span>${r.min_years}+ yrs asked</span>` : '<span>No experience bar stated</span>'}${j.posted ? `<span>Posted ${ago(j.posted)}</span>` : ''}<span>via ${esc(j.source)}</span></div>
+      ${skills ? `<div class="chips" style="margin-top:12px">${skills}</div><p class="hint" style="margin:8px 0 0">Green: on your resume. Orange: asked for but missing.</p>` : ''}</div>
+    <div class="jd-sec"><h4>Job description · ${esc(j.company)}</h4><div class="jd-text">${body}</div>
+      <p class="hint" style="margin-top:14px">Text comes from the company’s own posting. <a href="${esc(j.url)}" target="_blank" rel="noopener" style="color:var(--c)">Open the original ↗</a></p></div>`;
 }
 
 function fitHTML(j) {
@@ -957,10 +977,14 @@ async function checkout(plan) {
     new Razorpay({
       key: o.key_id, amount: o.amount, currency: o.currency, order_id: o.order_id,
       name: 'OfferOrbit', description: o.plan_name, prefill: { email: o.email, name: o.name },
-      theme: { color: '#8b5cf6' },
+      theme: { color: '#2342e0' },
       handler: resp => done(resp).catch(e => toast(e.message)),
     }).open();
-  } catch (e) { e.status === 401 ? openAuth('login') : toast(e.message); }
+  } catch (e) {
+    if (e.status === 401) openAuth('login');
+    else if (e.status === 503) openModal(`<h2>Payments open very soon</h2><p class="m">We’re finishing payment setup. Everything on the free plan works today, and Pro will be available shortly.</p><button class="btn primary" data-close>Got it</button>`);
+    else toast(e.message);
+  }
 }
 
 /* ------------------------------------------------------------------ settings */

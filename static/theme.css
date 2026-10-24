@@ -237,3 +237,8 @@ section.block{padding:40px 0}
 .carousel .cell{flex:0 0 250px;margin-right:12px;min-height:150px}
 @keyframes jobslide{to{transform:translateX(-50%)}}
 @media (prefers-reduced-motion:reduce){.carousel{animation:none!important;width:auto;overflow-x:auto}}
+
+/* job description text */
+.jd-text{max-height:none;font-size:14px;line-height:1.65;color:var(--fg)}
+.jd-text p{margin:0 0 10px}
+.jd-text li{margin:0 0 6px 18px;color:var(--mute);list-style:disc}

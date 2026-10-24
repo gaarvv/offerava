@@ -24,7 +24,7 @@ import threading
 import time
 from collections import defaultdict
 
-from fastapi import Depends, FastAPI, File, HTTPException, Request, Response, UploadFile
+from fastapi import Depends, FastAPI, File, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -515,6 +515,14 @@ def _resume_text(user_id: int) -> str:
     if not r or not (r["text"] or "").strip():
         raise HTTPException(400, "Add your resume first")
     return r["text"]
+
+
+@app.get("/api/jobs/detail")
+def job_detail(key: str = Query(max_length=300), user=Depends(current_user)):
+    """The posting's own text, fetched on demand so the match list stays small."""
+    j = _job(key)
+    return {"description": (j.description or "")[:30000], "skills": j.extra.get("skills", []),
+            "min_years": j.extra.get("min_years"), "url": j.url, "company": j.company}
 
 
 @app.post("/api/jobs/ats")
