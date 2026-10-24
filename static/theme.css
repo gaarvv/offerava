@@ -242,3 +242,73 @@ section.block{padding:40px 0}
 .jd-text{max-height:none;font-size:14px;line-height:1.65;color:var(--fg)}
 .jd-text p{margin:0 0 10px}
 .jd-text li{margin:0 0 6px 18px;color:var(--mute);list-style:disc}
+
+/* revenue: Resume Fix band, UPI checkout, orders, admin queue */
+.fix-band{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:24px;align-items:center;margin-top:18px;padding:26px;
+  background:var(--surface);border:2px solid var(--fg);border-radius:14px}
+.fix-band h3{font-size:22px;margin:8px 0 6px}
+.fix-band p{margin:0 0 10px;color:var(--mute)}
+.fix-band ul{list-style:none;padding:0;margin:0 0 10px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 18px;font-size:14px}
+.fix-band li::before{content:"✓";color:var(--hi);font-weight:700;margin-right:8px}
+.fix-tag{display:inline-block;font:700 11px Inter;letter-spacing:.08em;text-transform:uppercase;background:var(--fg);color:#fff;padding:3px 8px;border-radius:6px}
+.fix-cta{display:grid;gap:8px;justify-items:center;text-align:center}
+@media (max-width:760px){.fix-band{grid-template-columns:minmax(0,1fr);padding:20px}.fix-band ul{grid-template-columns:minmax(0,1fr)}.fix-cta .btn{width:100%}}
+.fix-mini{border-top:1px dashed var(--line-2)}
+.fix-mini h4{margin-bottom:4px}
+.upi-box{display:grid;gap:12px;justify-items:center;text-align:center;margin-bottom:18px}
+.upi-qr{width:min(220px,70vw);aspect-ratio:1;display:grid;place-items:center;background:#fff;border:1px solid var(--line);border-radius:12px;padding:6px}
+.upi-qr svg{width:100%;height:auto;display:block}
+.upi-box > .btn{width:100%}
+.upi-id{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:center;font-size:14px}
+.upi-id span{color:var(--mute)}
+.upi-id b{word-break:break-all}
+.orders{margin-bottom:22px}
+.orders h3{margin:0 0 8px}
+.order-row{padding:10px 0;border-top:1px solid var(--line)}
+.order-row .hint{margin:4px 0 0}
+.queue{margin-bottom:14px}
+.queue h3{margin:0 0 8px}
+.qrow{display:flex;gap:14px;justify-content:space-between;align-items:flex-start;padding:12px 0;border-top:1px solid var(--line)}
+.qrow code{font-size:13px;background:var(--surface-2);padding:1px 5px;border-radius:5px}
+.qnote{margin-top:6px;font-size:13.5px;white-space:pre-wrap;background:var(--surface-2);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+.qact{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;flex-shrink:0}
+@media (max-width:640px){.qrow{flex-direction:column}.qact{justify-content:flex-start}}
+.grant{margin-top:12px}
+.grant summary{cursor:pointer;font-size:14px;color:var(--mute)}
+.grant-form{display:grid;grid-template-columns:minmax(0,2fr) 90px minmax(0,2fr) auto;gap:8px;margin-top:10px}
+@media (max-width:760px){.grant-form{grid-template-columns:minmax(0,1fr)}}
+
+/* coupons, Resume Fix page, delivery kit */
+.price s.was{font-size:.4em;color:var(--dim);font-weight:500;margin-left:6px}
+.price small{white-space:nowrap}
+.code-tag{display:inline-block;font-size:12px;font-weight:600;color:var(--ok-fg);background:var(--ok-bg);padding:2px 8px;border-radius:6px}
+.code-form{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:16px 0 22px;font-size:14px;color:var(--mute)}
+.code-form .input{width:160px;text-transform:uppercase}
+.code-form .err{min-height:0}
+.coupons{margin-bottom:14px}
+.coupons h3{margin:0 0 8px}
+.coupons tr.dead{opacity:.45}
+.coupons td .btn{margin-right:4px}
+.coupon-form{display:grid;grid-template-columns:minmax(0,1.3fr) 70px 80px 70px minmax(0,1fr) minmax(0,1.6fr) auto;gap:8px;margin-top:12px}
+@media (max-width:900px){.coupon-form{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.modal-stage:has(.modal-card.wide){width:min(960px,100%)}
+.modal-card.wide{max-height:calc(100vh - 40px);overflow:auto}
+.kit-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;margin:12px 0}
+.kit-grid h4{margin:0 0 6px}
+.kit-sheet .sheet,.fix-sheet .sheet{width:100%;aspect-ratio:210/297;overflow:hidden;position:relative;background:#fff;border:1px solid var(--line);border-radius:8px}
+.kit-sheet .sheet-inner,.fix-sheet .sheet-inner{width:794px;transform-origin:top left;position:absolute;top:0;left:0}
+.kit-paste{display:grid;gap:10px;margin:12px 0}
+.mono{font:12.5px/1.5 ui-monospace,Consolas,monospace}
+@media (max-width:760px){.kit-grid{grid-template-columns:minmax(0,1fr)}}
+.fix-grid{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:18px;align-items:start}
+.fix-grid > div{display:grid;gap:14px;min-width:0}
+.fix-grid h3{margin:0 0 10px}
+.fix-note p{margin:0}
+.fix-note{margin-bottom:14px;border-left:3px solid var(--acc)}
+.fix-sheet{padding:0}
+.fix-jobs{display:grid}
+.fix-job{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:10px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.fix-job .jtitle,.fix-job .jsub{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media (max-width:900px){.fix-grid{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:480px){.fix-job{grid-template-columns:auto minmax(0,1fr) auto}.fix-job .pill{display:none}}
+@media (max-width:560px){.pricing .plan:first-child{order:9}}  /* phones: paid plans first, Free last */

@@ -73,6 +73,27 @@ only one doing *fresh jobs ranked against your resume* at an Indian-student pric
 - Add a 7-day plan (₹99) later if you see people starting checkout and not paying: students
   in an active search prefer short plans (Teal and ResumeGyani both sell them).
 
+## Taking money before Razorpay is live
+
+- Set `UPI_ID` (and `ADMIN_EMAILS`) on Vercel. Checkout then shows a UPI QR; buyers enter their UTR.
+- Pay ₹1 to yourself through the flow from a second phone before announcing it. Some UPI apps refuse
+  amount-prefilled links to personal UPI IDs; the QR and the plain UPI ID are the fallbacks.
+- Twice a day, open `/#/admin` → **Needs you**. Match each UTR in your bank app, then Approve or Not received.
+- **Resume Fix** orders sit in the same queue. Click **Prepare delivery**: it picks 15 open jobs for them,
+  drafts referral messages and rewrites the resume (automatically with `ANTHROPIC_API_KEY`; otherwise copy the
+  prompt into any chat assistant and paste its JSON reply back). Read it, add a personal note, click
+  **Deliver**: they get an email and a page at `/#/fix` that loads the rewrite into the builder for a PDF.
+  Deliver within 48 hours. `RESUME_FIX_MAX_OPEN` caps how many you take on at once.
+- **Coupon codes** (dashboard → Coupon codes): e.g. `CU50`, 50% off, 50 uses, 7 days. "Copy link" gives
+  `/?code=CU50&utm_source=code_cu50`; anyone opening it sees the discounted prices, and the Campaigns table
+  shows how many came from it. A 100% code unlocks without payment (works even before payments are on),
+  so cap its uses. Each person can use a code once.
+- College offer: "Give someone Pro" on the dashboard grants N days to any account email, logged as ₹0.
+- **Follow-up emails go out by themselves** with each daily refresh (needs `RESEND_API_KEY`): a nudge to
+  anyone who started checkout 2h+ ago and didn't pay, a reminder 2 days before Pro ends, and a win-back
+  right after it ends. Each at most once per person per window.
+- The number that matters: the **First 50 uploaders who paid** tile. 0 of 50 means change the offer, not the traffic.
+
 ## Monitoring (what to check, how often)
 
 | Question | Where |

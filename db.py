@@ -46,6 +46,9 @@ CREATE TABLE IF NOT EXISTS tracker (
     user_id INTEGER, job_key TEXT, status TEXT, title TEXT, company TEXT, url TEXT, note TEXT, updated REAL,
     PRIMARY KEY (user_id, job_key)
 );
+CREATE TABLE IF NOT EXISTS coupons (
+    code TEXT PRIMARY KEY, pct INTEGER, max_uses INTEGER, expires REAL, plans TEXT, note TEXT, created REAL
+);
 CREATE TABLE IF NOT EXISTS drives (
     id INTEGER PRIMARY KEY AUTOINCREMENT, company TEXT, role TEXT, batches TEXT, location TEXT, ctc TEXT,
     deadline TEXT, url TEXT, notes TEXT, created REAL
@@ -59,6 +62,10 @@ MIGRATIONS = [
     ("users", "alerts", "INTEGER DEFAULT 1"),
     ("users", "last_alert", "REAL DEFAULT 0"),
     ("users", "prefs", "TEXT"),
+    ("payments", "notes", "TEXT"),          # Resume Fix intake (target role) or why Pro was gifted
+    ("payments", "delivered", "REAL DEFAULT 0"),
+    ("payments", "coupon", "TEXT"),
+    ("payments", "kit", "TEXT"),            # Resume Fix delivery kit (JSON, see fulfil.py)
 ]
 
 # Postgres REAL is 4-byte, too coarse for unix timestamps.

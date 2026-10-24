@@ -4,6 +4,7 @@ Run locally:   uvicorn server:app --reload
 Env vars:      see .env.example
 """
 import hashlib
+import html
 import io
 import os
 from contextlib import asynccontextmanager
@@ -33,8 +34,10 @@ import ai
 import alerts
 import ats
 import emailer
+import fulfil
 import growth
 import jobstore
+import lifecycle
 import payments
 from db import conn, ist_day, track
 from scorer import rank
@@ -76,6 +79,10 @@ def _scheduler() -> None:
             alerts.send_due(CFG)
         except Exception as e:
             log(f"job alerts failed: {e!r}")
+        try:
+            lifecycle.send_due()
+        except Exception as e:
+            log(f"lifecycle emails failed: {e!r}")
         time.sleep(300)
 
 
@@ -334,7 +341,21 @@ def me(user=Depends(current_user)):
                    "pro_tailors_per_day": PRO_TAILORS_PER_DAY},
         "usage": _usage(user["id"]),
         "features": {"email": emailer.enabled(), "ai": ai.enabled()},
+        "orders": _my_orders(user["id"]),
     }
+
+
+def _my_orders(user_id: int) -> list[dict]:
+    """UPI payments waiting for approval and Resume Fix orders, so the user can see where they stand."""
+    marks = ",".join("?" * len(payments.SERVICE_PLANS))
+    rows = conn().execute(
+        "SELECT order_id, plan, amount, status, created, delivered, kit IS NOT NULL AS has_kit FROM payments "
+        "WHERE user_id=? AND created>? "
+        f"AND (status IN ('claimed','rejected') OR (plan IN ({marks}) AND status='paid')) ORDER BY created DESC LIMIT 5",
+        (user_id, time.time() - 60 * 86400, *payments.SERVICE_PLANS))
+    return [{**dict(r), "has_kit": bool(r["has_kit"]) and bool(r["delivered"]),
+             "plan_name": payments.PLANS.get(r["plan"], {}).get("name", r["plan"]),
+             "service": r["plan"] in payments.SERVICE_PLANS} for r in rows]
 
 
 class SettingsIn(BaseModel):
@@ -558,6 +579,36 @@ def job_tailor(body: JobIn, user=Depends(current_user)):
     return {**result, "note": note, "job": {"title": j.title, "company": j.company}}
 
 
+# ----------------------------------------------------------------------------- Resume Fix (customer side)
+def _my_fix(user_id: int) -> dict:
+    marks = ",".join("?" * len(payments.SERVICE_PLANS))
+    row = conn().execute(f"SELECT kit FROM payments WHERE user_id=? AND plan IN ({marks}) AND status='paid' "
+                         "AND COALESCE(delivered, 0) > 0 AND kit IS NOT NULL ORDER BY delivered DESC LIMIT 1",
+                         (user_id, *payments.SERVICE_PLANS)).fetchone()
+    if not row:
+        raise HTTPException(404, "Your Resume Fix isn't ready yet")
+    return json.loads(row["kit"])
+
+
+@app.get("/api/fix")
+def my_fix(user=Depends(current_user)):
+    k = _my_fix(user["id"])
+    for j in k.get("shortlist", []):
+        j["open"] = jobstore.get(j["key"]) is not None
+    return {key: k.get(key) for key in ("resume", "changes", "to_fill_in", "referrals", "shortlist", "note", "generated")}
+
+
+@app.post("/api/fix/load")
+def my_fix_load(user=Depends(current_user)):
+    """Put the rewritten resume into the builder and re-score matches against it."""
+    k = _my_fix(user["id"])
+    if not k.get("resume"):
+        raise HTTPException(400, "This Resume Fix has no structured resume to load")
+    skills = _save_resume(user["id"], "Resume Fix", _builder_text(k["resume"]), json.dumps(k["resume"]))
+    track("fix_loaded", user_id=user["id"])
+    return {"ok": True, "skills": skills}
+
+
 # ----------------------------------------------------------------------------- application tracker
 class TrackerIn(BaseModel):
     job_key: str = Field(max_length=300)
@@ -649,23 +700,77 @@ def drive_delete(drive_id: int, user=Depends(current_user)):
 @app.get("/api/plans")
 def plans():
     return {"mode": payments.mode(), "limits": {"ats_per_day": FREE_ATS_PER_DAY, "free_tailors": FREE_TAILORS},
-            "plans": [{"id": k, **v} for k, v in payments.PUBLIC_PLANS.items()]}
+            "plans": [{"id": k, **v} for k, v in payments.PUBLIC_PLANS.items()],
+            "resume_fix_open": payments.open_services() < payments.RESUME_FIX_MAX_OPEN}
 
 
 class OrderIn(BaseModel):
     plan: str
+    notes: str = Field(default="", max_length=600)   # Resume Fix: target role and anything we should know
+    coupon: str = Field(default="", max_length=30)
+
+
+@app.get("/api/coupon")
+def coupon_info(request: Request, code: str = Query(max_length=30)):
+    """Lets the pricing page show discounted prices for a code from a WhatsApp link or typed in."""
+    _rate_limit(f"coupon:{request.client.host if request.client else ''}", limit=30)
+    c, why = payments.coupon_check(code)
+    return {"ok": bool(c), "message": why, **(c or {})}
 
 
 @app.post("/api/billing/order")
 def order(body: OrderIn, user=Depends(current_user)):
     if body.plan not in payments.PUBLIC_PLANS:
         raise HTTPException(400, "Unknown plan")
-    if payments.mode() == "disabled":
+    coupon = None
+    if body.coupon.strip():
+        coupon, why = payments.coupon_check(body.coupon, body.plan)
+        if not coupon:
+            raise HTTPException(400, why)
+        if conn().execute("SELECT 1 FROM payments WHERE user_id=? AND coupon=? AND status IN ('paid','claimed')",
+                          (user["id"], coupon["code"])).fetchone():
+            raise HTTPException(400, "You've already used this code")
+    free = bool(coupon) and payments.discounted(payments.PLANS[body.plan]["amount"], coupon["pct"]) <= 0
+    if payments.mode() == "disabled" and not free:
         raise HTTPException(503, "Payments aren't set up yet")
+    if body.plan in payments.SERVICE_PLANS:
+        if len(body.notes.strip()) < 3:
+            raise HTTPException(400, "Tell us the role you're applying for")
+        if not conn().execute("SELECT 1 FROM resumes WHERE user_id=? AND text IS NOT NULL AND text!=''",
+                              (user["id"],)).fetchone():
+            raise HTTPException(400, "Upload your current resume first, so we have something to rewrite")
+        if payments.open_services() >= payments.RESUME_FIX_MAX_OPEN:
+            raise HTTPException(409, "Resume Fix is fully booked right now. Check back in a day or two.")
     _rate_limit(f"order:{user['id']}", limit=20)
-    o = payments.create_order(user["id"], body.plan)
+    o = payments.create_order(user["id"], body.plan, body.notes.strip(), coupon)
     track("checkout_start", user_id=user["id"], utm=body.plan, amount=o["amount"])
     return {**o, "email": user["email"], "name": user["name"]}
+
+
+class ClaimIn(BaseModel):
+    order_id: str = Field(max_length=80)
+    utr: str = Field(max_length=40)
+
+
+@app.post("/api/billing/upi/claim")
+def upi_claim(body: ClaimIn, user=Depends(current_user)):
+    _rate_limit(f"claim:{user['id']}", limit=8)
+    if err := payments.claim_upi(user["id"], body.order_id, body.utr):
+        raise HTTPException(400, err)
+    row = conn().execute("SELECT plan, amount, notes FROM payments WHERE order_id=?", (body.order_id,)).fetchone()
+    e = html.escape
+    _notify_admins(f"UPI payment to confirm: ₹{row['amount'] // 100} from {user['email']}",
+                   f"<p><b>{e(user['email'])}</b> says they paid <b>₹{row['amount'] // 100}</b> for "
+                   f"{e(payments.PLANS[row['plan']]['name'])}.</p><p>UTR: <b>{e(body.utr.strip().upper())}</b></p>"
+                   + (f"<p>Notes: {e(row['notes'])}</p>" if row["notes"] else "")
+                   + "<p>Check your bank app for this UTR, then approve it on the dashboard.</p>"
+                   + emailer.button(f"{growth.SITE_URL}/#/admin", "Open the dashboard"))
+    return {"ok": True}
+
+
+def _notify_admins(subject: str, body_html: str) -> None:
+    for addr in ADMIN_EMAILS:
+        emailer.send(addr, subject, body_html)
 
 
 class VerifyIn(BaseModel):
@@ -678,6 +783,11 @@ class VerifyIn(BaseModel):
 def verify(body: VerifyIn, user=Depends(current_user)):
     if not payments.verify(user["id"], body.razorpay_order_id, body.razorpay_payment_id, body.razorpay_signature):
         raise HTTPException(400, "Payment could not be verified")
+    row = conn().execute("SELECT plan, notes FROM payments WHERE order_id=?", (body.razorpay_order_id,)).fetchone()
+    if row and row["plan"] in payments.SERVICE_PLANS:
+        _notify_admins(f"New Resume Fix order from {user['email']}",
+                       f"<p>Target: {html.escape(row['notes'] or '')}</p>"
+                       + emailer.button(f"{growth.SITE_URL}/#/admin", "Open the queue"))
     return {"ok": True}
 
 
@@ -718,6 +828,10 @@ def cron_refresh(request: Request):
         stats["telegram"] = growth.send_digest()
     except Exception as e:
         log(f"telegram digest failed: {e!r}")
+    try:
+        stats["lifecycle"] = lifecycle.send_due()
+    except Exception as e:
+        log(f"lifecycle emails failed: {e!r}")
     return stats
 
 
@@ -745,6 +859,172 @@ def track_pageview(body: TrackIn, request: Request):
     host = request.headers.get("host", "")
     track("pageview", visitor=_visitor(request), path=body.path, ref="" if ref == host else ref, utm=body.utm)
     return {"ok": True}
+
+
+@app.get("/api/admin/orders")
+def admin_orders(user=Depends(current_user)):
+    """Everything waiting on you: UPI payments to confirm and Resume Fix orders to deliver."""
+    _admin(user)
+    marks = ",".join("?" * len(payments.SERVICE_PLANS))
+    rows = conn().execute(
+        "SELECT p.order_id, p.plan, p.amount, p.status, p.payment_id, p.notes, p.created, p.user_id, u.email, u.name, "
+        "r.filename FROM payments p JOIN users u ON u.id=p.user_id LEFT JOIN resumes r ON r.user_id=p.user_id "
+        f"WHERE p.status='claimed' OR (p.plan IN ({marks}) AND p.status='paid' AND COALESCE(p.delivered, 0)=0) "
+        "ORDER BY p.created", tuple(payments.SERVICE_PLANS))
+    return {"orders": [{**dict(r), "plan_name": payments.PLANS.get(r["plan"], {}).get("name", r["plan"]),
+                        "service": r["plan"] in payments.SERVICE_PLANS} for r in rows],
+            "mode": payments.mode(), "upi_id": payments.UPI_ID}
+
+
+def _service_order(order_id: str):
+    row = conn().execute("SELECT p.*, u.email, u.name, u.yoe FROM payments p JOIN users u ON u.id=p.user_id "
+                         "WHERE p.order_id=?", (order_id,)).fetchone()
+    if not row or row["plan"] not in payments.SERVICE_PLANS or row["status"] != "paid":
+        raise HTTPException(404, "No paid Resume Fix order with that id")
+    return row
+
+
+@app.post("/api/admin/orders/{order_id}/kit")
+def admin_kit(order_id: str, user=Depends(current_user)):
+    """Build the delivery kit: job shortlist + rewrite (Claude) or a paste-in prompt + referral drafts."""
+    _admin(user)
+    o = _service_order(order_id)
+    r = conn().execute("SELECT text, skills FROM resumes WHERE user_id=?", (o["user_id"],)).fetchone()
+    if not r or not (r["text"] or "").strip():
+        raise HTTPException(400, "This customer has no resume on file")
+    k = fulfil.kit(r["text"], o["notes"] or "", o["name"] or "", o["email"], set(json.loads(r["skills"] or "[]")),
+                   o["yoe"] or 0, CFG)
+    conn().execute("UPDATE payments SET kit=? WHERE order_id=?", (json.dumps(k), order_id))
+    return k
+
+
+class KitIn(BaseModel):
+    pasted: str = Field(default="", max_length=60000)    # JSON reply to the paste-in prompt
+    resume: dict | None = None                           # or an edited builder-shaped resume
+    note: str = Field(default="", max_length=2000)       # personal note shown to the customer
+
+
+@app.put("/api/admin/orders/{order_id}/kit")
+def admin_kit_save(order_id: str, body: KitIn, user=Depends(current_user)):
+    _admin(user)
+    o = _service_order(order_id)
+    k = json.loads(o["kit"] or "{}")
+    if not k:
+        raise HTTPException(400, "Prepare the kit first")
+    if body.pasted.strip():
+        try:
+            k = fulfil.apply_rewrite(k, fulfil.parse_pasted(body.pasted))
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+    elif body.resume is not None:
+        if len(json.dumps(body.resume)) > 200_000:
+            raise HTTPException(413, "Resume is too large")
+        k["resume"] = body.resume
+    k["note"] = body.note.strip()
+    conn().execute("UPDATE payments SET kit=? WHERE order_id=?", (json.dumps(k), order_id))
+    return k
+
+
+@app.get("/api/admin/coupons")
+def admin_coupons(user=Depends(current_user)):
+    _admin(user)
+    return {"coupons": payments.coupons(), "plans": list(payments.PUBLIC_PLANS)}
+
+
+class CouponIn(BaseModel):
+    code: str = Field(pattern=r"^[A-Za-z0-9-]{3,24}$")
+    pct: int = Field(ge=1, le=100)
+    max_uses: int = Field(default=0, ge=0, le=100000)   # 0 = unlimited
+    days: float = Field(default=0, ge=0, le=365)        # 0 = never expires
+    plans: list[str] = Field(default_factory=list)      # empty = every plan
+    note: str = Field(default="", max_length=200)
+
+
+@app.post("/api/admin/coupons")
+def admin_coupon_add(body: CouponIn, user=Depends(current_user)):
+    _admin(user)
+    try:
+        payments.create_coupon(body.code, body.pct, body.max_uses, body.days, body.plans, body.note)
+    except Exception:
+        raise HTTPException(409, "A code with that name already exists")
+    return {"ok": True}
+
+
+@app.delete("/api/admin/coupons/{code}")
+def admin_coupon_delete(code: str, user=Depends(current_user)):
+    _admin(user)
+    conn().execute("UPDATE coupons SET expires=? WHERE code=?", (time.time() - 1, code.upper()))
+    return {"ok": True}
+
+
+@app.post("/api/admin/orders/{order_id}/{action}")
+def admin_order_action(order_id: str, action: str, user=Depends(current_user)):
+    _admin(user)
+    fn = {"approve": payments.approve, "reject": payments.reject, "delivered": payments.mark_delivered}.get(action)
+    if not fn:
+        raise HTTPException(404)
+    if not fn(order_id):
+        raise HTTPException(409, "That order isn't in a state where this applies (already done?)")
+    row = conn().execute("SELECT p.plan, p.amount, u.email, u.name FROM payments p JOIN users u ON u.id=p.user_id "
+                         "WHERE p.order_id=?", (order_id,)).fetchone()
+    first = html.escape((row["name"] or "").split(" ")[0] or "there")
+    if action == "approve":
+        service = row["plan"] in payments.SERVICE_PLANS
+        emailer.send(row["email"], "Payment confirmed, Resume Fix is underway" if service else "Payment confirmed, you're on Pro",
+                     f"<p>Hi {first}, we've confirmed your payment of ₹{row['amount'] // 100}. Pro is active on your account.</p>"
+                     + ("<p>Your rewritten resume will reach this inbox within 48 hours.</p>" if service else "")
+                     + emailer.button(f"{growth.SITE_URL}/#/matches", "See my matches"))
+    elif action == "delivered":
+        has_kit = conn().execute("SELECT kit FROM payments WHERE order_id=?", (order_id,)).fetchone()["kit"]
+        if has_kit:
+            emailer.send(row["email"], "Your Resume Fix is ready",
+                         f"<p>Hi {first}, your rewritten resume is ready, along with a shortlist of open jobs that fit "
+                         "it and referral messages you can send today.</p>"
+                         + emailer.button(f"{growth.SITE_URL}/#/fix?utm_source=email_fix", "Open my Resume Fix")
+                         + "<p style='color:#6b7080'>Load it into the resume builder to download it as a PDF. "
+                           "Reply to this email if you'd like any changes.</p>")
+    elif action == "reject":
+        emailer.send(row["email"], "We couldn't find your UPI payment",
+                     f"<p>Hi {first}, we couldn't match the UPI reference you entered to a payment of ₹{row['amount'] // 100}. "
+                     "If money left your account, reply to this email with a screenshot of the payment and we'll sort it out.</p>")
+    return {"ok": True}
+
+
+@app.get("/api/admin/users/{user_id}/resume")
+def admin_resume(user_id: int, user=Depends(current_user)):
+    """Plain text of a customer's resume, for delivering their Resume Fix."""
+    _admin(user)
+    r = conn().execute("SELECT filename, text FROM resumes WHERE user_id=?", (user_id,)).fetchone()
+    if not r:
+        raise HTTPException(404, "No resume on file")
+    return {"filename": r["filename"], "text": r["text"] or ""}
+
+
+class GrantIn(BaseModel):
+    email: str = Field(max_length=200)
+    days: int = Field(ge=1, le=400)
+    note: str = Field(default="", max_length=300)
+
+
+@app.post("/api/admin/grant")
+def admin_grant(body: GrantIn, user=Depends(current_user)):
+    _admin(user)
+    row = conn().execute("SELECT id FROM users WHERE email=?", (body.email.strip().lower(),)).fetchone()
+    if not row:
+        raise HTTPException(404, "No account with that email. Ask them to sign up first.")
+    payments.grant_manual(row["id"], body.days, body.note.strip())
+    return {"ok": True}
+
+
+def _first_uploaders_paid(n: int = 50) -> dict:
+    """Of the first n people (admins excluded) who added a resume, how many paid anything."""
+    db = conn()
+    admin_ids = {r["id"] for r in db.execute("SELECT id, email FROM users") if r["email"].lower() in ADMIN_EMAILS}
+    ids = [r["user_id"] for r in db.execute(
+        "SELECT user_id, MIN(ts) t FROM events WHERE kind IN ('resume_upload','resume_built') AND user_id IS NOT NULL "
+        "GROUP BY user_id ORDER BY t") if r["user_id"] not in admin_ids][:n]
+    paid = {r["user_id"] for r in db.execute("SELECT DISTINCT user_id FROM payments WHERE status='paid' AND amount>0")}
+    return {"of": len(ids), "paid": sum(1 for i in ids if i in paid), "target": n}
 
 
 @app.get("/api/admin/stats")
@@ -804,6 +1084,8 @@ def admin_stats(days: int = 30, user=Depends(current_user)):
         "totals": {"users": count("SELECT COUNT(*) FROM users"),
                    "pro": count("SELECT COUNT(*) FROM users WHERE pro_until>?", now),
                    "revenue": count("SELECT SUM(amount) FROM payments WHERE status='paid'")},
+        "first_uploaders": _first_uploaders_paid(),
+        "pending": count("SELECT COUNT(*) FROM payments WHERE status='claimed'"),
     }
 
 

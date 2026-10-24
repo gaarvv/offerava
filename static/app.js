@@ -109,10 +109,11 @@ function countUp(el, to, ms = 1300) {
 }
 
 /* ------------------------------------------------------------------ auth modal */
-function openModal(html) {
+function openModal(html, focus = true, wide = false) {
   const m = $('#modal'); $('#modalCard').innerHTML = `<button class="icon-btn x" data-close aria-label="Close">✕</button>` + html;
+  $('#modalCard').classList.toggle('wide', wide);
   m.hidden = false; document.body.style.overflow = 'hidden';
-  setTimeout(() => $('#modalCard input')?.focus(), 50);
+  if (focus) setTimeout(() => $('#modalCard input, #modalCard textarea')?.focus(), 50);
 }
 function closeModal() { $('#modal').hidden = true; document.body.style.overflow = ''; }
 $('#modal').addEventListener('click', e => { if (e.target.closest('[data-close]')) closeModal(); });
@@ -184,16 +185,34 @@ const FAQ = [
   ['What’s free and what’s Pro?', 'Free gets you every match with its score, the fresher and batch filters, the tracker, the drives board, 3 ATS checks a day and one tailored resume to try. Pro adds unlimited ATS checks, tailored resumes and referral messages for any job, instant job alerts and the extra resume templates.'],
   ['Is my resume shared with anyone?', 'No. It’s only used to score jobs for you and, when you ask, to tailor an application. It is never sold or shown to employers.'],
   ['Do plans renew automatically?', 'No. Every plan is a one-time payment for a fixed period. Nothing renews, so there’s nothing to cancel.'],
+  ['What is Resume Fix?', 'A done-for-you rewrite. You tell us the role you’re applying for, and within 48 hours we email you your resume rewritten for it, a shortlist of open jobs that fit, and referral messages for the best ones. It includes 30 days of Pro. Slots are limited because each one is checked by hand.'],
   ['Which payment methods work?', 'UPI, cards, net banking and wallets via Razorpay.'],
 ];
+const UPI_FAQ = 'UPI from any app: Google Pay, PhonePe, Paytm or your bank’s app. Scan the QR or tap “Pay with UPI”, then enter the payment’s reference number (UTR). We confirm it within a few hours and email you.';
 const PLAN_FEATURES = ['Unlimited ATS checks', 'Tailored resume + referral message for any job', 'Instant alerts for 70+ matches', 'Pro resume templates'];
 const FREE_FEATURES = limits => ['Every match, scored', 'Fresher & batch filters', 'Application tracker', 'Off-campus drives board',
                                  `${limits?.ats_per_day ?? 3} ATS checks a day`, `${limits?.free_tailors ?? 1} tailored resume to try`];
 
 async function loadPlans() {
-  if (!state.plans) state.plans = await api('/api/plans').catch(() => ({ plans: [], mode: 'disabled', limits: {} }));
+  if (!state.plans) {
+    [state.plans] = await Promise.all([api('/api/plans').catch(() => ({ plans: [], mode: 'disabled', limits: {} })), loadCoupon()]);
+  }
   return state.plans;
 }
+
+/* Coupon codes: from a shared link (?code=CU50) or typed on the pricing page; remembered on this device. */
+const CODE_IN_URL = new URLSearchParams(location.search).get('code');
+if (CODE_IN_URL) store.set('oo.code', CODE_IN_URL.toUpperCase().slice(0, 24));
+async function loadCoupon(code = store.get('oo.code', '')) {
+  state.coupon = null;
+  if (!code) return null;
+  const c = await api('/api/coupon?code=' + encodeURIComponent(code)).catch(() => null);
+  if (c?.ok) state.coupon = c; else store.set('oo.code', '');
+  return c;
+}
+const couponFor = id => state.coupon && (!state.coupon.plans.length || state.coupon.plans.includes(id)) ? state.coupon : null;
+const priceOf = p => { const c = couponFor(p.id); return c ? Math.round(p.amount * (100 - c.pct) / 100 / 100) * 100 : p.amount; };
+const priceHTML = p => priceOf(p) === p.amount ? inr(p.amount) : `${inr(priceOf(p))} <s class="was">${inr(p.amount)}</s>`;
 
 function pricingHTML() {
   const P = Object.fromEntries(state.plans.plans.map(p => [p.id, p]));
@@ -202,8 +221,27 @@ function pricingHTML() {
     ${P.pro_week ? planCard(P.pro_week, ['Everything in Free', ...PLAN_FEATURES], [], '', 'For a quick push before a deadline') : ''}
     ${P.pro_season ? planCard(P.pro_season, ['Everything in Sprint', 'Covers a whole placement season', 'Best value per day'], [], 'Most popular') : ''}
     ${P.pro_year ? planCard(P.pro_year, ['Everything in Sprint', 'Stay ready all year', 'For switching jobs, too']) : ''}
+  </div>${resumeFixHTML()}`;
+}
+
+function resumeFixHTML() {
+  const p = state.plans.plans.find(x => x.id === 'resume_fix');
+  if (!p) return '';
+  return `<div class="fix-band reveal">
+    <div><span class="fix-tag">Done for you</span><h3>Resume Fix · ${inr(p.amount)}</h3>
+      <p>Tell us the role you want. Within 48 hours you get, by email:</p>
+      <ul><li>Your resume rewritten for that role, ATS-ready</li><li>A shortlist of open jobs that fit it</li>
+        <li>Referral messages for the best ones</li><li>30 days of Pro, included</li></ul>
+      <p class="hint">Every rewrite is checked by hand before it’s sent, so slots are limited.</p></div>
+    <div class="fix-cta">${state.plans.resume_fix_open === false
+      ? '<button class="btn lg" disabled>Fully booked, back in a day or two</button>'
+      : `<button class="btn primary lg" data-plan="resume_fix">Fix my resume · ${inr(priceOf(p))}</button>`}
+      ${couponFor('resume_fix') ? `<span class="code-tag">${esc(state.coupon.code)} · ${state.coupon.pct}% off</span>` : ''}
+      <span class="hint">One-time payment. 7-day refund if you’re not happy.</span></div>
   </div>`;
 }
+const planPrice = (id, fallback) => { const p = state.plans?.plans.find(x => x.id === id); return p ? inr(priceOf(p)) : fallback; };
+const hasFixOrder = () => (state.me?.orders || []).some(o => o.service && o.status !== 'rejected');
 
 async function renderLanding() {
   Scene.setMode('landing');
@@ -264,7 +302,7 @@ async function renderLanding() {
   <section class="block" id="faq"><div class="wrap">
     <div class="eyebrow reveal" style="text-align:center">FAQ</div>
     <h2 class="reveal" style="text-align:center">Questions, answered.</h2>
-    <div class="faq reveal">${FAQ.map(([q, a]) => `<wa-details summary="${esc(q)}"><p>${a}</p></wa-details>`).join('')}</div>
+    <div class="faq reveal">${FAQ.map(([q, a]) => `<wa-details summary="${esc(q)}"><p>${state.plans.mode === 'upi' && q.startsWith('Which payment') ? UPI_FAQ : a}</p></wa-details>`).join('')}</div>
     <div class="cta-band reveal" data-spot>
       <h2>Your next offer is <span class="grad-text">already posted.</span></h2>
       <p class="section-lead" style="margin:0 auto 24px">Find it in under a minute.</p>
@@ -296,13 +334,14 @@ async function renderLanding() {
 }
 
 function planCard(p, yes, no = [], tag = '', sub = '') {
-  const free = !p.amount, perDay = free ? '' : `₹${(p.amount / 100 / p.days).toFixed(p.amount / 100 / p.days < 10 ? 1 : 0)}/day`;
+  const free = !p.amount, amt = free ? 0 : priceOf(p), c = !free && couponFor(p.id);
+  const perDay = free ? '' : `₹${(amt / 100 / p.days).toFixed(amt / 100 / p.days < 10 ? 1 : 0)}/day`;
   const label = free ? 'Start free' : `Get ${p.days === 7 ? '7 days' : p.days === 90 ? '90 days' : '1 year'}`;
   return `<div class="plan reveal ${tag ? 'hot' : ''}" data-spot>
     ${tag ? `<span class="tag">${tag}</span>` : ''}
     <h3>${esc(free ? 'Free' : p.name)}</h3>
-    <div class="price">${free ? '₹0' : inr(p.amount)}<small>${free ? 'forever' : p.days === 7 ? '/ 7 days' : p.days === 90 ? '/ 90 days' : '/ year'}</small></div>
-    <div class="per">${free ? 'No card needed' : perDay + ' · one-time'}</div>
+    <div class="price">${free ? '₹0' : priceHTML(p)}<small>${free ? 'forever' : p.days === 7 ? '/ 7 days' : p.days === 90 ? '/ 90 days' : '/ year'}</small></div>
+    <div class="per">${free ? 'No card needed' : c ? `<span class="code-tag">${esc(c.code)} · ${c.pct}% off</span>` : perDay + ' · one-time'}</div>
     ${sub ? `<p class="plan-sub">${esc(sub)}</p>` : ''}
     <ul>${yes.map(x => `<li>${esc(x)}</li>`).join('')}${no.map(x => `<li class="no">${esc(x)}</li>`).join('')}</ul>
     ${free ? (state.me ? `<a class="btn" href="#/matches">Your matches</a>` : `<button class="btn" data-auth="signup">Start free</button>`)
@@ -356,17 +395,24 @@ async function renderMatches() {
   Scene.setMode('app');
   view.innerHTML = `<div class="app wrap page-in"><div class="spinner"></div></div>`;
   let d;
-  try { await migrateLocalTracker(); d = state.matches = await api('/api/matches'); } catch (e) { return authFail(e); }
+  try { await migrateLocalTracker(); [d] = await Promise.all([api('/api/matches'), loadPlans()]); state.matches = d; } catch (e) { return authFail(e); }
   const me = state.me;
   if (d.need_resume) return renderUpload(d);
 
   const F = { level: 'entry', remote: false, batch: false, fresh: false, city: '', sort: 'score', ...store.get('oo.filters', {}) };
   const cities = [...new Set(d.jobs.map(j => cityOf(j.location)).filter(Boolean))].sort();
   const fresh = d.jobs.filter(j => j.new).length;
+  const daysLeft = me.pro_until ? Math.ceil((me.pro_until * 1000 - Date.now()) / 864e5) : null;
+  const fixReady = (me.orders || []).some(o => o.has_kit);
   const nudges = [
-    !me.grad_year && `<div class="nudge"><span>🎓</span><div><b>Add your graduation year</b> to see which jobs are open to your batch.</div><a class="btn sm" href="#/settings">Add it</a></div>`,
+    fixReady && !store.get('oo.fixSeen', false) && `<div class="nudge pro"><span>🎉</span><div><b>Your Resume Fix is ready.</b> Your rewritten resume, a job shortlist and referral messages are waiting.</div><a class="btn sm primary" href="#/fix">Open it</a></div>`,
+    me.pro && daysLeft <= 3 && `<div class="nudge pro"><span>⏳</span><div><b>Pro ends ${daysLeft <= 1 ? 'tomorrow' : `in ${daysLeft} days`}.</b> Extending adds to the days you have left, so nothing is lost.</div><button class="btn sm primary" data-buy="pro_season">Extend 90 days · ${planPrice('pro_season', '₹299')}</button></div>`,
+    !me.pro && me.pro_until > 0 && `<div class="nudge pro"><span>🔁</span><div><b>Your Pro has ended.</b> Alerts are paused and tailoring is back to the free limit.</div><button class="btn sm primary" data-buy="pro_week">Get 7 days · ${planPrice('pro_week', '₹99')}</button></div>`,
+    !me.grad_year &&`<div class="nudge"><span>🎓</span><div><b>Add your graduation year</b> to see which jobs are open to your batch.</div><a class="btn sm" href="#/settings">Add it</a></div>`,
     me.features?.email && !me.verified && `<div class="nudge"><span>✉️</span><div><b>Confirm your email</b> to get job alerts and password resets.</div><button class="btn sm" id="resendVerify">Resend link</button></div>`,
-    !me.pro && `<div class="nudge pro"><span>⚡</span><div><b>Apply first, not fiftieth.</b> Pro emails you new 70+ matches and tailors your resume for each job.</div><a class="btn sm primary" href="#/billing">See Pro</a></div>`,
+    !me.pro && d.strong < 10 && !hasFixOrder() && state.plans.resume_fix_open !== false && state.plans.mode !== 'disabled'
+      && `<div class="nudge pro"><span>🛠️</span><div><b>${d.strong ? `Only ${d.strong} strong ${d.strong === 1 ? 'fit' : 'fits'} so far?` : 'No strong fits (70+) yet?'}</b> Resume Fix rewrites your resume for the role you want and emails it within 48 hours. ${planPrice('resume_fix', '₹199')}, with 30 days of Pro.</div><button class="btn sm primary" data-buy="resume_fix">Fix my resume</button></div>`,
+    !me.pro && !me.pro_until && `<div class="nudge pro"><span>⚡</span><div><b>Apply first, not fiftieth.</b> Pro emails you new 70+ matches and tailors your resume for each job. From ${planPrice('pro_week', '₹99')} for 7 days.</div><button class="btn sm primary" data-buy="pro_week">Get 7 days</button></div>`,
   ].filter(Boolean);
 
   view.innerHTML = `<div class="app wrap page-in">
@@ -405,6 +451,7 @@ async function renderMatches() {
   $('#sort').value = F.sort;
   $$('.kpi b').forEach(b => countUp(b, +b.dataset.n, 900));
   $('#reup').onchange = e => uploadResume(e.target.files[0]);
+  $$('[data-buy]', view).forEach(b => b.onclick = () => checkout(b.dataset.buy));
   $('#resendVerify')?.addEventListener('click', async e => { e.target.disabled = true; try { await api('/api/verify/send', { method: 'POST' }); toast('Sent. Check your inbox.'); } catch (err) { toast(err.message); } });
 
   let list = [], sel = null, tab = 'about';
@@ -473,6 +520,7 @@ async function renderMatches() {
     if (act === 'close') return $('#detail').classList.remove('open');
     if (act === 'tab') { tab = t.dataset.tab; return select(sel, false); }
     if (act === 'ats' || act === 'tailor') return runTool(act);
+    if (act === 'buy') return checkout(t.dataset.plan);
     if (act === 'copy') { navigator.clipboard?.writeText($(t.dataset.src).innerText).then(() => toast('Copied'), () => toast('Copy failed, select the text instead')); }
     if (act === 'applied') {
       const j = d.jobs.find(x => x.key === sel);
@@ -562,7 +610,13 @@ function fitHTML(j) {
       ${j.missing.length ? `<p class="hint" style="margin:12px 0 0">Know some of these? Run the <b>ATS check</b> tab to see how much they matter for this job.</p>` : ''}</div>`;
 }
 
-const upsell = msg => `<div class="tool-empty"><p>${esc(msg)}</p><a class="btn primary" href="#/billing">See Pro plans</a></div>`;
+// Shown right when a free limit is hit: the moment someone most wants Pro, so checkout is one tap away.
+const upsell = msg => `<div class="tool-empty"><p>${esc(msg)}</p>
+  <button class="btn primary" data-act="buy" data-plan="pro_week">Unlock for 7 days · ${planPrice('pro_week', '₹99')}</button>
+  <p class="hint"><a href="#/billing" style="color:var(--c)">See all plans</a> · one-time payment, nothing auto-renews</p></div>`;
+const fixOffer = () => hasFixOrder() || state.plans?.resume_fix_open === false || state.plans?.mode === 'disabled' ? '' : `<div class="jd-sec fix-mini">
+  <h4>Want it done for you?</h4><p class="hint">Resume Fix: we rewrite your resume for the role you’re applying to and email it within 48 hours. ${planPrice('resume_fix', '₹199')}, with 30 days of Pro.</p>
+  <button class="btn sm primary" data-act="buy" data-plan="resume_fix">Fix my resume</button></div>`;
 
 function atsHTML(r) {
   const me = state.me, left = Math.max(0, (me.limits?.ats_per_day ?? 3) - (me.usage?.ats_today ?? 0));
@@ -578,7 +632,8 @@ function atsHTML(r) {
     <div class="jd-sec"><h4>Keywords missing · ${r.missing.length}</h4><div class="chips">${r.missing.map(s => `<span class="chip miss">${esc(s)}</span>`).join('') || '<span class="hint">None. Nice.</span>'}</div></div>
     <div class="jd-sec"><h4>Checks</h4><ul class="checklist">${r.checks.map(c => `<li class="${c.ok ? 'ok' : 'no'}">${esc(c.text)}</li>`).join('')}</ul></div>
     ${r.fixes.length ? `<div class="jd-sec"><h4>What to fix first</h4><ol class="fixes">${r.fixes.map(f => `<li>${esc(f.replace(/^Fix: /, ''))}</li>`).join('')}</ol>
-      <a class="btn sm" href="#/builder">Open the resume builder</a></div>` : ''}`;
+      <a class="btn sm" href="#/builder">Open the resume builder</a></div>` : ''}
+    ${r.score < 60 ? fixOffer() : ''}`;
 }
 
 function tailorHTML(r) {
@@ -598,7 +653,9 @@ function tailorHTML(r) {
       <div class="was">${esc(b.original)}</div>${b.rewritten ? `<div class="now">${esc(b.rewritten)}</div>` : ''}<div class="hint">${esc(b.why)}</div></div>`).join('') || '<span class="hint">Add more detail to your resume and try again.</span>'}</div></div>
     ${r.keywords_to_add?.length ? `<div class="jd-sec"><h4>Add if you genuinely know them</h4><div class="chips">${r.keywords_to_add.map(s => `<span class="chip miss">${esc(s)}</span>`).join('')}</div></div>` : ''}
     ${block('tRef', 'Referral request (LinkedIn)', r.referral_message)}
-    ${block('tMail', 'Cold email', `Subject: ${r.cold_email_subject}\n\n${r.cold_email}`)}`;
+    ${block('tMail', 'Cold email', `Subject: ${r.cold_email_subject}\n\n${r.cold_email}`)}
+    ${me.pro ? '' : `<div class="jd-sec fix-mini"><h4>That was your free one</h4><p class="hint">Pro tailors your resume and writes the referral message for every job you apply to.</p>
+      <button class="btn sm primary" data-act="buy" data-plan="pro_week">Unlock for 7 days · ${planPrice('pro_week', '₹99')}</button></div>`}`;
 }
 
 /* ------------------------------------------------------------------ upload */
@@ -907,6 +964,51 @@ async function renderDrives() {
   });
 }
 
+/* ------------------------------------------------------------------ Resume Fix (delivered) */
+async function renderFix() {
+  Scene.setMode('app');
+  view.innerHTML = `<div class="app wrap page-in"><div class="spinner"></div></div>`;
+  let k;
+  try { k = await api('/api/fix'); } catch (e) {
+    if (e.status === 401) return authFail(e);
+    view.innerHTML = `<div class="app wrap page-in" style="max-width:760px"><div class="empty-card"><div class="big">🛠️</div><h2>${esc(e.message)}</h2>
+      <p>We email you as soon as it’s done, within 48 hours of your payment being confirmed.</p><a class="btn primary" href="#/billing">See my orders</a></div></div>`;
+    return;
+  }
+  store.set('oo.fixSeen', true);
+  const copyBlock = (id, title, text) => `<div class="jd-sec"><div class="sec-head"><h4>${esc(title)}</h4><button class="btn sm ghost" data-copy="#${id}">Copy</button></div><div class="copybox" id="${id}">${esc(text)}</div></div>`;
+  view.innerHTML = `<div class="app wrap page-in fix-page">
+    <div class="app-head"><div><h1>Your <span class="grad-text">Resume Fix</span></h1>
+      <div class="sub">Rewritten for the role you asked for, with jobs to send it to and messages to get referred.</div></div>
+      ${k.resume ? `<div class="right"><button class="btn sm primary" id="loadFix">Open in builder & download PDF</button></div>` : ''}</div>
+    ${k.note ? `<div class="panel fix-note"><p>${esc(k.note).replace(/\n/g, '<br>')}</p></div>` : ''}
+    <div class="fix-grid">
+      <div>
+        ${k.resume ? `<div class="preview-stage fix-sheet"><div class="sheet" id="fixSheet"><div class="sheet-inner" id="fixInner">${resumeHTML({ ...blankResume(state.me), ...k.resume })}</div></div></div>` : ''}
+        ${k.changes?.length ? `<div class="panel"><h3>What we changed</h3><ul class="why-list">${k.changes.map(c => `<li>${esc(c)}</li>`).join('')}</ul></div>` : ''}
+        ${k.to_fill_in?.length ? `<div class="panel"><h3>Fill these in before you send it</h3><ul class="checklist">${k.to_fill_in.map(c => `<li class="no">${esc(c)}</li>`).join('')}</ul>
+          <p class="hint">Numbers make a resume. We left gaps rather than guess yours.</p></div>` : ''}
+      </div>
+      <div>
+        <div class="panel"><h3>Apply to these first · ${k.shortlist.length}</h3>
+          <div class="fix-jobs">${k.shortlist.map(j => `<div class="fix-job">${logoHTML(j.company)}<div style="min-width:0"><div class="jtitle">${esc(j.title)}</div>
+            <div class="jsub">${esc(j.company)}${j.location ? ' · ' + esc(j.location) : ''}</div></div>
+            <span class="pill" style="--t:${tierColor(j.score)}">${j.score}</span>
+            ${j.open ? `<a class="btn sm" href="${esc(j.url)}" target="_blank" rel="noopener">Apply ↗</a>` : '<span class="hint">Closed</span>'}</div>`).join('')}</div></div>
+        ${k.referrals?.length ? `<div class="panel"><h3>Referral messages</h3><p class="hint">Find an engineer at the company on LinkedIn, replace [Name], and send.</p>
+          ${k.referrals.map((r, i) => copyBlock(`ref${i}`, `${r.company} · ${r.title}`, r.message)).join('')}</div>` : ''}
+      </div>
+    </div></div>`;
+  const fit = () => { const sh = $('#fixSheet'); if (sh) $('#fixInner').style.transform = `scale(${sh.clientWidth / 794})`; };
+  fit(); addEventListener('resize', fit, { once: true });
+  view.onclick = e => { const b = e.target.closest('[data-copy]'); if (b) navigator.clipboard?.writeText($(b.dataset.copy).innerText).then(() => toast('Copied'), () => toast('Select the text to copy it')); };
+  $('#loadFix')?.addEventListener('click', async () => {
+    if (!confirm('Load your Resume Fix into the builder? It replaces your current builder draft, and your matches are re-scored against it.')) return;
+    try { await api('/api/fix/load', { method: 'POST' }); await loadMe(); toast('Loaded. Download it as a PDF from here.'); location.hash = '#/builder'; }
+    catch (err) { toast(err.message); }
+  });
+}
+
 /* ------------------------------------------------------------------ password reset + email verification */
 function renderReset(q) {
   Scene.setMode('app');
@@ -940,16 +1042,103 @@ async function renderBilling() {
       <div class="sub">${me.pro ? `Active until ${until.toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' })}. Buying again adds to it.` : 'One-time payment by UPI, card or net banking. Nothing auto-renews.'}</div></div></div>
     ${state.plans.mode === 'demo' ? `<div class="warn" style="margin-bottom:22px"><b>Demo mode.</b> Razorpay keys aren’t set, so checkout simulates a successful payment. Don’t run this in production.</div>` : ''}
     ${state.plans.mode === 'disabled' ? `<div class="warn" style="margin-bottom:22px">Payments open very soon. Everything in the free plan works today.</div>` : ''}
+    ${ordersHTML(me.orders || [])}
     ${pricingHTML()}
+    <form class="code-form" id="codeForm">${state.coupon
+      ? `<span>Code <b>${esc(state.coupon.code)}</b> applied: ${state.coupon.pct}% off${state.coupon.plans.length ? ' eligible plans' : ''}.</span><button class="btn sm ghost" type="button" id="codeOff">Remove</button>`
+      : `<label for="code">Have a code?</label><input class="input" id="code" maxlength="24" placeholder="e.g. CU50" autocomplete="off"><button class="btn sm" type="submit">Apply</button><span class="err" id="codeErr"></span>`}</form>
     <div class="panel compare"><h3>Free vs Pro</h3><table class="tbl cmp"><thead><tr><th></th><th>Free</th><th>Pro</th></tr></thead><tbody>
       ${[['Every match, scored 0–100', '✓', '✓'], ['Fresher, batch, city & remote filters', '✓', '✓'], ['Application tracker & drives board', '✓', '✓'],
          ['ATS check for a job', `${state.plans.limits?.ats_per_day ?? 3} a day`, 'Unlimited'], ['Tailored resume + referral message + cold email', `${state.plans.limits?.free_tailors ?? 1} to try`, 'Every job you apply to'],
          ['Email alert when a new 70+ match is posted', '–', '✓'], ['Modern & Minimal resume templates', '–', '✓']]
         .map(([f, a, b]) => `<tr><td>${f}</td><td>${a}</td><td><b>${b}</b></td></tr>`).join('')}</tbody></table></div>
-    <p class="hint" style="margin-top:22px">Payments are processed securely by Razorpay. See our <a href="/legal#refunds" style="color:var(--c)">refund policy</a>.</p>
+    <p class="hint" style="margin-top:22px">${state.plans.mode === 'upi' ? 'Pay by UPI from any app. We confirm each payment by hand, usually within a few hours.' : 'Payments are processed securely by Razorpay.'} See our <a href="/legal#refunds" style="color:var(--c)">refund policy</a>.</p>
   </div>`;
   $$('[data-plan]').forEach(b => b.onclick = () => checkout(b.dataset.plan));
+  $('#codeForm').onsubmit = async e => {
+    e.preventDefault();
+    const c = await loadCoupon($('#code').value.trim().toUpperCase());
+    if (state.coupon) { store.set('oo.code', state.coupon.code); toast(`${state.coupon.pct}% off applied`); renderBilling(); }
+    else $('#codeErr').textContent = c?.message || 'That code didn’t work';
+  };
+  $('#codeOff')?.addEventListener('click', () => { store.set('oo.code', ''); state.coupon = null; renderBilling(); });
   reveals(); tiltify();
+}
+
+function ordersHTML(orders) {
+  if (!orders.length) return '';
+  const line = o => o.status === 'claimed' ? 'Checking your UPI payment. Pro switches on as soon as it’s confirmed, usually within a few hours. We’ll email you.'
+    : o.status === 'rejected' ? 'We couldn’t find this payment. If money left your account, email <a href="mailto:offerorbit.support@gmail.com">offerorbit.support@gmail.com</a> with a screenshot.'
+    : o.delivered && o.has_kit ? 'Delivered ✓ <a href="#/fix">Open your Resume Fix →</a>'
+    : o.delivered ? 'Delivered ✓ Check your inbox (and spam) for your rewritten resume.'
+    : `In progress. Your rewritten resume arrives by email by ${new Date((o.created + 172800) * 1000).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}.`;
+  return `<div class="panel orders"><h3>Your orders</h3>${orders.map(o => `<div class="order-row">
+    <div><b>${esc(o.plan_name)}</b> · ${inr(o.amount)}</div><p class="hint">${line(o)}</p></div>`).join('')}</div>`;
+}
+
+function loadQr() {
+  return new Promise((res, rej) => {
+    if (window.qrcode) return res();
+    const s = document.createElement('script'); s.src = 'https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js';
+    s.onload = res; s.onerror = () => rej(new Error('Could not load the QR code')); document.head.append(s);
+  });
+}
+
+function openFixIntake() {
+  if (!state.me.resume) {
+    openModal(`<h2>Add your resume first</h2><p class="m">Resume Fix rewrites the resume you have now, so upload it (or build one) and come back.</p>
+      <a class="btn primary lg" href="#/matches" data-close>Upload my resume</a>`);
+    return;
+  }
+  openModal(`<h2>Resume Fix</h2><p class="m">${planPrice('resume_fix', '₹199')} · rewritten for your target role and emailed to <b>${esc(state.me.email)}</b> within 48 hours. Includes 30 days of Pro.</p>
+    <form id="fixForm">
+      <input class="input" name="role" required minlength="3" maxlength="120" placeholder="Role you’re applying for, e.g. SDE-1 / Frontend Developer">
+      <textarea class="input" name="extra" rows="3" maxlength="450" placeholder="Anything else? Target companies or cities, projects to highlight, what you think is weak (optional)"></textarea>
+      <p class="hint">We’ll work from <b>${esc(state.me.resume.filename)}</b>. Replace it on the Matches page first if it’s out of date.</p>
+      <div class="err" id="fixErr"></div>
+      <button class="btn primary lg" type="submit">Continue to payment</button>
+    </form>`);
+  $('#fixForm').onsubmit = e => {
+    e.preventDefault();
+    const f = new FormData(e.target), extra = f.get('extra').trim();
+    checkout('resume_fix', `Role: ${f.get('role').trim()}${extra ? '\n' + extra : ''}`);
+  };
+}
+
+async function openUpi(o) {
+  const phone = matchMedia('(pointer: coarse)').matches;
+  openModal(`<h2>Pay ${inr(o.amount)} by UPI</h2>
+    <p class="m">${esc(o.plan_name)}. ${phone ? 'Tap the button to open your UPI app, or scan the QR from another phone.' : 'Scan with Google Pay, PhonePe, Paytm or any UPI app.'}</p>
+    <div class="upi-box">
+      <div class="upi-qr" id="upiQr" role="img" aria-label="UPI QR code for ${inr(o.amount)}"><div class="spinner"></div></div>
+      ${phone ? `<a class="btn primary lg" href="${esc(o.upi_link)}">Pay with UPI app</a>` : ''}
+      <div class="upi-id"><span>UPI ID</span><b>${esc(o.upi_id)}</b><button class="btn sm ghost" type="button" id="copyVpa">Copy</button></div>
+      <p class="hint">Amount <b>${inr(o.amount)}</b> · add <b>${esc(o.ref)}</b> as the note if you pay by UPI ID</p>
+    </div>
+    <form id="utrForm">
+      <label class="hint" for="utr">After paying, enter the 12-digit <b>UPI reference number</b> (UTR / UPI Ref No.) from your payment app’s receipt.</label>
+      <input class="input" id="utr" name="utr" inputmode="numeric" autocomplete="off" required minlength="10" maxlength="30" placeholder="e.g. 412345678901">
+      <div class="err" id="utrErr"></div>
+      <button class="btn primary lg" type="submit">I’ve paid, confirm it</button>
+    </form>`, false);
+  $('#copyVpa').onclick = () => navigator.clipboard?.writeText(o.upi_id).then(() => toast('UPI ID copied'), () => {});
+  $('#utrForm').onsubmit = async e => {
+    e.preventDefault();
+    const btn = $('button[type=submit]', e.target); btn.disabled = true; $('#utrErr').textContent = '';
+    try {
+      await api('/api/billing/upi/claim', { method: 'POST', json: { order_id: o.order_id, utr: $('#utr').value.replace(/\s/g, '') } });
+      await loadMe();
+      $('#modalCard').innerHTML = `<button class="icon-btn x" data-close aria-label="Close">✕</button><h2>Thanks, got it</h2>
+        <p class="ok-note">We’re matching your payment now. ${o.plan_name.startsWith('Resume Fix') ? 'Once it’s confirmed, your Resume Fix starts and the rewrite reaches your inbox within 48 hours.' : 'Pro switches on as soon as it’s confirmed, usually within a few hours.'} We’ll email <b>${esc(state.me.email)}</b>.</p>
+        <button class="btn primary lg" data-close style="width:100%;margin-top:16px">Done</button>`;
+      if (location.hash.startsWith('#/billing')) renderBilling();
+    } catch (err) { $('#utrErr').textContent = err.message; btn.disabled = false; }
+  };
+  try {
+    await loadQr();
+    const qr = qrcode(0, 'M'); qr.addData(o.upi_link); qr.make();
+    $('#upiQr').innerHTML = qr.createSvgTag(5, 2);
+  } catch { $('#upiQr').innerHTML = '<p class="hint">QR didn’t load. Pay to the UPI ID below instead.</p>'; }
 }
 
 function loadRazorpay() {
@@ -960,12 +1149,23 @@ function loadRazorpay() {
   });
 }
 
-async function checkout(plan) {
+async function checkout(plan, notes) {
+  if (!state.me) return openAuth('signup');
+  if (plan === 'resume_fix' && notes === undefined) return openFixIntake();
   try {
-    const o = await api('/api/billing/order', { method: 'POST', json: { plan } });
+    const o = await api('/api/billing/order', { method: 'POST', json: { plan, notes: notes || '', coupon: couponFor(plan)?.code || '' } });
+    if (o.mode === 'upi') return openUpi(o);
+    if (o.mode === 'free') {
+      closeModal(); await loadMe();
+      toast(plan === 'resume_fix' ? 'Unlocked with your code. Your rewritten resume arrives within 48 hours.' : 'Unlocked with your code. Welcome to Pro! 🎉');
+      location.hash = plan === 'resume_fix' ? '#/billing' : '#/matches';
+      return;
+    }
     const done = async resp => {
       await api('/api/billing/verify', { method: 'POST', json: resp });
-      await loadMe(); toast('Payment successful. Welcome to Pro! 🎉'); location.hash = '#/matches';
+      await loadMe();
+      toast(plan === 'resume_fix' ? 'Payment successful. Your rewritten resume arrives within 48 hours.' : 'Payment successful. Welcome to Pro! 🎉');
+      location.hash = plan === 'resume_fix' ? '#/billing' : '#/matches';
     };
     if (o.mode === 'demo') {
       openModal(`<h2>Demo checkout</h2><p class="m">${esc(o.plan_name)} · ${inr(o.amount)}<br>No real money moves in demo mode.</p>
@@ -982,6 +1182,7 @@ async function checkout(plan) {
     }).open();
   } catch (e) {
     if (e.status === 401) openAuth('login');
+    else if (e.status === 400 && /code/i.test(e.message)) { toast(e.message); store.set('oo.code', ''); state.coupon = null; }
     else if (e.status === 503) openModal(`<h2>Payments open very soon</h2><p class="m">We’re finishing payment setup. Everything on the free plan works today, and Pro will be available shortly.</p><button class="btn primary" data-close>Got it</button>`);
     else toast(e.message);
   }
@@ -1041,9 +1242,9 @@ async function renderAdmin(days = 30) {
   Scene.setMode('app');
   if (!state.me?.admin) { location.hash = '#/matches'; return; }
   view.innerHTML = `<div class="app wrap page-in"><div class="spinner"></div></div>`;
-  let d;
-  try { d = await api('/api/admin/stats?days=' + days); } catch (e) { return authFail(e); }
-  const P = d.period, T = d.today;
+  let d, q;
+  try { [d, q] = await Promise.all([api('/api/admin/stats?days=' + days), api('/api/admin/orders')]); } catch (e) { return authFail(e); }
+  const P = d.period, T = d.today, F = d.first_uploaders;
   const funnel = [['Visitors', P.visitors], ['Signed up', P.signups], ['Added a resume', P.uploads], ['Applied to a job', P.applied], ['Started checkout', P.checkouts], ['Paid', P.buyers]];
   const table = (rows, cols) => rows.length
     ? `<table class="tbl"><thead><tr>${cols.map(c => `<th${c[2] ? ' class="num"' : ''}>${c[0]}</th>`).join('')}</tr></thead>
@@ -1055,11 +1256,31 @@ async function renderAdmin(days = 30) {
     <div class="app-head"><div><h1>Dashboard</h1><div class="sub">${fmtN(d.totals.users)} users · ${fmtN(d.totals.pro)} on Pro · ${fmtINR(d.totals.revenue)} lifetime revenue</div></div>
       <div class="right"><div class="tabs" id="range">${[7, 30, 90].map(n => `<button data-d="${n}" class="${n === days ? 'on' : ''}">${n} days</button>`).join('')}</div></div></div>
 
+    <section class="panel queue"><h3>Needs you · ${q.orders.length}</h3>
+      ${q.orders.length ? q.orders.map(o => `<div class="qrow">
+        <div style="min-width:0"><b>${esc(o.email)}</b> · ${esc(o.plan_name)} · ${fmtINR(o.amount)} <span class="hint">${when(o.created)}</span>
+          <div class="hint">${o.status === 'claimed' ? `UTR <code>${esc(o.payment_id)}</code>. Find it in your bank app before approving.` : `Paid. Deliver by ${when(o.created + 172800)}.`}</div>
+          ${o.notes ? `<div class="qnote">${esc(o.notes)}</div>` : ''}</div>
+        <div class="qact">${o.status === 'claimed'
+          ? `<button class="btn sm primary" data-q="approve" data-o="${esc(o.order_id)}">Approve</button><button class="btn sm ghost" data-q="reject" data-o="${esc(o.order_id)}">Not received</button>`
+          : `<button class="btn sm primary" data-kit="${esc(o.order_id)}">Prepare delivery</button><button class="btn sm" data-resume="${o.user_id}">Copy resume</button><button class="btn sm ghost" data-q="delivered" data-o="${esc(o.order_id)}">Mark delivered</button>`}</div>
+      </div>`).join('') : '<p class="hint">Nothing waiting on you.</p>'}
+      <p class="hint" style="margin:10px 0 0">Payments: <b>${esc(q.mode)}</b>${q.mode === 'upi' ? ` to <b>${esc(q.upi_id)}</b>` : ''}.</p>
+      <details class="grant"><summary>Give someone Pro (college offer, cash sale, goodwill)</summary>
+        <form id="grantForm" class="grant-form">
+          <input class="input" name="email" type="email" required placeholder="Their account email">
+          <input class="input" name="days" type="number" min="1" max="400" value="30" required aria-label="Days">
+          <input class="input" name="note" maxlength="300" placeholder="Why, e.g. CU batch free month">
+          <button class="btn primary" type="submit">Grant Pro</button>
+        </form></details>
+    </section>
+    <section class="panel coupons" id="coupons"></section>
+
     <div class="tiles">
       ${[['Visitors', fmtN(P.visitors), `${fmtN(T.visitors)} today`],
          ['Signups', fmtN(P.signups), `${pct(P.signups, P.visitors)} of visitors`],
-         ['Paying customers', fmtN(P.buyers), `${pct(P.buyers, P.signups)} of signups`],
-         ['Revenue', fmtINR(P.revenue), `${fmtINR(T.revenue)} today`]]
+         ['First 50 uploaders who paid', `${F.paid} / ${F.of}`, F.of < F.target ? `${F.target - F.of} more uploads to a full read` : F.paid ? `${pct(F.paid, F.of)} paid` : '0 of 50: change the offer'],
+         ['Revenue', fmtINR(P.revenue), `${fmtN(P.buyers)} paying · ${fmtINR(T.revenue)} today`]]
         .map(([l, v, s]) => `<div class="tile"><span>${l}</span><b>${v}</b><small>${s}</small></div>`).join('')}
     </div>
 
@@ -1091,7 +1312,106 @@ async function renderAdmin(days = 30) {
   </div>`;
 
   $('#range').onclick = e => { const b = e.target.closest('button'); if (b) renderAdmin(+b.dataset.d); };
+  $('.queue').onclick = async e => {
+    const b = e.target.closest('[data-q], [data-resume], [data-kit]'); if (!b) return;
+    if (b.dataset.kit) return openKit(b.dataset.kit, () => renderAdmin(days));
+    if (b.dataset.resume) {
+      try { const r = await api(`/api/admin/users/${b.dataset.resume}/resume`); await navigator.clipboard.writeText(r.text); toast(`Copied ${r.filename}`); }
+      catch (err) { toast(err.message || 'Copy failed'); }
+      return;
+    }
+    const verb = { approve: 'Approve this payment and switch on Pro?', reject: 'Mark as not received? They get an email asking for a screenshot.', delivered: 'Mark as delivered?' }[b.dataset.q];
+    if (!confirm(verb)) return;
+    b.disabled = true;
+    try { await api(`/api/admin/orders/${encodeURIComponent(b.dataset.o)}/${b.dataset.q}`, { method: 'POST' }); toast('Done'); renderAdmin(days); }
+    catch (err) { toast(err.message); b.disabled = false; }
+  };
+  $('#grantForm').onsubmit = async e => {
+    e.preventDefault(); const f = Object.fromEntries(new FormData(e.target));
+    try { await api('/api/admin/grant', { method: 'POST', json: { ...f, days: +f.days } }); toast(`Gave ${f.email} ${f.days} days of Pro`); e.target.reset(); }
+    catch (err) { toast(err.message); }
+  };
   $$('.chart').forEach(el => barChart(el, d.series, el.dataset.k, el.dataset.money ? fmtINR : fmtN));
+  drawCoupons();
+}
+
+async function drawCoupons() {
+  const el = $('#coupons'); if (!el) return;
+  const { coupons, plans } = await api('/api/admin/coupons').catch(() => ({ coupons: [], plans: [] }));
+  const link = c => `${location.origin}/?code=${encodeURIComponent(c)}&utm_source=code_${encodeURIComponent(c.toLowerCase())}`;
+  const live = c => !c.expires || c.expires * 1000 > Date.now();
+  el.innerHTML = `<h3>Coupon codes</h3>
+    ${coupons.length ? `<table class="tbl"><thead><tr><th>Code</th><th class="num">Off</th><th class="num">Used</th><th>Plans</th><th>Expires</th><th></th></tr></thead><tbody>
+      ${coupons.map(c => `<tr class="${live(c) ? '' : 'dead'}"><td><b>${esc(c.code)}</b>${c.note ? `<div class="hint">${esc(c.note)}</div>` : ''}</td><td class="num">${c.pct}%</td>
+        <td class="num">${c.used}${c.max_uses ? ' / ' + c.max_uses : ''}</td><td>${esc(c.plans || 'all')}</td>
+        <td>${c.expires ? new Date(c.expires * 1000).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : 'never'}</td>
+        <td>${live(c) ? `<button class="btn sm ghost" data-link="${esc(link(c.code))}">Copy link</button><button class="btn sm ghost" data-end="${esc(c.code)}">End</button>` : 'ended'}</td></tr>`).join('')}</tbody></table>`
+      : '<p class="hint">No codes yet. A code in a WhatsApp link (e.g. <code>?code=CU50</code>) shows the discounted price as soon as someone opens it.</p>'}
+    <form class="coupon-form" id="couponForm">
+      <input class="input" name="code" required pattern="[A-Za-z0-9-]{3,24}" placeholder="CODE, e.g. CU50" aria-label="Code">
+      <input class="input" name="pct" type="number" min="1" max="100" value="50" required aria-label="Percent off" title="% off (100 = free)">
+      <input class="input" name="max_uses" type="number" min="0" value="50" aria-label="Max uses" title="Max uses (0 = unlimited)">
+      <input class="input" name="days" type="number" min="0" step="1" value="7" aria-label="Days valid" title="Days valid (0 = forever)">
+      <select class="input" name="plans" aria-label="Plans"><option value="">All plans</option>${plans.map(p => `<option>${esc(p)}</option>`).join('')}</select>
+      <input class="input" name="note" maxlength="200" placeholder="Note, e.g. CU WhatsApp launch">
+      <button class="btn primary" type="submit">Create</button>
+    </form>
+    <p class="hint" style="margin:8px 0 0">% off · max uses (0 = unlimited) · days valid (0 = forever). 100% off unlocks without payment, so cap its uses.</p>`;
+  $('#couponForm').onsubmit = async e => {
+    e.preventDefault(); const f = Object.fromEntries(new FormData(e.target));
+    try {
+      await api('/api/admin/coupons', { method: 'POST', json: { code: f.code, pct: +f.pct, max_uses: +f.max_uses || 0, days: +f.days || 0, plans: f.plans ? [f.plans] : [], note: f.note } });
+      toast(`Created ${f.code.toUpperCase()}`); drawCoupons();
+    } catch (err) { toast(err.message); }
+  };
+  el.onclick = async e => {
+    const l = e.target.closest('[data-link]'), x = e.target.closest('[data-end]');
+    if (l) navigator.clipboard?.writeText(l.dataset.link).then(() => toast('Link copied. Paste it in your group.'), () => {});
+    if (x && confirm(`End ${x.dataset.end} now?`)) { await api('/api/admin/coupons/' + encodeURIComponent(x.dataset.end), { method: 'DELETE' }); drawCoupons(); }
+  };
+}
+
+/* Resume Fix delivery: shortlist + rewrite + referrals, reviewed here, then delivered with one click. */
+async function openKit(orderId, after) {
+  openModal(`<h2>Preparing delivery…</h2><p class="m">Picking jobs and rewriting the resume. The AI rewrite can take up to a minute.</p><div class="spinner" style="margin:20px auto"></div>`, false, true);
+  let k;
+  try { k = await api(`/api/admin/orders/${encodeURIComponent(orderId)}/kit`, { method: 'POST' }); }
+  catch (err) { $('#modalCard').innerHTML = `<button class="icon-btn x" data-close aria-label="Close">✕</button><h2>Couldn’t prepare it</h2><p class="err">${esc(err.message)}</p>`; return; }
+  const draw = () => {
+    const card = $('#modalCard');
+    card.innerHTML = `<button class="icon-btn x" data-close aria-label="Close">✕</button>
+      <h2>Resume Fix delivery</h2>
+      ${k.error ? `<div class="warn">${esc(k.error)}</div>` : ''}
+      ${k.resume ? `<div class="kit-grid"><div class="kit-sheet"><div class="sheet" id="kitSheet"><div class="sheet-inner" id="kitInner">${resumeHTML({ ...blankResume(), ...k.resume })}</div></div></div>
+          <div>${k.changes?.length ? `<h4>Changes</h4><ul class="why-list">${k.changes.map(c => `<li>${esc(c)}</li>`).join('')}</ul>` : ''}
+            ${k.to_fill_in?.length ? `<h4>Asks the customer to fill in</h4><ul class="why-list">${k.to_fill_in.map(c => `<li>${esc(c)}</li>`).join('')}</ul>` : ''}</div></div>
+          <details class="grant"><summary>Edit the resume JSON</summary><textarea class="input mono" id="kitJson" rows="12">${esc(JSON.stringify(k.resume, null, 2))}</textarea>
+            <button class="btn sm" id="kitJsonSave" style="margin-top:8px">Save JSON</button></details>`
+        : `<div class="panel kit-paste"><p><b>No AI key on the server</b>, so do the rewrite in any chat assistant: copy the prompt, paste it there, then paste its JSON reply here.</p>
+            <button class="btn sm" id="kitPrompt">Copy prompt</button>
+            <textarea class="input mono" id="kitPasted" rows="6" placeholder="Paste the JSON reply here"></textarea>
+            <button class="btn sm primary" id="kitUse">Use this rewrite</button></div>`}
+      <p class="hint">${k.shortlist.length} jobs shortlisted (${esc(k.shortlist.slice(0, 3).map(j => j.company).join(', '))}…) · ${k.referrals.length} referral messages${k.ai ? '' : ' (templates)'}</p>
+      <label class="hint" for="kitNote">Personal note to the customer (optional, shown at the top of their page)</label>
+      <textarea class="input" id="kitNote" rows="3" placeholder="Hi! I moved your projects above the internship because…">${esc(k.note || '')}</textarea>
+      <div class="err" id="kitErr"></div>
+      <button class="btn primary lg" id="kitSend" ${k.resume ? '' : 'disabled title="Add the rewrite first"'}>Deliver & email the customer</button>`;
+    const sh = $('#kitSheet'); if (sh) requestAnimationFrame(() => $('#kitInner').style.transform = `scale(${sh.clientWidth / 794})`);
+    const save = async body => { try { k = await api(`/api/admin/orders/${encodeURIComponent(orderId)}/kit`, { method: 'PUT', json: { note: $('#kitNote').value, ...body } }); return true; } catch (err) { $('#kitErr').textContent = err.message; return false; } };
+    $('#kitPrompt')?.addEventListener('click', () => navigator.clipboard.writeText(k.prompt).then(() => toast('Prompt copied'), () => toast('Copy failed')));
+    $('#kitUse')?.addEventListener('click', async () => { if (await save({ pasted: $('#kitPasted').value })) draw(); });
+    $('#kitJsonSave')?.addEventListener('click', async () => {
+      let r; try { r = JSON.parse($('#kitJson').value); } catch { $('#kitErr').textContent = 'That isn’t valid JSON'; return; }
+      if (await save({ resume: r })) { toast('Saved'); draw(); }
+    });
+    $('#kitSend').onclick = async e => {
+      e.target.disabled = true;
+      if (!await save({})) { e.target.disabled = false; return; }
+      try { await api(`/api/admin/orders/${encodeURIComponent(orderId)}/delivered`, { method: 'POST' }); closeModal(); toast('Delivered. It’s on their Resume Fix page (and in their inbox if email is on).'); after(); }
+      catch (err) { $('#kitErr').textContent = err.message; e.target.disabled = false; }
+    };
+  };
+  draw();
 }
 
 /* Single-series bar chart: thin bars, rounded data-ends, recessive grid, hover tooltip. */
@@ -1131,7 +1451,7 @@ function barChart(el, series, key, fmt) {
 
 /* ------------------------------------------------------------------ router */
 const PRIVATE = { '#/matches': renderMatches, '#/tracker': renderTracker, '#/builder': renderBuilder, '#/billing': renderBilling,
-                  '#/settings': renderSettings, '#/admin': () => renderAdmin() };
+                  '#/settings': renderSettings, '#/admin': () => renderAdmin(), '#/fix': renderFix };
 const PUBLIC = { '#/drives': renderDrives, '#/reset': renderReset, '#/verify': renderVerify };
 async function route() {
   const h = location.hash || '#/';
@@ -1139,7 +1459,7 @@ async function route() {
   const base = path.split('#').slice(0, 2).join('#');
   renderNav();
   trackView();
-  view.onkeydown = view.onchange = view.onfocusout = null;  // page-level handlers belong to the page being left
+  view.onkeydown = view.onchange = view.onfocusout = view.onclick = null;  // page-level handlers belong to the page being left
   $('#detail')?.classList.remove('open');
   if (PUBLIC[base]) { scrollTo(0, 0); return PUBLIC[base](new URLSearchParams(qs)); }
   if (PRIVATE[base]) {

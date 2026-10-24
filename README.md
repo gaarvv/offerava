@@ -3,7 +3,9 @@
 Live at **https://offerorbit.vercel.app**. Pushing to `main` deploys to Vercel automatically.
 
 Upload a resume, get fresh jobs ranked by how well you fit, and build an ATS-friendly resume.
-Free tier shows the top matches; Pro (paid via Razorpay) unlocks everything.
+Free shows every match; Pro unlocks tailoring, unlimited ATS checks and alerts. Resume Fix (₹199) is a
+done-for-you rewrite delivered by email. Payments go through Razorpay when its keys are set, otherwise by
+direct UPI (`UPI_ID`): the buyer enters their UTR and you approve it in the "Needs you" queue on `/#/admin`.
 
 ## Run locally
 
@@ -28,6 +30,8 @@ The server also refreshes the job pool in the background every `REFRESH_HOURS`.
 | Per-job ATS check + rule-based tailoring drafts | `ats.py` |
 | AI tailoring + referral/cold-email drafts (Claude, optional) | `ai.py` |
 | Email (reset, verification) + Pro job alerts via Resend | `emailer.py`, `alerts.py` |
+| Resume Fix delivery kit (shortlist, rewrite, referrals) | `fulfil.py` |
+| Abandoned-checkout, Pro-expiring and win-back emails | `lifecycle.py` |
 | Vercel entrypoint, daily cron, 2nd refresh via GitHub Actions | `api/index.py`, `vercel.json`, `.github/workflows/refresh.yml` |
 | Frontend (no build step) + three.js scene | `static/` |
 | CLI for personal use | `main.py` (`--cached` matches instantly from the pool) |
