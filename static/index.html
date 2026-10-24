@@ -28,6 +28,18 @@
 </header>
 
 <main id="view" class="view"></main>
+<footer class="site-footer" id="siteFooter">
+  <div class="wrap sf-grid">
+    <div class="sf-brand">
+      <a class="brand" href="#/"><span class="orb"></span>OfferOrbit</a>
+      <p>Fresh fresher and entry-level tech jobs from company career pages, ranked against your resume.</p>
+    </div>
+    <nav aria-label="Product"><h4>Product</h4><a href="#/matches">My matches</a><a href="#/tracker">Tracker</a><a href="#/builder">Resume builder</a><a href="#/drives">Campus drives</a><a href="#/billing">Pricing</a></nav>
+    <nav aria-label="Explore"><h4>Explore</h4><a href="/jobs">Browse all jobs</a><a href="/jobs/react-developer-jobs">React jobs</a><a href="/jobs/software-jobs-bengaluru">Bengaluru jobs</a><a href="#/#faq">FAQ</a></nav>
+    <nav aria-label="Legal"><h4>Legal</h4><a href="/legal#terms">Terms</a><a href="/legal#privacy">Privacy</a><a href="/legal#refunds">Refunds</a><a href="/legal#shipping">Delivery</a><a href="/legal#contact">Contact</a></nav>
+  </div>
+  <div class="wrap sf-bottom"><span>&copy; <span id="sfYear"></span> OfferOrbit. Job listings link to their original postings.</span><span>Payments by Razorpay &middot; Made in India</span></div>
+</footer>
 <nav class="tabbar" id="tabbar" aria-label="App sections" hidden></nav>
 
 <div class="modal" id="modal" hidden>
@@ -42,6 +54,7 @@
 <script src="https://cdn.jsdelivr.net/npm/motion@12.23.12/dist/motion.js" defer></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" defer></script>
 <script src="/static/gl.js" defer></script>
+<script>document.getElementById("sfYear").textContent=new Date().getFullYear()</script>
 <script src="/static/app.js"></script>
 <script src="/static/ux.js" defer></script>
 </body>

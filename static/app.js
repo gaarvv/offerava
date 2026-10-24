@@ -270,8 +270,7 @@ async function renderLanding() {
       <p class="section-lead" style="margin:0 auto 24px">Find it in under a minute.</p>
       <button class="btn primary lg" data-auth="signup">Get my matches →</button>
     </div>
-  </div></section>
-  ${footerHTML()}`;
+  </div></section>`;
 
   $$('[data-plan]').forEach(b => b.onclick = () => state.me ? checkout(b.dataset.plan) : openAuth('signup'));
   reveals(); tiltify();

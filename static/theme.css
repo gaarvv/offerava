@@ -90,7 +90,7 @@ h2{font-weight:600;letter-spacing:-.035em}
 
 /* 3D carousel -> plain scrolling row */
 .carousel-stage{height:auto;perspective:none;mask-image:none;-webkit-mask-image:none;display:block;overflow:visible}
-.carousel{animation:none;transform:none!important;width:auto;height:auto;display:flex;gap:12px;overflow-x:auto;padding-bottom:10px;position:static}
+.carousel{width:auto;height:auto;display:flex;position:static}
 .carousel .cell{position:static;transform:none!important;flex:0 0 260px;inset:auto;background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:none}
 
 /* pricing */
@@ -184,3 +184,56 @@ html{scroll-behavior:auto}
 #gl{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none;opacity:0;transition:opacity 1.2s ease}
 #gl.on{opacity:1}
 @media (max-width:700px){#gl{opacity:.7!important}}
+
+/* ---------- footer ---------- */
+footer:not(.site-footer){display:none}
+.site-footer{position:relative;z-index:2;margin-top:40px;background:#fff;border-top:1px solid var(--line);padding:48px 0 0;color:var(--mute);font-size:14px}
+.sf-grid{display:grid;grid-template-columns:1.6fr 1fr 1fr 1fr;gap:32px;padding-bottom:36px}
+.sf-brand p{max-width:300px;margin:12px 0 0;line-height:1.55}
+.site-footer h4{margin:0 0 12px;font:600 12px Geist,sans-serif;letter-spacing:.1em;text-transform:uppercase;color:var(--fg)}
+.site-footer nav{display:grid;gap:9px;align-content:start}
+.site-footer nav a{color:var(--mute);text-decoration:none}
+.site-footer nav a:hover{color:var(--acc)}
+.sf-bottom{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-top:18px;padding-bottom:22px;border-top:1px solid var(--line);font-size:13px;color:var(--dim)}
+@media (max-width:760px){.sf-grid{grid-template-columns:1fr 1fr}.sf-brand{grid-column:1/-1}}
+body.has-tabbar .site-footer{padding-bottom:72px}
+
+/* ---------- shorter landing page ---------- */
+.hero{padding:96px 0 40px}
+section.block{padding:52px 0}
+.section-lead{margin-bottom:28px}
+h2{margin:8px 0 12px}
+.hero p.lead{margin-bottom:22px}
+.proof{margin-top:26px}
+.step{padding:22px;min-height:0}
+.features{gap:12px}
+.feature{padding:18px}
+.feature .ico{margin-bottom:10px;width:38px;height:38px}
+.feature p{font-size:13.5px}
+.carousel .cell{flex-basis:240px}
+.cta-band{margin-top:28px;padding:36px 24px}
+.faq{gap:8px}
+.logos-band{padding:14px 0}
+.site-footer .sf-grid{display:grid;justify-content:normal}
+.site-footer .sf-bottom{display:flex;justify-content:space-between}
+.site-footer a{margin-right:0}
+.site-footer .brand{margin:0}
+.view{min-height:60vh}
+
+/* ---------- trim landing length ---------- */
+section.block{padding:40px 0}
+.faq{max-width:1100px;grid-template-columns:1fr 1fr;align-items:start}
+@media (max-width:760px){.faq{grid-template-columns:1fr}}
+.cta-band{margin-top:24px;padding:28px 20px}
+.cta-band h2{font-size:clamp(24px,3vw,36px)}
+.cta-band .section-lead{margin-bottom:16px!important}
+.section-lead{margin-bottom:22px}
+.site-footer{margin-top:24px}
+
+/* ---------- entry-level roles: flat auto-scrolling marquee ---------- */
+.carousel-stage{overflow:hidden;mask-image:linear-gradient(90deg,transparent,#000 6%,#000 94%,transparent);-webkit-mask-image:linear-gradient(90deg,transparent,#000 6%,#000 94%,transparent)}
+.carousel{display:flex;width:max-content;gap:0;overflow:visible;padding:4px 0 10px;animation:jobslide 70s linear infinite}
+.carousel-stage:hover .carousel{animation-play-state:paused}
+.carousel .cell{flex:0 0 250px;margin-right:12px;min-height:150px}
+@keyframes jobslide{to{transform:translateX(-50%)}}
+@media (prefers-reduced-motion:reduce){.carousel{animation:none!important;width:auto;overflow-x:auto}}

@@ -132,11 +132,17 @@ function motion() {
   if (reduce || !window.Motion) return;
   const rows = $$('#rows .jrow').slice(0, 14).filter(r => !seen.has(r));
   rows.forEach(r => seen.add(r));
-  if (rows.length) Motion.animate(rows, { opacity: [0, 1], transform: ['translateY(10px)', 'none'] }, { duration: .4, delay: Motion.stagger(.03) });
-  const cards = $$('.tcard, .kpi, .plan, .drive').filter(c => !seen.has(c));
+  if (rows.length) Motion.animate(rows, { opacity: [0, 1], y: [10, 0] }, { duration: .4, delay: Motion.stagger(.03) });
+  const cards = $$('.tcard, .kpi').filter(c => !seen.has(c));
   cards.forEach(c => seen.add(c));
-  if (cards.length) Motion.animate(cards, { opacity: [0, 1], transform: ['translateY(14px) scale(.98)', 'none'] }, { duration: .5, delay: Motion.stagger(.04) });
+  if (cards.length) Motion.animate(cards, { opacity: [0, 1], y: [14, 0], scale: [.98, 1] }, { duration: .5, delay: Motion.stagger(.04) });
+}
+/* the job strip needs its cards twice so the loop has no seam */
+function loopJobs() {
+  const c = $('#carousel'); if (!c || c.dataset.loop || !c.children.length) return;
+  c.dataset.loop = 1; c.innerHTML += c.innerHTML;
+  $$('.cell', c).slice(c.children.length / 2).forEach(el => el.setAttribute('aria-hidden', 'true'));
 }
 let tick;
-new MutationObserver(() => { clearTimeout(tick); tick = setTimeout(() => { enhanceBoard(); motion(); }, 30); }).observe(view, { childList: true, subtree: true });
+new MutationObserver(() => { clearTimeout(tick); tick = setTimeout(() => { enhanceBoard(); loopJobs(); motion(); }, 30); }).observe(view, { childList: true, subtree: true });
 })();
