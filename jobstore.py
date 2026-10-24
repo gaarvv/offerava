@@ -29,6 +29,7 @@ def _row_to_job(r) -> Job:
             location=r["location"], url=r["url"], description=r["description"] or "",
             posted=r["posted"] or "", seniority=r["seniority"] or "",
             # Experience is re-read from the title + description on load, so parser fixes apply without a re-scrape.
+            # Skills are too slow for that (~15 ms a job); every refresh recomputes them for the postings it sees.
             extra={"skills": json.loads(r["skills"] or "[]"),
                    "min_years": required_years(f"{r['title']}\n{r['description'] or ''}"),
                    "first_seen": r["first_seen"]})

@@ -6,6 +6,7 @@ Env vars:      see .env.example
 import hashlib
 import html
 import io
+import mimetypes
 import os
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -40,6 +41,7 @@ import growth
 import jobstore
 import lifecycle
 import payments
+import roles
 from db import conn, ist_day, track
 from scorer import fits_experience, rank
 from skills import extract_skills
@@ -100,6 +102,7 @@ async def lifespan(_app):
 
 
 app = FastAPI(title="OfferOrbit", docs_url=None, redoc_url=None, lifespan=lifespan)
+mimetypes.add_type("font/woff2", ".woff2")  # the LaTeX preview's Computer Modern fonts; not in every mimetypes table
 app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
 
 
@@ -407,7 +410,28 @@ def me(user=Depends(current_user)):
         "usage": _usage(user["id"]),
         "features": {"email": emailer.enabled(), "ai": ai.enabled()},
         "orders": _my_orders(user["id"]),
+        "payments": _my_payments(user["id"]),
     }
+
+
+def _my_payments(user_id: int) -> list[dict]:
+    """Confirmed payments and gifts, newest first: the billing page's history and receipts."""
+    rows = conn().execute(
+        "SELECT order_id, payment_id, plan, amount, status, created, paid_at, valid_until, gateway FROM payments "
+        "WHERE user_id=? AND status IN ('paid','test_paid','gift') ORDER BY COALESCE(paid_at, created) DESC LIMIT 20",
+        (user_id,))
+    out = []
+    for r in rows:
+        plan = payments.PLANS.get(r["plan"])
+        days = plan["days"] if plan else int(re.sub(r"\D", "", r["plan"] or "") or 0)
+        gw = r["gateway"] or ""
+        out.append({"ref": r["order_id"], "plan": r["plan"], "amount": r["amount"], "status": r["status"],
+                    "plan_name": plan["name"] if plan else f"Pro · {days} days (gift)", "days": days,
+                    "paid_at": r["paid_at"] or r["created"], "valid_until": r["valid_until"],
+                    "method": "UPI" if gw == "upi" or r["order_id"].startswith("upi_") else "Code" if gw == "free"
+                              else "Gift" if r["status"] == "gift" else "Razorpay",
+                    "utr": r["payment_id"] if gw == "upi" or r["order_id"].startswith("upi_") else ""})
+    return out
 
 
 def _my_orders(user_id: int) -> list[dict]:
@@ -434,8 +458,11 @@ class SettingsIn(BaseModel):
 @app.patch("/api/settings")
 def settings(body: SettingsIn, user=Depends(current_user)):
     cities = body.prefs.get("cities", [])
-    prefs = {"cities": [str(c)[:40] for c in cities][:10] if isinstance(cities, list) else [],
+    prefs = {**json.loads(user["prefs"] or "{}"),
+             "cities": [str(c)[:40] for c in cities][:10] if isinstance(cities, list) else [],
              "remote": bool(body.prefs.get("remote", True))}
+    if "roles" in body.prefs:
+        prefs["roles"] = roles.clean(body.prefs["roles"])
     conn().execute("UPDATE users SET yoe=?, name=?, grad_year=?, alerts=?, prefs=? WHERE id=?",
                    (body.yoe, body.name.strip(), body.grad_year, int(body.alerts), json.dumps(prefs), user["id"]))
     return {"ok": True}
@@ -484,6 +511,7 @@ async def upload_resume(file: UploadFile = File(...), user=Depends(current_user)
 class BuilderIn(BaseModel):
     data: dict
     use_for_matching: bool = True
+    text: str = Field(default="", max_length=60_000)  # the typeset resume's text, as the browser rendered it
 
 
 def _builder_text(d: dict) -> str:
@@ -492,8 +520,9 @@ def _builder_text(d: dict) -> str:
 
     def walk(x):
         if isinstance(x, dict):
-            for v in x.values():
-                walk(v)
+            for k, v in x.items():
+                if k != "tex":  # LaTeX source: its macros would read as skills; the rendered text is sent instead
+                    walk(v)
         elif isinstance(x, list):
             for v in x:
                 walk(v)
@@ -515,7 +544,8 @@ def put_builder(body: BuilderIn, user=Depends(current_user)):
     if len(raw) > 200_000:
         raise HTTPException(413, "Resume is too large")
     if body.use_for_matching:
-        skills = _save_resume(user["id"], "Built with OfferOrbit", _builder_text(body.data), raw)
+        text = body.text.strip() if len(body.text.strip()) >= 50 else _builder_text(body.data)
+        skills = _save_resume(user["id"], "LaTeX resume (OfferOrbit)", text, raw)
         track("resume_built", user_id=user["id"])
     else:
         conn().execute("""INSERT INTO resumes(user_id, builder, updated) VALUES(?,?,?)
@@ -542,9 +572,10 @@ def matches(user=Depends(current_user)):
         return {**meta, "need_resume": True, "jobs": []}
 
     t0 = time.perf_counter()
-    ranked = rank(pool, set(json.loads(r["skills"])), CFG, yoe=user["yoe"], limit=400)
+    picked = _roles(user)
+    ranked = _rank_for(user, set(json.loads(r["skills"])), pool)
     pro = is_pro(user)
-    unlocked = _unlocked(ranked, user["yoe"], pro)
+    unlocked = _unlocked(ranked, user["yoe"], pro, picked)
     seen = {row["job_key"] for row in db.execute("SELECT job_key FROM seen WHERE user_id=?", (user["id"],))}
     tracked = {row["job_key"]: row["status"] for row in
                db.execute("SELECT job_key, status FROM tracker WHERE user_id=?", (user["id"],))}
@@ -552,7 +583,8 @@ def matches(user=Depends(current_user)):
         base = {"key": s.job.key, "score": s.score, "new": s.job.key not in seen, "title": s.job.title,
                 "company": s.job.company, "location": s.job.location, "posted": s.job.posted[:10],
                 "min_years": s.min_years, "exp_ok": fits_experience(s.job, user["yoe"]),
-                "level": s.job.extra.get("level", ""), "status": tracked.get(s.job.key, "")}
+                "level": s.job.extra.get("level", ""), "status": tracked.get(s.job.key, ""),
+                "role_match": roles.matches(s.job.title, picked)}
         if s.job.key not in unlocked:  # free plan beyond the top N: enough to see what's there, not to apply
             return {**base, "locked": True}
         return {**base, "source": s.job.source, "url": s.job.url, "matched": s.matched, "missing": s.missing,
@@ -573,17 +605,33 @@ def matches(user=Depends(current_user)):
     return {
         **meta, "jobs": jobs, "total": len(fits), "strong": sum(1 for j in fits if j["score"] >= 70),
         "over_experience": len(jobs) - len(fits), "free_limit": FREE_MATCHES,
+        "roles": [{"id": k, "label": roles.ROLES[k][0], "emoji": roles.ROLES[k][1]} for k in picked],
+        "role_fits": sum(1 for j in fits if j["role_match"]),
         "locked": sum(1 for j in jobs if j.get("locked")),
         "gaps": sorted(gaps.items(), key=lambda kv: -kv[1])[:14],
         "ms": round((time.perf_counter() - t0) * 1000),
     }
 
 
-def _unlocked(ranked, yoe, pro: bool) -> set[str]:
-    """Job keys this person can open: all of them on Pro, the top N that fit their experience on Free."""
+def _roles(user) -> list[str]:
+    return roles.clean(json.loads(user["prefs"] or "{}").get("roles", []))
+
+
+def _rank_for(user, skills: set[str], pool=None):
+    """This person's ranked matches: their resume skills, experience and the roles they picked."""
+    cfg = {**CFG, "roles": _roles(user)}
+    return rank(jobstore.pool() if pool is None else pool, skills, cfg, yoe=user["yoe"], limit=400)
+
+
+def _unlocked(ranked, yoe, pro: bool, picked: list[str] = ()) -> set[str]:
+    """Job keys this person can open: all of them on Pro, the top N that fit their experience on Free (jobs in
+    the roles they picked first, so the free top N is what their matches page shows first)."""
     if pro:
         return {s.job.key for s in ranked}
-    return {s.job.key for s in [x for x in ranked if fits_experience(x.job, yoe)][:FREE_MATCHES]}
+    fits = [x for x in ranked if fits_experience(x.job, yoe)]
+    if picked:
+        fits.sort(key=lambda x: not roles.matches(x.job.title, picked))  # stable: keeps score order within each
+    return {s.job.key for s in fits[:FREE_MATCHES]}
 
 
 def _require_unlocked(user, key: str) -> None:
@@ -593,8 +641,8 @@ def _require_unlocked(user, key: str) -> None:
     r = conn().execute("SELECT skills FROM resumes WHERE user_id=?", (user["id"],)).fetchone()
     if not r or not r["skills"]:
         return
-    ranked = rank(jobstore.pool(), set(json.loads(r["skills"])), CFG, yoe=user["yoe"], limit=400)
-    if key in {s.job.key for s in ranked} and key not in _unlocked(ranked, user["yoe"], False):
+    ranked = _rank_for(user, set(json.loads(r["skills"])))
+    if key in {s.job.key for s in ranked} and key not in _unlocked(ranked, user["yoe"], False, _roles(user)):
         raise HTTPException(402, f"Free accounts see full details for their top {FREE_MATCHES} matches. "
                                  "Pro unlocks every match.")
 
@@ -610,6 +658,39 @@ def public_stats():
             "no_experience_stated": sum(1 for j in pool if j.extra.get("level") in ("entry", "unstated")),
             "top_companies": [c for c, _ in sorted(by_co.items(), key=lambda kv: -kv[1])[:30]],
             "last_refresh": jobstore.last_refresh()}
+
+
+# ----------------------------------------------------------------------------- roles
+_role_cache: dict = {}
+
+
+@app.get("/api/roles")
+def role_catalog():
+    """The roles a person can pick, with how many live jobs each has right now."""
+    pool = jobstore.pool()
+    if _role_cache.get("pool") is not pool:
+        _role_cache.update(pool=pool, roles=roles.catalog(pool))
+    return {"roles": _role_cache["roles"]}
+
+
+class RolesIn(BaseModel):
+    roles: list[str] = Field(default_factory=list, max_length=20)
+    yoe: float | None = Field(default=None, ge=0, le=40)
+    grad_year: int | None = Field(default=None, ge=2015, le=2035)
+
+
+@app.put("/api/roles")
+def set_roles(body: RolesIn, user=Depends(current_user)):
+    """Onboarding: the roles someone wants (an empty list means "show me everything"), plus experience and batch."""
+    prefs = {**json.loads(user["prefs"] or "{}"), "roles": roles.clean(body.roles)}
+    db = conn()
+    db.execute("UPDATE users SET prefs=? WHERE id=?", (json.dumps(prefs), user["id"]))
+    if body.yoe is not None:
+        db.execute("UPDATE users SET yoe=? WHERE id=?", (body.yoe, user["id"]))
+    if body.grad_year is not None:
+        db.execute("UPDATE users SET grad_year=? WHERE id=?", (body.grad_year, user["id"]))
+    track("roles_set", user_id=user["id"], path=",".join(prefs["roles"]) or "all")
+    return {"ok": True, "roles": prefs["roles"]}
 
 
 # ----------------------------------------------------------------------------- companies
@@ -658,7 +739,8 @@ def company_jobs(request: Request, name: str = Query(max_length=80), loc: str = 
     if user:
         r = conn().execute("SELECT skills FROM resumes WHERE user_id=?", (user["id"],)).fetchone()
         if r and r["skills"]:
-            scores = {s.job.key: s.score for s in rank(jobs, set(json.loads(r["skills"])), CFG, yoe=user["yoe"],
+            scores = {s.job.key: s.score for s in rank(jobs, set(json.loads(r["skills"])),
+                                                         {**CFG, "roles": _roles(user)}, yoe=user["yoe"],
                                                          min_score=0, limit=500, relevant_only=False)}
     jobs.sort(key=lambda j: j.posted or "", reverse=True)       # newest first...
     jobs.sort(key=lambda j: -(scores.get(j.key) or 0))           # ...within best fit for this person, when signed in

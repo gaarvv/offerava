@@ -26,6 +26,8 @@ The server also refreshes the job pool in the background every `REFRESH_HOURS`.
 | Job pool: scrape → analyze once → SQLite → in-memory | `jobstore.py`, `db.py` |
 | Scoring 0–100 (skills, title, seniority, recency) | `scorer.py`, `skills.py` |
 | Web API: auth, resume upload/builder, matches, billing | `server.py` |
+| Roles a user can pick at onboarding (title patterns, live counts); their picks drive title fit | `roles.py` |
+| LaTeX resume: fields → Jake's-Resume `.tex`, and an in-browser TeX interpreter that typesets it live (CMU Serif, A4) | `static/latex.js`, `static/latex.css` |
 | Razorpay orders, signature verification, webhook | `payments.py` |
 | Per-job ATS check + rule-based tailoring drafts | `ats.py` |
 | AI tailoring + referral/cold-email drafts (Claude, optional) | `ai.py` |

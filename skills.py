@@ -49,6 +49,22 @@ SKILLS = {
     "Redis": r"\bredis\b",
     "Kafka": r"\bkafka\b",
     "Elasticsearch": r"\belastic\s?search\b",
+    # Analytics / data engineering
+    "Excel": r"\bExcel\b|\bspreadsheets?\b",
+    "Power BI": r"\bpower\s?bi\b",
+    "Tableau": r"\btableau\b",
+    "Pandas": r"\bpandas\b",
+    "NumPy": r"\bnumpy\b",
+    "Statistics": r"\bstatistics\b|\bstatistical\b|hypothesis testing|\ba/b test",
+    "Data Visualization": r"data visuali[sz]ation|\blooker\b|\bdashboarding\b",
+    "Spark": r"\bspark\b|\bpyspark\b",
+    "Airflow": r"\bairflow\b",
+    "Snowflake": r"\bsnowflake\b",
+    "dbt": r"\bdbt\b",
+    # Mobile
+    "Android": r"\bandroid\b",
+    "iOS / Swift": r"\bios\b|\bswift(?:ui)?\b",
+    "Flutter": r"\bflutter\b|\bdart\b",
     # AI / LLM
     "LLM": r"\bllms?\b|large language model",
     "Generative AI": r"\bgen\s?ai\b|generative ai",
@@ -71,6 +87,10 @@ SKILLS = {
     "Linux": r"\blinux\b|\bunix\b",
     "Testing": r"\bunit test|integration test|\bjest\b|\bpytest\b|\btdd\b|test automation",
     "Postman": r"\bpostman\b",
+    "Selenium": r"\bselenium\b",
+    "Cypress / Playwright": r"\bcypress\b|\bplaywright\b",
+    "Terraform": r"\bterraform\b|infrastructure as code",
+    "Embedded C": r"\bembedded c\b|\brtos\b|microcontroller|\bstm32\b",
     "Vercel / Render": r"\bvercel\b|\brender\.com\b|\bnetlify\b",
     # Fundamentals
     "DSA": r"data structures|algorithms|\bdsa\b|problem[- ]solving",
@@ -78,7 +98,7 @@ SKILLS = {
     "OOP": r"\boops?\b|object[- ]oriented",
 }
 
-CASE_SENSITIVE = {"RAG"}
+CASE_SENSITIVE = {"RAG", "Excel"}
 
 _COMPILED = {
     name: re.compile(p, 0 if name in CASE_SENSITIVE else re.IGNORECASE)

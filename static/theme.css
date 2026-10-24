@@ -375,3 +375,64 @@ input[type=file][hidden]{display:none!important}
 .waiting{display:flex;align-items:center;gap:8px;margin-top:12px}
 .co-bar select.input{padding-block:10px;height:auto;line-height:1.5}
 .co-bar select.input{padding-block:10px;height:auto;line-height:1.5}
+
+/* LaTeX builder */
+.seg{display:inline-flex;gap:4px;padding:4px;border:1px solid var(--line);border-radius:12px;background:var(--surface);margin-bottom:12px}
+.seg button{all:unset;cursor:pointer;padding:7px 14px;border-radius:9px;font-size:14px;font-weight:600;color:var(--mute)}
+.seg button[aria-selected=true]{background:var(--fg);color:var(--bg2)}
+.seg button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.seg code{font-size:12px}
+.tex-note{font-size:13.5px;color:var(--mute);background:var(--surface-2);border:1px solid var(--line);border-radius:10px;padding:9px 12px;margin-bottom:12px}
+.tex-note .linkish{margin-left:4px}
+#formFs{border:0;margin:0;padding:0;min-width:0;display:grid;gap:14px}
+#formFs:disabled{opacity:.55}
+.tex-editor{height:min(74vh,900px);border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--surface)}
+.tex-editor textarea{width:100%;height:100%;border:0;resize:none;padding:12px;font:13px/1.55 ui-monospace,Consolas,monospace;background:transparent;color:var(--fg)}
+.tex-editor .CodeMirror{height:100%;font:13px/1.55 ui-monospace,"Cascadia Code",Consolas,monospace;background:var(--surface);color:var(--fg)}
+.tex-editor .CodeMirror-gutters{background:var(--surface-2);border-right:1px solid var(--line)}
+.tex-editor .CodeMirror-linenumber{color:var(--dim)}
+.tex-editor .cm-tag{color:#7c3aed}.tex-editor .cm-bracket{color:#a35a00}.tex-editor .cm-comment{color:#8c887b;font-style:italic}
+.tex-editor .cm-keyword{color:#0f766e}.tex-editor .cm-string{color:#177245}.tex-editor .cm-atom{color:#c2410c}
+.tex-status{all:unset;display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:13px;font-weight:600;padding:7px 12px;border-radius:10px;margin-bottom:10px;cursor:default}
+.tex-status span{font-weight:400;color:var(--mute)}
+.tex-status.ok{background:#e9f5ee;color:var(--hi)}
+.tex-status.warn{background:#fdf0e6;color:var(--o);cursor:pointer}
+.tex-log{display:grid;gap:4px;margin:-4px 0 10px;max-height:160px;overflow:auto}
+.tex-log button{all:unset;cursor:pointer;font:12.5px/1.4 ui-monospace,Consolas,monospace;color:var(--mute);padding:4px 8px;border-radius:6px;background:var(--surface-2)}
+.tex-log button:hover{color:var(--fg)}
+.preview-stage.flat{perspective:none;padding:0 0 10px}
+.sheet.tex-sheet{aspect-ratio:auto;color:#000;border-radius:3px;box-shadow:0 1px 2px rgba(0,0,0,.08),0 12px 40px -12px rgba(0,0,0,.25);border:1px solid var(--line)}
+.tex-pageline{position:absolute;left:0;right:0;border-top:1.5px dashed #c2410c;pointer-events:none}
+.tex-pageline span{position:absolute;right:8px;top:4px;font:600 12px Inter,Arial,sans-serif;color:#c2410c;background:#fff;padding:0 4px}
+@media (max-width:1050px){.preview-col{position:static}.tex-editor{height:60vh}}
+
+/* onboarding: roles */
+.onboard{max-width:1020px}
+.onboard h1{margin:6px 0 8px}
+.onboard .sub{max-width:640px}
+.ob-step{font-size:13px;font-weight:600;color:var(--acc);text-transform:uppercase;letter-spacing:.06em}
+.role-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(205px,1fr));gap:10px;margin:22px 0 6px}
+.role-card{all:unset;box-sizing:border-box;cursor:pointer;display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:10px;row-gap:2px;align-items:center;
+  padding:13px 14px;border:1.5px solid var(--line);border-radius:14px;background:var(--surface);transition:border-color .15s,background .15s,transform .15s}
+.role-card:hover{border-color:var(--line-2);transform:translateY(-1px)}
+.role-card:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.role-card .ri{grid-row:span 2;font-size:22px;line-height:1}
+.role-card b{font-size:14.5px}
+.role-card small{font-size:12px;color:var(--dim)}
+.role-card[aria-pressed=true]{border-color:var(--fg);background:var(--surface-2);box-shadow:inset 0 0 0 1px var(--fg)}
+.role-card[aria-pressed=true] b::after{content:" ✓";color:var(--hi)}
+.ob-more{margin-top:20px;max-width:720px}
+.ob-actions{display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin-top:22px}
+.modal-card .role-grid{grid-template-columns:repeat(auto-fill,minmax(190px,1fr));margin-top:14px}
+.role-line{margin-top:8px;font-size:13.5px;color:var(--mute);display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.role-chip{display:inline-flex;align-items:center;gap:4px;font-size:12.5px;font-weight:600;color:var(--fg);background:var(--surface-2);border:1px solid var(--line);border-radius:999px;padding:2px 9px}
+
+/* plan validity, post-payment screen, payment history */
+.plan .valid{font-size:12.5px;color:var(--mute);margin:-4px 0 10px}
+.plan .valid b{color:var(--fg)}
+.paid-hero{font-size:40px;line-height:1;margin-bottom:6px}
+.perk-h{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--dim);margin:16px 0 6px}
+.perk-list{list-style:none;margin:0;padding:0;display:grid;gap:6px;font-size:14.5px}
+.perk-list li::before{content:"✓";color:var(--hi);font-weight:700;margin-right:8px}
+.tbl-wrap{overflow-x:auto}
+.pay-tbl td,.pay-tbl th{white-space:nowrap}

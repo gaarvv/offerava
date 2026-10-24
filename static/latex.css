@@ -1,0 +1,63 @@
+/* Typeset look for TeX.render() output: Computer Modern on an A4 page with Jake's Resume geometry (0.5in margins).
+   Units are pt/in so the screen preview and the printed PDF match. Fonts: CMU Serif, SIL Open Font Licence. */
+@font-face{font-family:"CMU Serif";font-style:normal;font-weight:400;font-display:swap;src:url("/static/fonts/cmu-serif-500-roman.woff2") format("woff2")}
+@font-face{font-family:"CMU Serif";font-style:italic;font-weight:400;font-display:swap;src:url("/static/fonts/cmu-serif-500-italic.woff2") format("woff2")}
+@font-face{font-family:"CMU Serif";font-style:normal;font-weight:700;font-display:swap;src:url("/static/fonts/cmu-serif-700-roman.woff2") format("woff2")}
+@font-face{font-family:"CMU Serif";font-style:italic;font-weight:700;font-display:swap;src:url("/static/fonts/cmu-serif-700-italic.woff2") format("woff2")}
+
+.tex-page{width:210mm;min-height:297mm;box-sizing:border-box;padding:.5in;background:#fff;color:#000;text-align:left;
+  font-family:"CMU Serif","Latin Modern Roman","Computer Modern Serif",Georgia,serif;font-size:10.95pt;line-height:1.22;
+  font-kerning:normal;font-variant-ligatures:common-ligatures;text-rendering:optimizeLegibility;-webkit-font-smoothing:antialiased;
+  overflow-wrap:break-word;position:relative}
+.tex-page *{box-sizing:border-box}
+.tex-body{position:relative}
+.tex-page a{color:inherit;text-decoration:none}
+.tex-page .b{font-weight:700}
+.tex-page .i{font-style:italic}
+.tex-page .scl{font-size:.8em;text-transform:uppercase;letter-spacing:.01em}  /* small caps, see runHTML() */
+.tex-page .tt{font-family:"CMU Typewriter Text",ui-monospace,Consolas,monospace}
+.tex-page .sf{font-family:"CMU Sans Serif","Latin Modern Sans",Helvetica,Arial,sans-serif}
+.tex-page .u{text-decoration:underline;text-decoration-thickness:.4pt;text-underline-offset:1.6pt}
+.tex-page sup,.tex-page sub{font-size:.7em;line-height:0}
+.tex-page .logo sup{font-size:.72em;vertical-align:.32em;margin:0 -.15em 0 -.36em}
+.tex-page .logo sub{font-size:1em;vertical-align:-.5ex;margin:0 -.1em 0 -.17em;text-transform:uppercase}
+
+.tex-center{text-align:center}
+.tex-left{text-align:left}
+.tex-right{text-align:right}
+.tex-quote{margin:0 2.5em}
+.tex-vs{display:block}
+.tex-hs{display:inline-block}
+.tex-pbr{display:block}
+.tex-rule{display:block;border-top:.4pt solid #000;margin:2pt 0}
+.tex-hline{display:flex;justify-content:space-between;align-items:baseline;gap:.6em}
+.tex-hline>span:empty{display:none}
+.tex-page-break{display:block;height:0;break-after:page;border-top:1px dashed #b9b9b9;margin:10pt -.5in}
+
+.tex-sec{font-weight:400;letter-spacing:0;margin:8.5pt 0 3.6pt;padding:0 0 1.6pt;
+  border-bottom:.4pt solid #000;line-height:1.15}
+.tex-body>.tex-sec:first-child{margin-top:0}
+.tex-subsec{font-weight:700;margin:6pt 0 2pt;line-height:1.2}
+.tex-subsubsec,.tex-para{font-weight:700;margin:4pt 0 1pt}
+
+.tex-list{margin:0;padding:0 0 0 2.2em;list-style:none}
+.tex-list>li{position:relative;margin:0}
+.tex-list:not(.nolabel)>li:not(.custom)::before{content:"•";position:absolute;left:-1em;width:1em;text-align:center}
+.tex-list.d1:not(.nolabel)>li:not(.custom)::before{font-size:.62em;left:-1.45em;top:.32em}  /* \tiny bullet, as Jake's \labelitemii */
+.tex-list.d2:not(.nolabel)>li:not(.custom)::before{content:"–"}
+.tex-list.d3:not(.nolabel)>li:not(.custom)::before{content:"∗"}
+ol.tex-list{list-style:decimal;padding-left:2.2em}
+ol.tex-list>li::before{content:none!important}
+.tex-list.d0.nolabel>li+li{margin-top:2pt}
+.tex-list.d1{margin:1.5pt 0 3.5pt;padding-left:1.62em}
+.tex-list.d1>li+li{margin-top:.6pt}
+.tex-list.d0>li>.tex-list.d1:last-child{margin-bottom:4pt}
+
+.tex-tab{border-collapse:collapse;border-spacing:0;margin:0}
+.tex-tab,.tex-tab tr,.tex-tab td{border:0;background:none;box-shadow:none}
+.tex-tab td{padding:0;vertical-align:top;line-height:1.2}
+.tex-tab td.tex-r{text-align:right;white-space:nowrap;padding-left:1em}
+.tex-tab td.tex-c{text-align:center}
+.tex-tab td.tex-p{white-space:normal}
+
+@media print{.tex-page-break{border:0;margin:0}}

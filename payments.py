@@ -195,8 +195,9 @@ def _grant(order_id: str, payment_id: str) -> bool:
             db.execute("COMMIT")
             return bool(exists)
         now, days = time.time(), PLANS[row["plan"]]["days"]
-        db.execute("UPDATE users SET pro_until=(CASE WHEN pro_until > ? THEN pro_until ELSE ? END) + ? WHERE id=?",
-                   (now, now, days * 86400, row["user_id"]))
+        until = db.execute("UPDATE users SET pro_until=(CASE WHEN pro_until > ? THEN pro_until ELSE ? END) + ? WHERE id=? "
+                           "RETURNING pro_until", (now, now, days * 86400, row["user_id"])).fetchone()["pro_until"]
+        db.execute("UPDATE payments SET paid_at=?, valid_until=? WHERE order_id=?", (now, until, order_id))
         db.execute("COMMIT")
         if row["status"] == "paid":
             track("purchase", user_id=row["user_id"], amount=row["amount"], utm=row["plan"])
@@ -264,7 +265,8 @@ def grant_manual(user_id: int, days: int, note: str = "") -> None:
     """Free months for college groups, cash sales, goodwill. Logged as a ₹0 payment so it shows on the dashboard."""
     db = conn()
     now = time.time()
-    db.execute("UPDATE users SET pro_until=(CASE WHEN pro_until > ? THEN pro_until ELSE ? END) + ? WHERE id=?",
-               (now, now, days * 86400, user_id))
-    db.execute("INSERT INTO payments(user_id, order_id, plan, amount, status, created, notes) VALUES(?,?,?,?,?,?,?)",
-               (user_id, f"gift_{user_id}_{int(now * 1000)}", f"gift_{days}d", 0, "gift", now, note[:300]))
+    until = db.execute("UPDATE users SET pro_until=(CASE WHEN pro_until > ? THEN pro_until ELSE ? END) + ? WHERE id=? "
+                       "RETURNING pro_until", (now, now, days * 86400, user_id)).fetchone()["pro_until"]
+    db.execute("INSERT INTO payments(user_id, order_id, plan, amount, status, created, notes, paid_at, valid_until) "
+               "VALUES(?,?,?,?,?,?,?,?,?)",
+               (user_id, f"gift_{user_id}_{int(now * 1000)}", f"gift_{days}d", 0, "gift", now, note[:300], now, until))

@@ -9,6 +9,7 @@ import time
 
 import emailer
 import jobstore
+import roles
 from db import conn
 from growth import SITE_URL
 from scorer import rank
@@ -22,7 +23,7 @@ def send_due(cfg: dict) -> int:
     if not emailer.enabled():
         return 0
     db, now = conn(), time.time()
-    users = db.execute("""SELECT u.id, u.email, u.name, u.yoe, u.last_alert, r.skills FROM users u
+    users = db.execute("""SELECT u.id, u.email, u.name, u.yoe, u.last_alert, u.prefs, r.skills FROM users u
                           JOIN resumes r ON r.user_id = u.id
                           WHERE u.pro_until > ? AND COALESCE(u.alerts, 1) = 1 AND COALESCE(u.verified, 0) = 1
                           AND r.skills IS NOT NULL""", (now,)).fetchall()
@@ -35,7 +36,8 @@ def send_due(cfg: dict) -> int:
         fresh = [j for j in pool if (j.extra.get("first_seen") or 0) > since]
         if not fresh:
             continue
-        top = [s for s in rank(fresh, set(json.loads(u["skills"])), cfg, yoe=u["yoe"], limit=MAX_JOBS)
+        picked = roles.clean(json.loads(u["prefs"] or "{}").get("roles", []))
+        top = [s for s in rank(fresh, set(json.loads(u["skills"])), {**cfg, "roles": picked}, yoe=u["yoe"], limit=MAX_JOBS)
                if s.score >= MIN_SCORE]
         if not top:
             continue

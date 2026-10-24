@@ -3,6 +3,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import date, datetime
 
+import roles
 from skills import LOW_SIGNAL, extract_skills
 from sources import Job
 
@@ -15,6 +16,9 @@ JUNIOR_TITLE = re.compile(
     r"early career|campus|(?:engineer|developer|sde)[\s-]*(?:i|1)|sde[\s-]*(?:i|1))\b", re.I)
 TECH_TITLE = re.compile(r"\b(engineer|developer|programmer|sde|sdet|swe|devops|full[\s-]?stack|"
                         r"backend|frontend|technical staff|mts|data scientist)\b", re.I)
+# Analyst roles freshers apply to in numbers. NON_TECH drops "analyst" titles (financial, sales), so these are let back in.
+ANALYST_TITLE = re.compile(r"\b(?:data|business|product|bi|business intelligence|analytics|reporting|insights?|mis|"
+                           r"data quality|marketing analytics)\s+analysts?\b|\banalytics engineer\b|\bdecision scientist\b", re.I)
 NON_TECH = re.compile(r"\b(sales|marketing|recruit\w*|talent|account (?:executive|manager)|"
                       r"business development|hr|human resources|finance|legal|counsel|"
                       r"customer success|support specialist|designer|writer|analyst|value engineer|"
@@ -124,7 +128,15 @@ def location_ok(job: Job, cfg: dict) -> bool:
 
 
 def title_relevant(title: str) -> bool:
-    return bool(TECH_TITLE.search(title)) and not NON_TECH.search(title)
+    return bool(TECH_TITLE.search(title)) and not NON_TECH.search(title) or bool(ANALYST_TITLE.search(title))
+
+
+def targets(title: str, cfg: dict) -> bool:
+    """Is this a title the person is after? Their picked roles when they have some, config.json's list otherwise."""
+    if cfg.get("roles"):
+        return roles.matches(title, cfg["roles"])
+    tl = title.lower()
+    return any(t in tl for t in cfg["target_titles"])
 
 
 def required_years(text: str) -> int | None:
@@ -177,14 +189,17 @@ def score(job: Job, resume_skills: set[str], cfg: dict, yoe: float | None = None
     pts = 0.0
 
     # Title fit (0-20)
-    if any(t in tl for t in cfg["target_titles"]):
+    analyst = ANALYST_TITLE.search(title)
+    if targets(title, cfg):
         pts += 20
-        s.reasons.append("title match")
+        s.reasons.append("role you picked" if cfg.get("roles") else "title match")
+    elif analyst:
+        pass  # in the pool for people who want analyst roles; neutral for everyone else
     elif TECH_TITLE.search(title):
         pts += 10
     else:
         pts -= 30
-    if NON_TECH.search(title):
+    if NON_TECH.search(title) and not analyst:
         pts -= 30
 
     title_pts = pts
@@ -258,7 +273,7 @@ def score(job: Job, resume_skills: set[str], cfg: dict, yoe: float | None = None
 def relevant(s: Scored, cfg: dict) -> bool:
     """Worth showing to this person: the title is one they target, or the posting shares 2+ real skills with them.
     Keeps "People Systems Engineer" or "Value Engineer" out of a MERN developer's list."""
-    if any(t in s.job.title.lower() for t in cfg["target_titles"]):
+    if targets(s.job.title, cfg):
         return True
     return sum(1 for k in s.matched if k not in LOW_SIGNAL) >= 2
 
