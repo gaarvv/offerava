@@ -1,0 +1,142 @@
+/* UX layer: command palette, skill roadmap, drag-and-drop tracker, weekly goal, motion. Talks to app.js only through the DOM. */
+(() => {
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const view = $('#view');
+const toast = m => { const t = $('#toast'); t.textContent = m; t.classList.add('show'); setTimeout(() => t.classList.remove('show'), 2800); };
+const celebrate = () => { if (!reduce && window.confetti) confetti({ particleCount: 140, spread: 80, origin: { y: .7 }, colors: ['#8b5cf6', '#22d3ee', '#f472b6', '#fbbf24'] }); };
+const dialog = (html, opts = {}) => {
+  const d = document.createElement('wa-dialog');
+  d.setAttribute('label', opts.label || ''); if (opts.id) d.id = opts.id; if (opts.light) d.setAttribute('light-dismiss', '');
+  d.innerHTML = html; document.body.append(d);
+  d.addEventListener('wa-after-hide', e => { if (e.target === d) d.remove(); });
+  requestAnimationFrame(() => d.open = true);
+  return d;
+};
+
+/* ------------------------------------------------ command palette */
+const PAGES = [['#/matches', 'My matches', '🎯'], ['#/tracker', 'Application tracker', '📋'], ['#/drives', 'Campus drives', '🏢'],
+  ['#/builder', 'Resume builder', '📄'], ['#/billing', 'Pricing & billing', '💳'], ['#/settings', 'Settings', '⚙️']];
+let jobsCache = null;
+async function loadJobs() {
+  if (jobsCache) return jobsCache;
+  try { const r = await fetch('/api/matches', { credentials: 'same-origin' }); jobsCache = r.ok ? (await r.json()).jobs || [] : []; }
+  catch { jobsCache = []; }
+  return jobsCache;
+}
+async function openPalette() {
+  if ($('#cmdk')) return;
+  const d = dialog(`<div class="cmdk-in"><span aria-hidden="true">🔍</span><input id="cmdkq" placeholder="Jump to a page or search jobs…" autocomplete="off" aria-label="Command palette"><kbd>esc</kbd></div>
+    <div class="cmdk-list" id="cmdkList" role="listbox"></div>
+    <div class="cmdk-foot"><span class="cmdk-hint"><kbd>↑↓</kbd> move</span><span class="cmdk-hint"><kbd>↵</kbd> open</span></div>`, { id: 'cmdk', light: true });
+  d.style.setProperty('--width', '620px');
+  let items = [], at = 0, jobs = [];
+  const run = it => {
+    d.open = false;
+    if (it.href) location.hash = it.href;
+    if (it.q) setTimeout(() => { const q = $('#q'); if (q) { q.value = it.q; q.dispatchEvent(new Event('input')); } }, 450);
+  };
+  const draw = () => {
+    const q = ($('#cmdkq')?.value || '').trim().toLowerCase();
+    const pages = PAGES.filter(p => !q || p[1].toLowerCase().includes(q)).map(p => ({ href: p[0], t: p[1], i: p[2], g: 'Go to' }));
+    const js = q.length < 2 ? [] : jobs.filter(j => `${j.title} ${j.company} ${j.location}`.toLowerCase().includes(q)).slice(0, 8)
+      .map(j => ({ href: '#/matches', q: j.title, t: j.title, i: '💼', g: 'Jobs', s: `${j.company} · ${j.score}` }));
+    const skills = q.length < 2 ? [] : [...new Set(jobs.flatMap(j => [...j.matched, ...j.missing]))].filter(s => s.toLowerCase().includes(q)).slice(0, 4)
+      .map(s => ({ href: '#/matches', q: s, t: `Jobs asking for ${s}`, i: '🧩', g: 'Skills' }));
+    items = [...pages, ...js, ...skills]; at = Math.min(at, Math.max(0, items.length - 1));
+    let last = '';
+    $('#cmdkList').innerHTML = items.map((it, n) => (it.g !== last ? `<h4>${last = it.g}</h4>` : '') +
+      `<button class="cmdk-item" role="option" data-n="${n}" aria-selected="${n === at}"><span>${it.i}</span>${esc(it.t)}${it.s ? `<small>${esc(it.s)}</small>` : ''}</button>`).join('')
+      || '<p style="padding:20px;color:var(--mute)">Nothing found.</p>';
+    $('.cmdk-item[aria-selected=true]')?.scrollIntoView({ block: 'nearest' });
+  };
+  d.addEventListener('input', () => { at = 0; draw(); });
+  d.addEventListener('click', e => { const b = e.target.closest('.cmdk-item'); if (b) run(items[+b.dataset.n]); });
+  d.addEventListener('keydown', e => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); at = (at + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % (items.length || 1); draw(); }
+    if (e.key === 'Enter' && items[at]) { e.preventDefault(); run(items[at]); }
+  });
+  draw(); setTimeout(() => $('#cmdkq')?.focus(), 80);
+  jobs = await loadJobs(); draw();
+}
+addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openPalette(); } });
+const nav = $('#nav');
+const searchBtn = Object.assign(document.createElement('button'), { className: 'nav-search', innerHTML: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="7" cy="7" r="5"/><path d="m11 11 3.5 3.5"/></svg> <span>Search</span> <span class="kbd">Ctrl K</span>', onclick: openPalette });
+searchBtn.setAttribute('aria-label', 'Search');
+nav.insertBefore(searchBtn, $('#navCta'));
+searchBtn.style.marginLeft = 'auto'; $('#navCta').style.marginLeft = '0';
+
+/* ------------------------------------------------ skill roadmap */
+const q = encodeURIComponent;
+view.addEventListener('click', e => {
+  const b = e.target.closest('.gap button'); if (!b) return;
+  const skill = b.dataset.s, n = +($('i', b)?.textContent || 0);
+  const total = $$('.jrow').length;
+  const d = dialog(`<div class="road"><h2>Learn <span class="grad-text">${esc(skill)}</span></h2>
+    <p class="lead">${n} of your matches ask for it. Adding it to your resume lifts every one of them.</p>
+    <div class="road-stats"><div><b>${n}</b>jobs ask for it</div><div><b>${total ? Math.round(n / Math.max(total, n) * 100) : 0}%</b>of your visible matches</div></div>
+    <div class="road-links">
+      <a href="https://www.youtube.com/results?search_query=${q(skill + ' crash course for beginners')}" target="_blank" rel="noopener">Crash course on YouTube <span>↗</span></a>
+      <a href="https://www.freecodecamp.org/news/search?query=${q(skill)}" target="_blank" rel="noopener">freeCodeCamp guides <span>↗</span></a>
+      <a href="https://roadmap.sh/search?q=${q(skill)}" target="_blank" rel="noopener">roadmap.sh path <span>↗</span></a>
+      <a href="https://github.com/search?q=${q(skill + ' project beginner')}&type=repositories" target="_blank" rel="noopener">Starter projects on GitHub <span>↗</span></a>
+    </div>
+    <p class="lead" style="font-size:13px">Tip: build one small project, then add it under Projects in the resume builder so ATS picks up “${esc(skill)}”.</p>
+    <wa-button variant="brand" id="roadGo">Show the ${n} jobs</wa-button></div>`, { light: true });
+  $('#roadGo', d).onclick = () => d.open = false;
+});
+
+/* ------------------------------------------------ tracker: drag & drop + weekly goal */
+function enhanceBoard() {
+  const board = $('.board:not([data-ux])'); if (!board) return;
+  board.dataset.ux = 1;
+  const put = (job_key, status) => fetch('/api/tracker', { method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ job_key, status }) });
+  const GOAL_KEY = 'oo.goal';
+  const goal = () => {
+    let g = 10; try { g = +localStorage.getItem(GOAL_KEY) || 10; } catch {}
+    const done = ['applied', 'interview', 'offer'].reduce((a, s) => a + $$(`.col-${s} .tcard`, board).length, 0);
+    let el = $('.goal'); if (!el) { el = document.createElement('div'); el.className = 'goal'; board.before(el); }
+    el.innerHTML = `<b>🎯 Application goal</b><wa-progress-bar value="${Math.min(100, done / g * 100)}"></wa-progress-bar><b>${done}/${g}</b><button>Change</button>`;
+    $('button', el).onclick = () => { const v = +prompt('How many applications is your goal?', g); if (v > 0) { try { localStorage.setItem(GOAL_KEY, v); } catch {} goal(); } };
+    try { if (done >= g && sessionStorage.getItem('oo.goalHit') !== String(g)) { sessionStorage.setItem('oo.goalHit', g); celebrate(); toast('Goal reached! 🎉'); } } catch {}
+  };
+  const recount = () => {
+    $$('.col', board).forEach(c => {
+      const n = $$('.tcard', c).length; $('h3 i', c).textContent = n;
+      if (!n && !$('.col-empty', c)) c.insertAdjacentHTML('beforeend', '<p class="col-empty">Nothing here yet.</p>'); else if (n) $('.col-empty', c)?.remove();
+    });
+    goal();
+  };
+  goal();
+  if (!window.Sortable) return;
+  $$('.col', board).forEach(col => new Sortable(col, {
+    group: 'board', draggable: '.tcard', filter: 'textarea,select,a', preventOnFilter: false, animation: 180, ghostClass: 'sortable-ghost',
+    onStart: () => $$('.col', board).forEach(c => c.classList.add('drop-hot')),
+    onEnd: async ev => {
+      $$('.col', board).forEach(c => c.classList.remove('drop-hot'));
+      const to = ev.to.className.match(/col-(\w+)/)?.[1], from = ev.from.className.match(/col-(\w+)/)?.[1];
+      if (!to || to === from) return;
+      const card = ev.item, sel = $('[data-status]', card); if (sel) sel.value = to;
+      recount();
+      try { const r = await put(card.dataset.k, to); if (!r.ok) throw 0; toast(`Moved to ${$('h3', ev.to).firstChild.textContent.trim()}`); if (to === 'offer') celebrate(); }
+      catch { toast('Could not save the move'); }
+    },
+  }));
+}
+
+/* ------------------------------------------------ motion on rendered content */
+const seen = new WeakSet();
+function motion() {
+  if (reduce || !window.Motion) return;
+  const rows = $$('#rows .jrow').slice(0, 14).filter(r => !seen.has(r));
+  rows.forEach(r => seen.add(r));
+  if (rows.length) Motion.animate(rows, { opacity: [0, 1], transform: ['translateY(10px)', 'none'] }, { duration: .4, delay: Motion.stagger(.03) });
+  const cards = $$('.tcard, .kpi, .plan, .drive').filter(c => !seen.has(c));
+  cards.forEach(c => seen.add(c));
+  if (cards.length) Motion.animate(cards, { opacity: [0, 1], transform: ['translateY(14px) scale(.98)', 'none'] }, { duration: .5, delay: Motion.stagger(.04) });
+}
+let tick;
+new MutationObserver(() => { clearTimeout(tick); tick = setTimeout(() => { enhanceBoard(); motion(); }, 30); }).observe(view, { childList: true, subtree: true });
+})();

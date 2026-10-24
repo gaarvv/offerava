@@ -1,0 +1,65 @@
+/* ============================================================ Web Awesome theming + UX layer */
+:root{
+  --wa-color-brand-fill-loud:var(--v); --wa-color-brand-fill-normal:rgba(139,92,246,.18);
+  --wa-color-brand-border-loud:var(--v); --wa-color-brand-on-loud:#fff; --wa-color-brand-on-quiet:var(--c);
+  --wa-border-radius-m:12px; --wa-border-radius-l:18px; --wa-font-family-body:Inter,system-ui,sans-serif;
+  --wa-color-surface-default:#0c0e1d; --wa-color-surface-raised:#11142a; --wa-color-surface-lowered:#080a16;
+  --wa-color-text-normal:var(--fg); --wa-color-text-quiet:var(--mute);
+  --wa-color-surface-border:var(--line-2);
+}
+wa-dialog::part(dialog){border:1px solid var(--line-2);box-shadow:0 40px 90px -20px rgba(0,0,0,.9),0 0 60px -20px rgba(139,92,246,.5);
+  background:linear-gradient(160deg,#171a33,#0c0e1d)}
+wa-dialog::part(overlay){backdrop-filter:blur(8px);background:rgba(4,5,12,.7)}
+wa-details{margin:0;background:var(--surface);border-color:var(--line)}
+wa-details[open]{background:var(--surface-2)}
+wa-details p{color:var(--mute);margin:0}
+wa-tooltip{--max-width:260px}
+
+/* command palette */
+#cmdk::part(body){padding:0}
+#cmdk::part(header){display:none}
+.cmdk-in{padding:14px 16px;border-bottom:1px solid var(--line);display:flex;gap:10px;align-items:center}
+.cmdk-in input{all:unset;flex:1;font-size:16px;color:var(--fg)}
+.cmdk-in kbd,.kbd{font:600 11px Inter;padding:3px 7px;border-radius:7px;border:1px solid var(--line-2);color:var(--mute);background:rgba(255,255,255,.04)}
+.cmdk-list{max-height:min(55vh,420px);overflow:auto;padding:8px}
+.cmdk-list h4{margin:10px 10px 4px;font:600 11px Inter;letter-spacing:.1em;text-transform:uppercase;color:var(--dim)}
+.cmdk-item{display:flex;align-items:center;gap:12px;width:100%;padding:10px 12px;border-radius:12px;cursor:pointer;color:var(--fg);
+  background:none;border:0;text-align:left;font:inherit}
+.cmdk-item small{margin-left:auto;color:var(--dim)}
+.cmdk-item[aria-selected=true]{background:rgba(139,92,246,.18)}
+.cmdk-foot{padding:8px 16px;border-top:1px solid var(--line);color:var(--dim);font-size:12px;display:flex;gap:14px}
+.cmdk-hint{display:inline-flex;align-items:center;gap:6px;margin-right:6px}
+
+/* skill roadmap */
+.road h2{margin:0 0 4px;font:700 26px "Space Grotesk"}
+.road .lead{color:var(--mute);margin:0 0 16px}
+.road-stats{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-bottom:16px}
+.road-stats div{padding:12px 14px;border-radius:14px;background:rgba(255,255,255,.04);border:1px solid var(--line)}
+.road-stats b{display:block;font:700 24px "Space Grotesk"}
+.road-links{display:grid;gap:8px;margin-bottom:18px}
+.road-links a{display:flex;justify-content:space-between;padding:11px 14px;border-radius:12px;text-decoration:none;
+  border:1px solid var(--line);background:rgba(255,255,255,.03);transition:transform .25s var(--spring),border-color .2s}
+.road-links a:hover{transform:translateX(4px);border-color:var(--c)}
+.road-links a span{color:var(--dim);font-size:13px}
+
+/* weekly goal */
+.goal{display:flex;align-items:center;gap:16px;padding:14px 18px;border-radius:18px;margin-bottom:16px;
+  background:var(--surface);border:1px solid var(--line)}
+.goal wa-progress-bar{flex:1;--indicator-color:var(--v);--track-color:rgba(255,255,255,.08);--height:10px}
+.goal b{font:700 15px "Space Grotesk";white-space:nowrap}
+.goal button{all:unset;cursor:pointer;color:var(--c);font-size:12px}
+.sortable-ghost{opacity:.35}
+.sortable-chosen{cursor:grabbing}
+.tcard{cursor:grab}
+.col.drop-hot{outline:2px dashed var(--c);outline-offset:-6px}
+
+/* polish */
+.jrow{transition:transform .25s var(--spring),box-shadow .25s,background .2s}
+.jrow:hover{transform:translateX(3px);box-shadow:0 10px 30px -14px rgba(139,92,246,.6)}
+.kpi{position:relative;overflow:hidden}
+.kpi::before{content:"";position:absolute;inset:0;background:radial-gradient(240px 90px at 0 0,rgba(139,92,246,.22),transparent);pointer-events:none}
+::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-thumb{background:rgba(150,160,255,.22);border-radius:10px;border:2px solid transparent;background-clip:content-box}
+.nav-search{all:unset;cursor:pointer;display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:10px;color:var(--mute);
+  border:1px solid var(--line);font-size:13px}
+.nav-search:hover{color:var(--fg);border-color:var(--line-2)}
+@media (max-width:760px){.nav-search .kbd{display:none}}

@@ -1,19 +1,24 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="wa-light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>OfferOrbit · Fresher jobs that fit your resume</title>
 <meta name="description" content="Fresh fresher and entry-level tech jobs in India from company career pages, scored against your resume. Batch eligibility, ATS checks, tailored resumes and an application tracker.">
-<meta name="theme-color" content="#06070d">
+<meta name="theme-color" content="#f6f4ef">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%238b5cf6'/%3E%3Cstop offset='1' stop-color='%2322d3ee'/%3E%3C/linearGradient%3E%3C/defs%3E%3Ccircle cx='32' cy='32' r='12' fill='url(%23g)'/%3E%3Cellipse cx='32' cy='32' rx='28' ry='10' fill='none' stroke='url(%23g)' stroke-width='4' transform='rotate(-25 32 32)'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@awesome.me/webawesome@3.14.0/dist-cdn/styles/webawesome.css">
 <link rel="stylesheet" href="/static/app.css">
+<link rel="stylesheet" href="/static/ux.css">
+<link rel="stylesheet" href="/static/theme.css">
+<script type="module" src="https://cdn.jsdelivr.net/npm/@awesome.me/webawesome@3.14.0/dist-cdn/webawesome.loader.js"></script>
 <!--ANALYTICS-->
 </head>
 <body>
 <canvas id="scene" aria-hidden="true"></canvas>
+<canvas id="gl" aria-hidden="true"></canvas>
 <div class="noise" aria-hidden="true"></div>
 
 <header class="nav" id="nav">
@@ -31,8 +36,14 @@
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-<script src="/static/scene.js"></script>
+<script>window.Scene=new Proxy({ok:false},{get:(t,k)=>k in t?t[k]:()=>{}})</script>
+<script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js" defer></script>
+<script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.4/dist/confetti.browser.min.js" defer></script>
+<script src="https://cdn.jsdelivr.net/npm/motion@12.23.12/dist/motion.js" defer></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" defer></script>
+<script src="/static/gl.js" defer></script>
 <script src="/static/app.js"></script>
+<script src="/static/ux.js" defer></script>
 </body>
 </html>
+

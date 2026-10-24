@@ -59,11 +59,11 @@ function toast(msg) {
 
 /* ------------------------------------------------------------------ nav */
 const APP_LINKS = [['#/matches', 'Matches', '🎯'], ['#/tracker', 'Tracker', '📋'], ['#/drives', 'Drives', '🏢'],
-                   ['#/builder', 'Resume', '📄'], ['#/settings', 'Account', '⚙️']];
+                   ['#/builder', 'Resume', '📄'], ['#/billing', 'Pricing', '💳'], ['#/settings', 'Account', '⚙️']];
 function renderNav() {
   const me = state.me, route = (location.hash || '#/').split('?')[0];
   const links = me
-    ? [...APP_LINKS.slice(0, 4), ['#/billing', 'Plans'], ['#/settings', 'Settings'], ...(me.admin ? [['#/admin', 'Dashboard']] : [])]
+    ? [...APP_LINKS.slice(0, 4), ['#/billing', 'Pricing'], ['#/settings', 'Settings'], ...(me.admin ? [['#/admin', 'Dashboard']] : [])]
     : [['#/', 'Home'], ['#/#how', 'How it works'], ['#/drives', 'Drives'], ['#/#pricing', 'Pricing'], ['#/#faq', 'FAQ']];
   $('#navLinks').innerHTML = links.map(([h, t]) => `<a href="${h}" class="${route === h ? 'on' : ''}">${t}</a>`).join('');
   $('#navCta').innerHTML = me
@@ -264,7 +264,7 @@ async function renderLanding() {
   <section class="block" id="faq"><div class="wrap">
     <div class="eyebrow reveal" style="text-align:center">FAQ</div>
     <h2 class="reveal" style="text-align:center">Questions, answered.</h2>
-    <div class="faq reveal">${FAQ.map(([q, a]) => `<details><summary>${q}</summary><p>${a}</p></details>`).join('')}</div>
+    <div class="faq reveal">${FAQ.map(([q, a]) => `<wa-details summary="${esc(q)}"><p>${a}</p></wa-details>`).join('')}</div>
     <div class="cta-band reveal" data-spot>
       <h2>Your next offer is <span class="grad-text">already posted.</span></h2>
       <p class="section-lead" style="margin:0 auto 24px">Find it in under a minute.</p>
