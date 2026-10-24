@@ -60,13 +60,13 @@ function toast(msg) {
 }
 
 /* ------------------------------------------------------------------ nav */
-const APP_LINKS = [['#/matches', 'Matches', '🎯'], ['#/tracker', 'Tracker', '📋'], ['#/drives', 'Drives', '🏢'],
+const APP_LINKS = [['#/matches', 'Matches', '🎯'], ['#/companies', 'Companies', '🏢'], ['#/tracker', 'Tracker', '📋'],
                    ['#/builder', 'Resume', '📄'], ['#/billing', 'Pricing', '💳'], ['#/settings', 'Account', '⚙️']];
 function renderNav() {
   const me = state.me, route = (location.hash || '#/').split('?')[0];
   const links = me
-    ? [...APP_LINKS.slice(0, 4), ['#/billing', 'Pricing'], ['#/settings', 'Settings'], ...(me.admin ? [['#/admin', 'Dashboard']] : [])]
-    : [['#/', 'Home'], ['#/#how', 'How it works'], ['#/drives', 'Drives'], ['#/#pricing', 'Pricing'], ['#/#faq', 'FAQ']];
+    ? [...APP_LINKS.slice(0, 4), ['#/drives', 'Drives'], ['#/billing', 'Pricing'], ['#/settings', 'Settings'], ...(me.admin ? [['#/admin', 'Dashboard']] : [])]
+    : [['#/', 'Home'], ['#/companies', 'Companies'], ['#/drives', 'Drives'], ['#/#pricing', 'Pricing'], ['#/#faq', 'FAQ']];
   $('#navLinks').innerHTML = links.map(([h, t]) => `<a href="${h}" class="${route === h ? 'on' : ''}">${t}</a>`).join('');
   $('#navCta').innerHTML = me
     ? `${me.pro ? '<span class="pro-pill">PRO</span>' : '<a class="btn sm primary" href="#/billing">Go Pro</a>'}
@@ -127,6 +127,7 @@ function openAuth(kind, swap) {
   openModal(`
     <h2>${signup ? 'Create your free account' : 'Welcome back'}</h2>
     <p class="m">${signup ? 'See every job that fits your resume. No card needed.' : 'Log in to see your matches.'}</p>
+    ${state.config?.google ? `${googleBtn('Continue with Google')}<div class="or"><span>or with email</span></div>` : ''}
     <form id="authForm">
       ${signup ? '<input class="input" name="name" placeholder="Your name" autocomplete="name">' : ''}
       <input class="input" name="email" type="email" placeholder="Email" required autocomplete="email">
@@ -184,16 +185,27 @@ const FAQ = [
   ['Where do the jobs come from?', 'Straight from companies’ own career pages (Greenhouse, Lever, Ashby, Workday, SmartRecruiters and Workable job boards), plus two public remote-job boards. Every listing links to the original posting and you apply on the company’s site. Postings that close drop off within a day and a half.'],
   ['How is the match score calculated?', 'We read the skills on your resume and compare them with each job’s description (up to 55 points), check the role against what you’re targeting (20), compare the experience it asks for with yours (20) and add a little for freshness (5). Each job shows its breakdown, so you can see why it ranked where it did.'],
   ['What does “open to your batch” mean?', 'Many fresher roles are limited to certain graduation years, like “2025/2026 batch”. When a posting says so, we compare it with the graduation year in your settings and label the job, so you don’t waste an application.'],
-  ['What’s free and what’s Pro?', 'Free gets you every match with its score, the fresher and batch filters, the tracker, the drives board, 3 ATS checks a day and one tailored resume to try. Pro adds unlimited ATS checks, tailored resumes and referral messages for any job, instant job alerts and the extra resume templates.'],
+  ['What’s free and what’s Pro?', 'Free shows your top 10 matches in full (description, fit score, apply link), the experience every job asks for, company search, the tracker, the drives board, 3 ATS checks a day and one tailored resume to try. Pro unlocks every match, unlimited ATS checks, a tailored resume and referral message for any job, instant job alerts and the extra resume templates.'],
+  ['Will I see jobs that need experience I don’t have?', 'Not by default. We read the experience each job description asks for and hide jobs that ask for more than you have (you can show them with one tap). A posting that doesn’t mention experience is labelled “Experience not stated”, never “fresher”, unless it says so itself.'],
   ['Is my resume shared with anyone?', 'No. It’s only used to score jobs for you and, when you ask, to tailor an application. It is never sold or shown to employers.'],
   ['Do plans renew automatically?', 'No. Every plan is a one-time payment for a fixed period. Nothing renews, so there’s nothing to cancel.'],
   ['What is Resume Fix?', 'A done-for-you rewrite. You tell us the role you’re applying for, and within 48 hours we email you your resume rewritten for it, a shortlist of open jobs that fit, and referral messages for the best ones. It includes 30 days of Pro. Slots are limited because each one is checked by hand.'],
   ['Which payment methods work?', 'UPI, cards, net banking and wallets via Razorpay.'],
 ];
 const UPI_FAQ = 'UPI from any app: Google Pay, PhonePe, Paytm or your bank’s app. Scan the QR or tap “Pay with UPI”, then enter the payment’s reference number (UTR). We confirm it within a few hours and email you.';
-const PLAN_FEATURES = ['Unlimited ATS checks', 'Tailored resume + referral message for any job', 'Instant alerts for 70+ matches', 'Pro resume templates'];
-const FREE_FEATURES = limits => ['Every match, scored', 'Fresher & batch filters', 'Application tracker', 'Off-campus drives board',
+const PLAN_FEATURES = ['Every match unlocked, not just the top 10', 'Unlimited ATS checks', 'Tailored resume + referral message for any job', 'Instant alerts for 70+ matches', 'Pro resume templates'];
+const FREE_FEATURES = limits => [`Your top ${limits?.free_matches ?? 10} matches in full`, 'Experience shown on every job', 'Company search', 'Application tracker & drives',
                                  `${limits?.ats_per_day ?? 3} ATS checks a day`, `${limits?.free_tailors ?? 1} tailored resume to try`];
+// One source for every Free vs Pro comparison on the site: [feature, free, pro].
+const COMPARE = limits => [
+  ['Job matches with full description, fit score and apply link', `Top ${limits?.free_matches ?? 10}`, 'All of them'],
+  ['Experience required, shown on every job', '✓', '✓'],
+  ['Company search with live openings by city', '✓', '✓'],
+  ['Application tracker & off-campus drives', '✓', '✓'],
+  ['ATS check for a job', `${limits?.ats_per_day ?? 3} a day`, 'Unlimited'],
+  ['Tailored resume + referral message + cold email', `${limits?.free_tailors ?? 1} to try`, 'Every job you apply to'],
+  ['Email alert when a new 70+ match is posted', '–', '✓'],
+  ['Modern & Minimal resume templates', '–', '✓']];
 
 async function loadPlans() {
   if (!state.plans) {
@@ -260,7 +272,7 @@ async function renderLanding() {
       </div>
       <div class="proof">
         <div><b id="pJobs">—</b><span>Live jobs</span></div>
-        <div><b id="pFresh">—</b><span>Fresher roles</span></div>
+        <div><b id="pFresh">—</b><span>Ask for no experience</span></div>
         <div><b id="pCos">—</b><span>Companies</span></div>
       </div>
     </div>
@@ -317,7 +329,7 @@ async function renderLanding() {
 
   const [stats, sample] = await Promise.all([api('/api/stats').catch(() => null), api('/api/sample').catch(() => ({ jobs: [] }))]);
   if (stats) {
-    countUp($('#pJobs'), stats.jobs); countUp($('#pCos'), stats.companies); countUp($('#pFresh'), stats.fresher);
+    countUp($('#pJobs'), stats.jobs); countUp($('#pCos'), stats.companies); countUp($('#pFresh'), stats.fresher + (stats.no_experience_stated || 0));
     $('#liveCount').textContent = `${stats.jobs.toLocaleString('en-IN')} live jobs · updated ${ago(new Date(stats.last_refresh * 1000).toISOString())}`;
     if (stats.top_companies?.length) {
       const names = stats.top_companies.map(c => `<span>${esc(c)}</span>`).join('');
@@ -371,7 +383,11 @@ const ago = d => { if (!d) return ''; const n = Math.round((Date.now() - new Dat
 const hue = s => [...String(s)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
 const initials = s => (String(s).replace(/[^A-Za-z0-9 ]/g, ' ').trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('') || '?').toUpperCase();
 const logoHTML = (co, lg) => `<span class="logo ${lg ? 'lg' : ''}" style="--h:${hue(co)}" aria-hidden="true">${esc(initials(co))}</span>`;
-const LEVEL = { intern: ['Internship', 'lv-intern'], fresher: ['Fresher-friendly', 'lv-fresh'], junior: ['1–3 yrs', 'lv-junior'], experienced: ['3+ yrs', 'lv-exp'] };
+const LEVEL = { intern: ['Internship', 'lv-intern'], fresher: ['Open to freshers', 'lv-fresh'], entry: ['Entry-level title', 'lv-junior'],
+                unstated: ['', ''], junior: ['1–3 yrs', 'lv-junior'], experienced: ['3+ yrs', 'lv-exp'] };
+// What the posting itself says about experience. Never guessed: no statement reads "Experience not stated".
+const expLabel = j => j.min_years == null ? (j.level === 'experienced' ? 'Senior title · years not stated' : 'Experience not stated') : j.min_years === 0 ? '0 yrs · freshers OK' : `${j.min_years}+ yrs required`;
+const expTag = j => `<span class="tagx exp ${j.min_years == null ? '' : j.exp_ok === false ? 'bad' : 'ok'}" title="From the job description">${esc(expLabel(j))}</span>`;
 const STATUSES = [['saved', 'Saved'], ['applied', 'Applied'], ['interview', 'Interview'], ['offer', 'Offer 🎉'], ['rejected', 'Rejected']];
 const statusLabel = s => (STATUSES.find(x => x[0] === s) || ['', ''])[1];
 const cityOf = loc => { const m = /(bengaluru|bangalore|hyderabad|pune|chennai|mumbai|gurugram|gurgaon|noida|delhi|kolkata|ahmedabad|kochi|coimbatore|jaipur|indore|chandigarh|mohali)/i.exec(loc || ''); return m ? ({ bangalore: 'Bengaluru', gurgaon: 'Gurugram' }[m[1].toLowerCase()] || m[1][0].toUpperCase() + m[1].slice(1).toLowerCase()) : ''; };
@@ -401,7 +417,8 @@ async function renderMatches() {
   const me = state.me;
   if (d.need_resume) return renderUpload(d);
 
-  const F = { level: 'entry', remote: false, batch: false, fresh: false, city: '', sort: 'score', ...store.get('oo.filters', {}) };
+  const { level: _old, ...savedF } = store.get('oo.filters', {});
+  const F = { fits: true, freshers: false, remote: false, batch: false, fresh: false, city: '', sort: 'score', ...savedF };
   const cities = [...new Set(d.jobs.map(j => cityOf(j.location)).filter(Boolean))].sort();
   const fresh = d.jobs.filter(j => j.new).length;
   const daysLeft = me.pro_until ? Math.ceil((me.pro_until * 1000 - Date.now()) / 864e5) : null;
@@ -421,11 +438,11 @@ async function renderMatches() {
     <div class="app-head">
       <div><h1>Hi${me.name ? ', ' + esc(me.name.split(' ')[0]) : ''}. <span class="grad-text">${d.total} jobs fit you.</span></h1>
       <div class="sub">Scored against ${me.resume?.skills.length || 0} skills from <b>${esc(me.resume?.filename || 'your resume')}</b> · index updated ${ago(new Date(d.last_refresh * 1000).toISOString())}</div></div>
-      <div class="right"><label class="btn sm" style="cursor:pointer">Replace resume<input type="file" accept=".pdf,.docx,.txt" hidden id="reup"></label>
+      <div class="right"><label class="btn sm" style="cursor:pointer" title="PDF, DOCX or TXT">↑ Replace resume<input type="file" accept=".pdf,.docx,.txt" hidden id="reup"></label>
       <a class="btn sm" href="#/builder">Edit in builder</a></div>
     </div>
     <div class="kpis">
-      ${[[d.total, 'matches'], [d.strong, 'strong fits (70+)'], [fresh, 'new since last visit'], [d.pool_size, `live jobs from ${d.companies} companies`]]
+      ${[[d.total, `fit your ${me.yoe ? me.yoe + ' yrs' : 'fresher'} experience`], [d.strong, 'strong fits (70+)'], [fresh, 'new since last visit'], [d.pool_size, `live jobs from ${d.companies} companies`]]
         .map(([v, l]) => `<div class="kpi"><b data-n="${v}">0</b><span>${l}</span></div>`).join('')}
     </div>
     ${nudges.slice(0, 2).join('')}
@@ -437,7 +454,8 @@ async function renderMatches() {
           <input type="search" class="input" id="q" placeholder="Search title, company, skill" aria-label="Search">
           <select id="sort" class="input" aria-label="Sort"><option value="score">Best match</option><option value="posted">Newest</option><option value="company">Company A–Z</option></select>
           <div class="fchips" id="fchips">
-            <button data-f="level" aria-pressed="${F.level === 'entry'}">🎓 Fresher & intern</button>
+            <button data-f="fits" aria-pressed="${F.fits}" title="Hide jobs whose description asks for more experience than you have">✓ Fits my experience</button>
+            <button data-f="freshers" aria-pressed="${F.freshers}" title="Only postings that say 0 years, fresher, new grad, internship or a graduation batch">🎓 Says freshers OK</button>
             <button data-f="batch" aria-pressed="${F.batch}" ${me.grad_year ? '' : 'title="Add your graduation year in Settings first"'}>✓ My batch</button>
             <button data-f="remote" aria-pressed="${F.remote}">🏠 Remote</button>
             <button data-f="fresh" aria-pressed="${F.fresh}">✨ New</button>
@@ -464,8 +482,8 @@ async function renderMatches() {
     const b = e.target.closest('button[data-f]'); if (!b) return;
     const k = b.dataset.f;
     if (k === 'batch' && !me.grad_year) { toast('Add your graduation year in Settings first'); return; }
-    if (k === 'level') F.level = F.level === 'entry' ? 'all' : 'entry'; else F[k] = !F[k];
-    b.setAttribute('aria-pressed', k === 'level' ? F.level === 'entry' : F[k]); save(); draw();
+    F[k] = !F[k];
+    b.setAttribute('aria-pressed', F[k]); save(); draw();
   });
   $('#city').onchange = e => { F.city = e.target.value; save(); draw(); };
   $('#sort').onchange = e => { F.sort = e.target.value; save(); draw(); };
@@ -475,16 +493,25 @@ async function renderMatches() {
   function draw() {
     const q = $('#q').value.trim().toLowerCase();
     list = d.jobs.filter(j =>
-      (F.level === 'all' || j.level === 'intern' || j.level === 'fresher') &&
+      (!F.fits || j.exp_ok) && (!F.freshers || j.level === 'intern' || j.level === 'fresher') &&
       (!F.remote || isRemote(j.location)) && (!F.batch || j.eligible !== false) && (!F.fresh || j.new) &&
       (!F.city || cityOf(j.location) === F.city) &&
-      (!q || [j.title, j.company, j.location, ...j.matched, ...j.missing].join(' ').toLowerCase().includes(q)))
+      (!q || [j.title, j.company, j.location, ...(j.matched || []), ...(j.missing || [])].join(' ').toLowerCase().includes(q)))
       .sort(F.sort === 'posted' ? (a, b) => (b.posted || '').localeCompare(a.posted || '') : F.sort === 'company' ? (a, b) => a.company.localeCompare(b.company) : (a, b) => b.score - a.score);
-    const hidden = d.jobs.length - list.length;
-    $('#count').innerHTML = `${list.length} ${list.length === 1 ? 'job' : 'jobs'}${hidden && !q ? ` · ${hidden} hidden by filters` : ''}`;
-    $('#rows').innerHTML = list.length ? list.slice(0, 250).map(rowHTML).join('')
+    // Locked (free plan) rows always sit after the ones they can open, behind one unlock bar.
+    list.sort((a, b) => !!a.locked - !!b.locked);
+    const hidden = d.jobs.length - list.length, overExp = F.fits ? d.jobs.filter(j => !j.exp_ok).length : 0;
+    $('#count').innerHTML = `${list.length} ${list.length === 1 ? 'job' : 'jobs'}${hidden && !q ? ` · ${hidden} hidden by filters` : ''}`
+      + (overExp ? ` · <button class="linkish" id="showOver">${overExp} ask for more experience than you have</button>` : '');
+    const firstLocked = list.findIndex(j => j.locked), nLocked = list.filter(j => j.locked).length;
+    const bar = `<div class="unlock-bar"><div><b>🔒 ${nLocked} more ${nLocked === 1 ? 'match' : 'matches'} with Pro.</b> Free shows full details for your top ${d.free_limit}.</div>
+      <button class="btn sm primary" data-buyrow="pro_week">Unlock all · ${planPrice('pro_week', '₹99')}</button></div>`;
+    const rows = list.slice(0, 250).map(rowHTML);
+    if (firstLocked >= 0 && firstLocked < rows.length) rows.splice(firstLocked, 0, bar);
+    $('#rows').innerHTML = list.length ? rows.join('')
       : `<div class="jd-empty">No jobs match these filters.<br><button class="btn sm" id="clearF" style="margin-top:12px">Clear filters</button></div>`;
-    $('#clearF')?.addEventListener('click', () => { Object.assign(F, { level: 'all', remote: false, batch: false, fresh: false, city: '' }); save(); renderMatches(); });
+    $('#clearF')?.addEventListener('click', () => { Object.assign(F, { freshers: false, remote: false, batch: false, fresh: false, city: '' }); save(); renderMatches(); });
+    $('#showOver')?.addEventListener('click', () => { F.fits = false; save(); $('[data-f=fits]').setAttribute('aria-pressed', false); draw(); });
     if (!list.some(j => j.key === sel)) sel = list[0]?.key ?? null;
     select(sel, false);
   }
@@ -494,7 +521,9 @@ async function renderMatches() {
     sel = key;
     $$('.jrow').forEach(r => { const on = r.dataset.k === key; r.classList.toggle('on', on); r.setAttribute('aria-selected', on); });
     const j = d.jobs.find(x => x.key === key);
-    $('#detail').innerHTML = j ? detailHTML(j, tab, ats[key], tailor[key], jdc[key]) : '<div class="jd-empty">Pick a job to see why it matches.</div>';
+    $('#detail').innerHTML = !j ? '<div class="jd-empty">Pick a job to see why it matches.</div>'
+      : j.locked ? lockedHTML(j, d) : detailHTML(j, tab, ats[key], tailor[key], jdc[key]);
+    if (j?.locked) { if (open && innerWidth <= 900) $('#detail').classList.add('open'); return; }
     if (j && tab === 'fit') requestAnimationFrame(() => { const v = $('#detail .big-ring .val'); if (v) v.style.strokeDashoffset = v.dataset.off; $$('#detail .fill').forEach(f => f.style.width = f.dataset.w); });
     if (open && innerWidth <= 900 && j) $('#detail').classList.add('open');
     if (j && tab === 'about' && !jdc[key]) {
@@ -515,7 +544,10 @@ async function renderMatches() {
     if (sel === key) select(key, false);
   }
 
-  $('#rows').addEventListener('click', e => { const r = e.target.closest('.jrow'); if (r) select(r.dataset.k); });
+  $('#rows').addEventListener('click', e => {
+    const b = e.target.closest('[data-buyrow]'); if (b) return checkout(b.dataset.buyrow);
+    const r = e.target.closest('.jrow'); if (r) select(r.dataset.k);
+  });
   $('#detail').addEventListener('click', async e => {
     const t = e.target.closest('[data-act]'); if (!t) return;
     const act = t.dataset.act;
@@ -551,13 +583,19 @@ async function renderMatches() {
 const htmlEl = h => { const t = document.createElement('template'); t.innerHTML = h.trim(); return t.content.firstChild; };
 
 function rowHTML(j, i) {
-  const lv = LEVEL[j.level];
+  const lv = LEVEL[j.level], lvTag = lv && lv[0] && ['intern', 'fresher', 'entry'].includes(j.level) ? `<span class="tagx ${lv[1]}">${lv[0]}</span>` : '';
+  if (j.locked) return `<button class="jrow locked" data-k="${esc(j.key)}" role="option" aria-label="${esc(j.title)}, locked: Pro">
+    ${logoHTML(j.company)}
+    <span style="min-width:0"><span class="jtitle">${esc(j.title)}</span>
+      <span class="jsub">${esc(j.company)}${j.location ? ' · ' + esc(j.location) : ''}${j.posted ? ' · ' + ago(j.posted) : ''}</span>
+      <span class="jtags">${lvTag}${expTag(j)}</span></span>
+    <span class="jscore"><span class="pill lock" title="Pro">🔒</span></span></button>`;
   return `<button class="jrow" data-k="${esc(j.key)}" style="--d:${Math.min(i, 12) * .03}s" role="option">
     ${logoHTML(j.company)}
     <span style="min-width:0">
       <span class="jtitle">${esc(j.title)}</span>
       <span class="jsub">${esc(j.company)}${j.location ? ' · ' + esc(j.location) : ''}${j.posted ? ' · ' + ago(j.posted) : ''}</span>
-      <span class="jtags">${lv && j.level !== 'experienced' ? `<span class="tagx ${lv[1]}">${lv[0]}</span>` : ''}${batchBadge(j)}${j.matched.slice(0, 2).map(s => `<span class="chip">${esc(s)}</span>`).join('')}${j.missing.length ? `<span class="chip miss">+${j.missing.length} to learn</span>` : ''}</span>
+      <span class="jtags">${lvTag}${expTag(j)}${batchBadge(j)}${j.matched.slice(0, 2).map(s => `<span class="chip">${esc(s)}</span>`).join('')}${j.missing.length ? `<span class="chip miss">+${j.missing.length} to learn</span>` : ''}</span>
     </span>
     <span class="jscore"><span class="pill" style="--t:${tierColor(j.score)}">${j.score}</span>${j.status ? `<span class="st-dot st-${j.status}">${esc(statusLabel(j.status))}</span>` : j.new ? '<span class="newdot">NEW</span>' : ''}</span>
   </button>`;
@@ -568,7 +606,8 @@ function detailHTML(j, tab, atsR, tailorR, jdR) {
   return `<div class="jd-in">
     <button class="icon-btn sheet-close" data-act="close" aria-label="Close">✕</button>
     <div class="jd-head">${logoHTML(j.company, true)}<div style="min-width:0"><h2>${esc(j.title)}</h2><div class="co">${esc(j.company)}</div></div></div>
-    <div class="jd-meta">${j.location ? `<span>📍 ${esc(j.location)}</span>` : ''}${j.posted ? `<span>Posted ${ago(j.posted)}</span>` : ''}${LEVEL[j.level] ? `<span>${LEVEL[j.level][0]}</span>` : ''}${j.min_years != null ? `<span>${j.min_years}+ yrs asked</span>` : ''}${j.batches?.length ? `<span>${esc(j.batches.join(', '))} batch${j.eligible === true ? ' ✓' : ''}</span>` : ''}<span>via ${esc(j.source)}</span></div>
+    <div class="jd-meta">${j.location ? `<span>📍 ${esc(j.location)}</span>` : ''}${j.posted ? `<span>Posted ${ago(j.posted)}</span>` : ''}<span class="${j.exp_ok === false ? 'm-bad' : ''}">💼 ${esc(expLabel(j))}</span>${j.batches?.length ? `<span>${esc(j.batches.join(', '))} batch${j.eligible === true ? ' ✓' : ''}</span>` : ''}<span>via ${esc(j.source)}</span></div>
+    ${j.exp_ok === false ? `<div class="warn">This posting asks for <b>${j.min_years}+ years</b> of experience. Your profile says ${state.me.yoe || 0}. You can still apply, but expect it to be filtered.</div>` : ''}
     ${j.eligible === false ? `<div class="warn">This posting is limited to the ${esc(j.batches.join('/'))} batch, and your graduation year is ${esc(state.me.grad_year)}.</div>` : ''}
     <div class="jd-actions">
       <a class="btn primary" href="${esc(j.url)}" target="_blank" rel="noopener">Apply on company site ↗</a>
@@ -580,6 +619,21 @@ function detailHTML(j, tab, atsR, tailorR, jdR) {
   </div>`;
 }
 
+function lockedHTML(j, d) {
+  const rank = d.jobs.filter(x => x.exp_ok || x.locked).findIndex(x => x.key === j.key) + 1;
+  return `<div class="jd-in">
+    <button class="icon-btn sheet-close" data-act="close" aria-label="Close">✕</button>
+    <div class="jd-head">${logoHTML(j.company, true)}<div style="min-width:0"><h2>${esc(j.title)}</h2><div class="co">${esc(j.company)}</div></div></div>
+    <div class="jd-meta">${j.location ? `<span>📍 ${esc(j.location)}</span>` : ''}${j.posted ? `<span>Posted ${ago(j.posted)}</span>` : ''}<span>💼 ${esc(expLabel(j))}</span></div>
+    <div class="tool-empty locked-panel"><div class="big-lock" aria-hidden="true">🔒</div>
+      <h4>${rank > 0 ? `Your match #${rank}` : 'A Pro match'}</h4>
+      <p>Free shows the full description, fit score, ATS check and apply link for your top ${d.free_limit} matches.
+        Pro unlocks all ${d.total} that fit your experience, plus unlimited tailoring and instant alerts.</p>
+      <button class="btn primary" data-act="buy" data-plan="pro_week">Unlock for 7 days · ${planPrice('pro_week', '₹99')}</button>
+      <p class="hint"><a href="#/billing" style="color:var(--c)">See all plans</a> · one-time payment</p></div>
+  </div>`;
+}
+
 function aboutHTML(j, r) {
   if (!r || r.loading) return `<div class="jd-sec"><div class="spinner"></div></div>`;
   if (r.error) return `<div class="jd-sec"><p class="hint">${esc(r.error)}</p></div>`;
@@ -587,8 +641,12 @@ function aboutHTML(j, r) {
   const lines = String(r.description || '').split(/\n+/).map(x => x.trim()).filter(Boolean);
   const body = lines.length ? lines.map(l => /^[-•*·]\s+/.test(l) ? `<li>${esc(l.replace(/^[-•*·]\s+/, ''))}</li>` : `<p>${esc(l)}</p>`).join('')
     : `<p class="hint">The company hasn't published the full description on its board yet. Open the posting to read it.</p>`;
-  return `<div class="jd-sec"><h4>At a glance</h4>
-      <div class="jd-meta" style="margin:0">${j.location ? `<span>📍 ${esc(j.location)}</span>` : ''}${LEVEL[j.level] ? `<span>${LEVEL[j.level][0]}</span>` : ''}${r.min_years != null ? `<span>${r.min_years}+ yrs asked</span>` : '<span>No experience bar stated</span>'}${j.posted ? `<span>Posted ${ago(j.posted)}</span>` : ''}<span>via ${esc(j.source)}</span></div>
+  return `<div class="jd-sec exp-box ${j.exp_ok === false ? 'bad' : r.min_years == null ? '' : 'ok'}"><h4>Experience required</h4>
+      <p class="exp-big">${esc(expLabel(j))}${j.exp_ok === false ? ` <small>· you have ${state.me.yoe || 0}</small>` : r.min_years != null ? ' <small>· fits you</small>' : ''}</p>
+      ${r.experience_line ? `<blockquote>“${esc(r.experience_line)}”<cite>From ${esc(j.company)}’s job description</cite></blockquote>`
+        : `<p class="hint" style="margin:0">The description doesn’t mention years of experience${['intern', 'fresher'].includes(j.level) ? ', and it says it’s open to freshers or students' : ''}.</p>`}</div>
+    <div class="jd-sec"><h4>At a glance</h4>
+      <div class="jd-meta" style="margin:0">${j.location ? `<span>📍 ${esc(j.location)}</span>` : ''}${LEVEL[j.level]?.[0] ? `<span>${LEVEL[j.level][0]}</span>` : ''}${j.posted ? `<span>Posted ${ago(j.posted)}</span>` : ''}<span>via ${esc(j.source)}</span></div>
       ${skills ? `<div class="chips" style="margin-top:12px">${skills}</div><p class="hint" style="margin:8px 0 0">Green: on your resume. Orange: asked for but missing.</p>` : ''}</div>
     <div class="jd-sec"><h4>Job description · ${esc(j.company)}</h4><div class="jd-text">${body}</div>
       <p class="hint" style="margin-top:14px">Text comes from the company’s own posting. <a href="${esc(j.url)}" target="_blank" rel="noopener" style="color:var(--c)">Open the original ↗</a></p></div>`;
@@ -1011,6 +1069,110 @@ async function renderFix() {
   });
 }
 
+/* ------------------------------------------------------------------ companies */
+const CITY_LIST = ['Bengaluru', 'Hyderabad', 'Pune', 'Chennai', 'Mumbai', 'Gurugram', 'Noida', 'Delhi', 'Kolkata', 'Ahmedabad',
+                   'Kochi', 'Thiruvananthapuram', 'Coimbatore', 'Jaipur', 'Indore', 'Chandigarh', 'Remote'];
+
+async function renderCompanies(qs) {
+  Scene.setMode('app');
+  const S = { q: qs?.get('q') || '', loc: qs?.get('loc') || store.get('oo.coLoc', '') };
+  view.innerHTML = `<div class="app wrap page-in companies-page">
+    <div class="app-head"><div><h1>Search <span class="grad-text">companies</span></h1>
+      <div class="sub">Live openings straight from the companies we track, with the experience each asks for. For everyone else, their official careers site.</div></div></div>
+    <form class="co-bar" id="coForm" role="search">
+      <input class="input" id="coQ" type="search" placeholder="Any company: Google, TCS, Razorpay, Cisco…" value="${esc(S.q)}" aria-label="Company name" autocomplete="off">
+      <select class="input" id="coLoc" aria-label="Location"><option value="">All of India</option>${CITY_LIST.map(c => `<option ${S.loc === c ? 'selected' : ''}>${c}</option>`).join('')}</select>
+    </form>
+    <div class="co-count" id="coCount"></div>
+    <div class="co-grid" id="coGrid"><div class="spinner"></div></div>
+  </div>`;
+  let t, seq = 0;
+  const load = async () => {
+    const my = ++seq;
+    const r = await api(`/api/companies?q=${encodeURIComponent(S.q)}&loc=${encodeURIComponent(S.loc)}`).catch(() => null);
+    if (my !== seq || !r) return;
+    const where = S.loc || 'India';
+    const live = r.companies.filter(c => c.tracked).length;
+    $('#coCount').innerHTML = S.q ? `${r.matched} ${r.matched === 1 ? 'company' : 'companies'} match “${esc(S.q)}”`
+      : `${live} companies tracked live · ${r.companies.length - live} more top employers with official careers links`;
+    const card = c => `<article class="co-card">
+      <div class="tc-top">${logoHTML(c.name, true)}<div style="min-width:0"><h3>${esc(c.name)}</h3>
+        <div class="co-kind">${c.tracked ? '<span class="tagx ok">Tracked live</span>' : `<span class="tagx">${esc(c.kind)}</span>`}</div></div></div>
+      <p class="co-line">${c.tracked ? (c.jobs ? `<b>${c.jobs}</b> open software ${c.jobs === 1 ? 'job' : 'jobs'} in ${esc(where)}${c.fresher_jobs ? ` · <b>${c.fresher_jobs}</b> say freshers OK` : ''}`
+        : `No open software jobs in ${esc(where)} right now${c.jobs_all ? ` (${c.jobs_all} elsewhere in India)` : ''}`)
+        : 'Openings are on their own careers site, which has no public feed we can read.'}</p>
+      <div class="tc-foot">${c.tracked && c.jobs ? `<button class="btn sm primary" data-co="${esc(c.name)}">See ${c.jobs} ${c.jobs === 1 ? 'job' : 'jobs'}</button>` : ''}
+        ${c.careers ? `<a class="btn sm ${c.tracked && c.jobs ? 'ghost' : ''}" href="${esc(c.careers)}" target="_blank" rel="noopener">Careers site ↗</a>` : ''}
+        ${!c.tracked ? `<a class="btn sm ghost" href="https://www.linkedin.com/jobs/search/?keywords=${encodeURIComponent(c.name + ' software engineer')}&location=${encodeURIComponent(S.loc && S.loc !== 'Remote' ? S.loc + ', India' : 'India')}" target="_blank" rel="noopener">LinkedIn jobs ↗</a>` : ''}</div>
+    </article>`;
+    const none = S.q && !r.matched ? `<article class="co-card co-none"><h3>We don’t track “${esc(S.q)}” yet</h3>
+      <p class="co-line">We’ve noted the search, and the most searched companies get added first. Meanwhile:</p>
+      <div class="tc-foot"><a class="btn sm" href="https://www.google.com/search?q=${encodeURIComponent(`${S.q} careers software engineer ${S.loc || 'India'}`)}" target="_blank" rel="noopener">Find their careers page ↗</a>
+        <a class="btn sm ghost" href="https://www.linkedin.com/jobs/search/?keywords=${encodeURIComponent(S.q)}&location=${encodeURIComponent(S.loc && S.loc !== 'Remote' ? S.loc + ', India' : 'India')}" target="_blank" rel="noopener">LinkedIn jobs ↗</a></div></article>` : '';
+    $('#coGrid').innerHTML = none + r.companies.map(card).join('');
+  };
+  const sync = () => { history.replaceState(null, '', `#/companies?q=${encodeURIComponent(S.q)}&loc=${encodeURIComponent(S.loc)}`); };
+  $('#coQ').addEventListener('input', e => { S.q = e.target.value.trim(); clearTimeout(t); t = setTimeout(() => { sync(); load(); }, 250); });
+  $('#coLoc').onchange = e => { S.loc = e.target.value; store.set('oo.coLoc', S.loc); sync(); load(); };
+  $('#coForm').onsubmit = e => { e.preventDefault(); load(); };
+  $('#coGrid').onclick = e => { const b = e.target.closest('[data-co]'); if (b) openCompany(b.dataset.co, S.loc); };
+  load();
+}
+
+async function openCompany(name, loc) {
+  openModal(`<h2>${esc(name)}</h2><div class="spinner" style="margin:20px auto"></div>`, false, true);
+  let r;
+  try { r = await api(`/api/companies/jobs?name=${encodeURIComponent(name)}&loc=${encodeURIComponent(loc)}`); }
+  catch (e) { $('#modalCard').innerHTML = `<button class="icon-btn x" data-close aria-label="Close">✕</button><p class="err">${esc(e.message)}</p>`; return; }
+  const yoe = r.yoe;
+  let fitsOnly = yoe != null;
+  const draw = () => {
+    const ok = j => j.fits !== false;
+    const rows = r.jobs.filter(j => !fitsOnly || ok(j));
+    $('#modalCard').innerHTML = `<button class="icon-btn x" data-close aria-label="Close">✕</button>
+      <h2>${esc(name)} <small class="hint">· ${r.jobs.length} open in ${esc(loc || 'India')}</small></h2>
+      ${yoe != null ? `<label class="switch inline"><input type="checkbox" id="coFits" ${fitsOnly ? 'checked' : ''}><span></span><div>Only jobs that fit my experience (${yoe} yrs) · ${r.jobs.filter(ok).length}</div></label>`
+        : '<p class="hint">Sign in and add your resume to see your fit score for each job.</p>'}
+      <div class="co-jobs">${rows.map(j => `<div class="co-job">
+        <div style="min-width:0"><div class="jtitle">${esc(j.title)}</div><div class="jsub">${esc(j.location)}${j.posted ? ' · ' + ago(j.posted) : ''}</div>
+          <div class="jtags">${expTag({ ...j, exp_ok: yoe == null ? null : ok(j) })}${j.skills.map(s => `<span class="chip">${esc(s)}</span>`).join('')}</div></div>
+        ${j.score != null ? `<span class="pill" style="--t:${tierColor(j.score)}" title="Fit with your resume">${j.score}</span>` : ''}
+        <a class="btn sm" href="${esc(j.url)}" target="_blank" rel="noopener">Apply ↗</a></div>`).join('') || '<p class="hint">None of these fit your experience. Untick the filter to see them all.</p>'}</div>`;
+    $('#coFits')?.addEventListener('change', e => { fitsOnly = e.target.checked; draw(); });
+  };
+  draw();
+}
+
+/* ------------------------------------------------------------------ login page (email or Google) */
+async function loadConfig() { if (!state.config) state.config = await api('/api/config').catch(() => ({ google: false })); return state.config; }
+const googleBtn = label => `<a class="btn lg google-btn" href="/api/auth/google"><svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.6 5.4 2.7 13.3l7.9 6.1C12.5 13.6 17.8 9.5 24 9.5z"/><path fill="#4285F4" d="M46.1 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.4c-.5 2.9-2.2 5.3-4.6 6.9l7.4 5.8c4.3-4 6.9-9.9 6.9-17.2z"/><path fill="#FBBC05" d="M10.6 28.6c-.5-1.4-.8-3-.8-4.6s.3-3.2.8-4.6l-7.9-6.1C1 16.6 0 20.2 0 24s1 7.4 2.7 10.7l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.4-5.8c-2.1 1.4-4.8 2.3-8.5 2.3-6.2 0-11.5-4.1-13.4-9.9l-7.9 6.1C6.6 42.6 14.6 48 24 48z"/></svg>${label}</a>`;
+
+async function renderLogin(q, kind) {
+  Scene.setMode('app');
+  if (state.me) { location.hash = '#/matches'; return; }
+  const cfg = await loadConfig(), signup = kind === 'signup';
+  view.innerHTML = `<div class="app wrap page-in" style="max-width:460px"><div class="panel narrow login-card">
+    <h1 class="h-sm">${signup ? 'Create your free account' : 'Log in to OfferOrbit'}</h1>
+    <p class="m">${signup ? 'Upload your resume and see jobs that fit your experience.' : 'Your matches, tracker and resume are waiting.'}</p>
+    ${q?.get('error') === 'google' ? '<div class="warn" style="margin:0 0 14px">Google sign-in didn’t complete. Try again, or use your email below.</div>' : ''}
+    ${cfg.google ? `${googleBtn('Continue with Google')}<div class="or"><span>or with email</span></div>` : ''}
+    <form id="lpForm" class="stack-form">
+      ${signup ? '<input class="input" name="name" placeholder="Your name" autocomplete="name">' : ''}
+      <input class="input" name="email" type="email" placeholder="Email" required autocomplete="email">
+      <input class="input" name="password" type="password" placeholder="Password${signup ? ' (8+ characters)' : ''}" required minlength="${signup ? 8 : 1}" autocomplete="${signup ? 'new-password' : 'current-password'}">
+      <div class="err" id="lpErr"></div>
+      <button class="btn primary lg" type="submit">${signup ? 'Create account' : 'Log in'}</button>
+    </form>
+    <div class="alt">${signup ? 'Already have an account? <a href="#/login">Log in</a>' : 'New here? <a href="#/signup">Create an account</a> · <a data-auth="forgot">Forgot password?</a>'}</div>
+    ${signup ? '<p class="fine">By signing up you agree to our <a href="/legal#terms" target="_blank">terms</a> and <a href="/legal#privacy" target="_blank">privacy policy</a>.</p>' : ''}
+  </div></div>`;
+  $('#lpForm').onsubmit = async e => {
+    e.preventDefault(); const btn = $('button[type=submit]', e.target); btn.disabled = true; $('#lpErr').textContent = '';
+    try { await api(signup ? '/api/signup' : '/api/login', { method: 'POST', json: Object.fromEntries(new FormData(e.target)) }); await loadMe(); location.hash = '#/matches'; }
+    catch (err) { $('#lpErr').textContent = err.message; btn.disabled = false; }
+  };
+}
+
 /* ------------------------------------------------------------------ password reset + email verification */
 function renderReset(q) {
   Scene.setMode('app');
@@ -1050,9 +1212,7 @@ async function renderBilling() {
       ? `<span>Code <b>${esc(state.coupon.code)}</b> applied: ${state.coupon.pct}% off${state.coupon.plans.length ? ' eligible plans' : ''}.</span><button class="btn sm ghost" type="button" id="codeOff">Remove</button>`
       : `<label for="code">Have a code?</label><input class="input" id="code" maxlength="24" placeholder="e.g. CU50" autocomplete="off"><button class="btn sm" type="submit">Apply</button><span class="err" id="codeErr"></span>`}</form>
     <div class="panel compare"><h3>Free vs Pro</h3><table class="tbl cmp"><thead><tr><th></th><th>Free</th><th>Pro</th></tr></thead><tbody>
-      ${[['Every match, scored 0–100', '✓', '✓'], ['Fresher, batch, city & remote filters', '✓', '✓'], ['Application tracker & drives board', '✓', '✓'],
-         ['ATS check for a job', `${state.plans.limits?.ats_per_day ?? 3} a day`, 'Unlimited'], ['Tailored resume + referral message + cold email', `${state.plans.limits?.free_tailors ?? 1} to try`, 'Every job you apply to'],
-         ['Email alert when a new 70+ match is posted', '–', '✓'], ['Modern & Minimal resume templates', '–', '✓']]
+      ${COMPARE(state.plans.limits)
         .map(([f, a, b]) => `<tr><td>${f}</td><td>${a}</td><td><b>${b}</b></td></tr>`).join('')}</tbody></table></div>
     <p class="hint" style="margin-top:22px">${state.plans.mode === 'upi' ? 'Pay by UPI from any app. We confirm each payment by hand, usually within a few hours.' : 'Payments are processed securely by Razorpay.'} See our <a href="/legal#refunds" style="color:var(--c)">refund policy</a>.</p>
   </div>`;
@@ -1076,6 +1236,29 @@ function ordersHTML(orders) {
     : `In progress. Your rewritten resume arrives by email by ${new Date((o.created + 172800) * 1000).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}.`;
   return `<div class="panel orders"><h3>Your orders</h3>${orders.map(o => `<div class="order-row">
     <div><b>${esc(o.plan_name)}</b> · ${inr(o.amount)}</div><p class="hint">${line(o)}</p></div>`).join('')}</div>`;
+}
+
+/* Direct UPI has no payment callback, so after someone sends their reference we check every few seconds until an
+   admin confirms it, then switch the page to Pro without a reload. Resumes after a reload while an order is open. */
+let payWatch = null;
+function watchPayments() {
+  if (payWatch) return;
+  const started = Date.now();
+  payWatch = setInterval(async () => {
+    if (document.hidden) return;
+    const pending = (state.me?.orders || []).filter(o => o.status === 'claimed');
+    let r;
+    try { r = await api('/api/billing/pending'); } catch { return; }
+    const done = pending.filter(o => r.paid.includes(o.order_id)), refused = pending.filter(o => r.rejected.includes(o.order_id));
+    if (done.length || refused.length) {
+      await loadMe();
+      toast(done.length ? (done.some(o => o.service) ? 'Payment confirmed. Your Resume Fix is underway 🎉' : 'Payment confirmed. Pro is active 🎉')
+                        : 'We couldn’t find your payment. Check your email for next steps.');
+      if (done.length && window.confetti) confetti({ particleCount: 120, spread: 70, origin: { y: .7 } });
+      route();
+    }
+    if (!r.claimed.length || Date.now() - started > 6 * 3600e3) { clearInterval(payWatch); payWatch = null; }
+  }, 8000);
 }
 
 function loadQr() {
@@ -1114,8 +1297,7 @@ async function openUpi(o) {
     <div class="upi-box">
       <div class="upi-qr" id="upiQr" role="img" aria-label="UPI QR code for ${inr(o.amount)}"><div class="spinner"></div></div>
       ${phone ? `<a class="btn primary lg" href="${esc(o.upi_link)}">Pay with UPI app</a>` : ''}
-      <div class="upi-id"><span>UPI ID</span><b>${esc(o.upi_id)}</b><button class="btn sm ghost" type="button" id="copyVpa">Copy</button></div>
-      <p class="hint">Amount <b>${inr(o.amount)}</b> · add <b>${esc(o.ref)}</b> as the note if you pay by UPI ID</p>
+      <p class="hint">Amount <b>${inr(o.amount)}</b> is filled in for you · order <b>${esc(o.ref)}</b></p>
     </div>
     <form id="utrForm">
       <label class="hint" for="utr">After paying, enter the 12-digit <b>UPI reference number</b> (UTR / UPI Ref No.) from your payment app’s receipt.</label>
@@ -1123,7 +1305,6 @@ async function openUpi(o) {
       <div class="err" id="utrErr"></div>
       <button class="btn primary lg" type="submit">I’ve paid, confirm it</button>
     </form>`, false);
-  $('#copyVpa').onclick = () => navigator.clipboard?.writeText(o.upi_id).then(() => toast('UPI ID copied'), () => {});
   $('#utrForm').onsubmit = async e => {
     e.preventDefault();
     const btn = $('button[type=submit]', e.target); btn.disabled = true; $('#utrErr').textContent = '';
@@ -1132,7 +1313,9 @@ async function openUpi(o) {
       await loadMe();
       $('#modalCard').innerHTML = `<button class="icon-btn x" data-close aria-label="Close">✕</button><h2>Thanks, got it</h2>
         <p class="ok-note">We’re matching your payment now. ${o.plan_name.startsWith('Resume Fix') ? 'Once it’s confirmed, your Resume Fix starts and the rewrite reaches your inbox within 48 hours.' : 'Pro switches on as soon as it’s confirmed, usually within a few hours.'} We’ll email <b>${esc(state.me.email)}</b>.</p>
+        <p class="hint waiting"><span class="live-dot"></span>This page updates by itself the moment it’s confirmed. You can keep using the site.</p>
         <button class="btn primary lg" data-close style="width:100%;margin-top:16px">Done</button>`;
+      watchPayments();
       if (location.hash.startsWith('#/billing')) renderBilling();
     } catch (err) { $('#utrErr').textContent = err.message; btn.disabled = false; }
   };
@@ -1210,7 +1393,12 @@ function renderSettings() {
           <div><b>Email me new 70+ matches</b><div class="hint">${!me.pro ? 'Job alerts are part of Pro.' : me.features?.email && !me.verified ? 'Confirm your email to start receiving them.' : 'Sent after each refresh, at most twice a day.'}</div></div></label>
         <button class="btn primary" type="submit">Save</button>
       </form>
-      <div class="panel"><h3>Plan</h3><p class="m">${me.pro ? `Pro until ${new Date(me.pro_until * 1000).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' })}.` : 'Free plan.'}</p><a class="btn sm" href="#/billing">${me.pro ? 'Extend Pro' : 'See Pro plans'}</a></div>
+      <div class="panel plan-panel ${me.pro ? 'is-pro' : ''}"><h3>Your plan · ${me.pro ? '<span class="pro-pill">PRO</span>' : 'Free'}</h3>
+        <p class="m">${me.pro ? `Pro until ${new Date(me.pro_until * 1000).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' })}.` : 'You’re on the free plan.'}</p>
+        <ul class="entitle">${COMPARE({ ...me.limits, free_matches: state.plans?.limits?.free_matches }).map(([f, a, b]) => {
+          const yours = me.pro ? b : a, locked = !me.pro && (a === '–' || a !== b && a !== '✓');
+          return `<li class="${a === '–' && !me.pro ? 'off' : ''}"><span>${esc(f)}</span><b>${esc(yours === '✓' ? 'Included' : yours === '–' ? 'Pro only' : yours)}</b>${locked ? '<i class="lock-chip">Pro: ' + esc(b === '✓' ? 'included' : b) + '</i>' : ''}</li>`; }).join('')}</ul>
+        <a class="btn sm ${me.pro ? '' : 'primary'}" href="#/billing">${me.pro ? 'Extend Pro' : 'Upgrade to Pro'}</a></div>
       ${me.features?.email && !me.verified ? `<div class="panel"><h3>Email</h3><p class="m">Confirm your email to get alerts and reset your password if you forget it.</p><button class="btn sm" id="sendVerify">Send confirmation link</button></div>` : ''}
       <form class="panel" id="pwForm"><h3>Change password</h3>
         <div class="two"><input class="input" type="password" name="current" placeholder="Current password" required autocomplete="current-password">
@@ -1307,6 +1495,9 @@ async function renderAdmin(days = 30) {
           ['Status', r => `<span class="st ${r.status === 'paid' ? 'ok' : ''}">${r.status === 'paid' ? '● Paid' : '○ ' + esc(r.status)}</span>`], ['Amount', r => fmtINR(r.amount), 1]])}</section>
       <section class="panel"><h3>Newest users</h3>
         ${table(d.recent_users, [['Email', r => esc(r.email)], ['Joined', r => when(r.created)], ['Plan', r => r.pro_until * 1000 > Date.now() ? 'Pro' : 'Free']])}
+        <h3 style="margin-top:18px">Most searched companies</h3>
+        ${table(d.company_searches || [], [['Search', r => esc(r.name)], ['Times', r => fmtN(r.n), 1]])}
+        <p class="hint" style="margin:6px 0 0">Ones we don’t track yet are worth adding to <code>config.json</code>.</p>
         <h3 style="margin-top:18px">Top pages</h3>
         ${table(d.pages, [['Page', r => esc(r.name)], ['Visitors', r => fmtN(r.visitors), 1]])}</section>
     </div>
@@ -1335,7 +1526,21 @@ async function renderAdmin(days = 30) {
   };
   $$('.chart').forEach(el => barChart(el, d.series, el.dataset.k, el.dataset.money ? fmtINR : fmtN));
   drawCoupons();
+  // Keep "Needs you" current without a reload: a new UPI claim or Resume Fix order shows up within 20 seconds.
+  clearInterval(adminWatch);
+  const seen = q.orders.map(o => o.order_id + o.status).join();
+  adminWatch = setInterval(async () => {
+    if (!location.hash.startsWith('#/admin')) return clearInterval(adminWatch);
+    if (document.hidden || !$('#modal').hidden || document.activeElement?.closest('form')) return;
+    const now = await api('/api/admin/orders').catch(() => null);
+    if (now && now.orders.map(o => o.order_id + o.status).join() !== seen) {
+      const added = now.orders.length - q.orders.length;
+      toast(added > 0 ? `${added} new ${added === 1 ? 'payment or order needs' : 'payments or orders need'} you` : 'Queue updated');
+      renderAdmin(days);
+    }
+  }, 20000);
 }
+let adminWatch;
 
 async function drawCoupons() {
   const el = $('#coupons'); if (!el) return;
@@ -1454,7 +1659,8 @@ function barChart(el, series, key, fmt) {
 /* ------------------------------------------------------------------ router */
 const PRIVATE = { '#/matches': renderMatches, '#/tracker': renderTracker, '#/builder': renderBuilder, '#/billing': renderBilling,
                   '#/settings': renderSettings, '#/admin': () => renderAdmin(), '#/fix': renderFix };
-const PUBLIC = { '#/drives': renderDrives, '#/reset': renderReset, '#/verify': renderVerify };
+const PUBLIC = { '#/drives': renderDrives, '#/reset': renderReset, '#/verify': renderVerify, '#/companies': renderCompanies,
+                 '#/login': q => renderLogin(q, 'login'), '#/signup': q => renderLogin(q, 'signup') };
 async function route() {
   const h = location.hash || '#/';
   const [path, qs = ''] = h.split('?');
@@ -1475,7 +1681,8 @@ async function route() {
 addEventListener('hashchange', route);
 
 (async () => {
-  await loadMe();
+  await Promise.all([loadMe(), loadConfig()]);
+  if ((state.me?.orders || []).some(o => o.status === 'claimed')) watchPayments();
   if (state.me && (!location.hash || location.hash === '#/')) location.hash = '#/matches';
   route();
 })();

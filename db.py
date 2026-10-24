@@ -62,6 +62,7 @@ MIGRATIONS = [
     ("users", "alerts", "INTEGER DEFAULT 1"),
     ("users", "last_alert", "REAL DEFAULT 0"),
     ("users", "prefs", "TEXT"),
+    ("users", "google_sub", "TEXT"),     # Google account id for "Continue with Google"
     ("payments", "notes", "TEXT"),          # Resume Fix intake (target role) or why Pro was gifted
     ("payments", "delivered", "REAL DEFAULT 0"),
     ("payments", "coupon", "TEXT"),

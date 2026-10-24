@@ -26,13 +26,14 @@ import time
 from collections import defaultdict
 
 from fastapi import Depends, FastAPI, File, HTTPException, Query, Request, Response, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 import ai
 import alerts
 import ats
+import companies
 import emailer
 import fulfil
 import growth
@@ -40,7 +41,7 @@ import jobstore
 import lifecycle
 import payments
 from db import conn, ist_day, track
-from scorer import rank
+from scorer import fits_experience, rank
 from skills import extract_skills
 from sources import log
 
@@ -49,6 +50,9 @@ CFG = json.loads((HERE / "config.json").read_text(encoding="utf-8"))
 FREE_ATS_PER_DAY = int(os.environ.get("FREE_ATS_PER_DAY", "3"))
 FREE_TAILORS = int(os.environ.get("FREE_TAILORS", "1"))       # lifetime trial of the Pro tailoring
 PRO_TAILORS_PER_DAY = int(os.environ.get("PRO_TAILORS_PER_DAY", "25"))  # cost guard
+FREE_MATCHES = int(os.environ.get("FREE_MATCHES", "10"))  # free plan: full details for the top N fitting jobs
+GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "")
+GOOGLE_CLIENT_SECRET = os.environ.get("GOOGLE_CLIENT_SECRET", "")
 TRACK_STATUSES = ("saved", "applied", "interview", "offer", "rejected")
 REFRESH_HOURS = float(os.environ.get("REFRESH_HOURS", "6"))
 ENABLE_LINKEDIN = os.environ.get("ENABLE_LINKEDIN", "0") == "1"
@@ -231,6 +235,67 @@ def login(body: LoginIn, request: Request, response: Response):
         raise HTTPException(401, "Wrong email or password")
     _start_session(response, row["id"])
     return {"ok": True}
+
+
+def _google_redirect_uri() -> str:
+    return f"{growth.SITE_URL}/api/auth/google/callback"
+
+
+@app.get("/api/auth/google")
+def google_start():
+    """Step 1 of "Continue with Google": send the browser to Google's consent screen."""
+    if not GOOGLE_CLIENT_ID:
+        raise HTTPException(404, "Google sign-in isn't set up")
+    from urllib.parse import urlencode
+    state = secrets.token_urlsafe(24)
+    q = urlencode({"client_id": GOOGLE_CLIENT_ID, "redirect_uri": _google_redirect_uri(), "response_type": "code",
+                   "scope": "openid email profile", "state": state, "prompt": "select_account"})
+    resp = RedirectResponse(f"https://accounts.google.com/o/oauth2/v2/auth?{q}", status_code=302)
+    resp.set_cookie("g_state", state, max_age=600, httponly=True, samesite="lax", secure=SECURE_COOKIES, path="/")
+    return resp
+
+
+@app.get("/api/auth/google/callback")
+def google_callback(request: Request, code: str = "", state: str = "", error: str = ""):
+    """Step 2: Google sends the browser back with a code; swap it for the verified identity and sign in."""
+    fail = RedirectResponse("/#/login?error=google", status_code=302)
+    if error or not code or not GOOGLE_CLIENT_ID or not secrets.compare_digest(request.cookies.get("g_state", ""), state or "-"):
+        return fail
+    try:
+        import requests as rq
+        tok = rq.post("https://oauth2.googleapis.com/token", timeout=15, data={
+            "code": code, "client_id": GOOGLE_CLIENT_ID, "client_secret": GOOGLE_CLIENT_SECRET,
+            "redirect_uri": _google_redirect_uri(), "grant_type": "authorization_code"}).json()
+        # Google checks the signature for us here; we check it was issued to this app, for a verified email.
+        info = rq.get("https://oauth2.googleapis.com/tokeninfo", params={"id_token": tok["id_token"]}, timeout=15).json()
+    except Exception as e:
+        log(f"google sign-in failed: {e!r}")
+        return fail
+    if (info.get("aud") != GOOGLE_CLIENT_ID or info.get("iss") not in ("accounts.google.com", "https://accounts.google.com")
+            or str(info.get("email_verified")).lower() != "true" or not info.get("email")):
+        return fail
+    email, sub = info["email"].strip().lower(), info["sub"]
+    db = conn()
+    row = db.execute("SELECT id FROM users WHERE google_sub=? OR email=? ORDER BY google_sub IS NULL LIMIT 1",
+                     (sub, email)).fetchone()
+    new = row is None
+    if new:  # no password: "google$" can never match a scrypt hash, so password login stays closed until they set one
+        uid = db.execute("INSERT INTO users(email, name, pw_hash, created, verified, google_sub) VALUES(?,?,?,?,?,?) "
+                         "RETURNING id", (email, info.get("name", "")[:100], "google$", time.time(), 1, sub)).fetchone()[0]
+        track("signup", user_id=uid, utm="google")
+    else:
+        uid = row["id"]
+        db.execute("UPDATE users SET google_sub=?, verified=1 WHERE id=?", (sub, uid))
+    resp = RedirectResponse("/#/matches" + ("?welcome=1" if new else ""), status_code=302)
+    resp.delete_cookie("g_state", path="/")
+    _start_session(resp, uid)
+    return resp
+
+
+@app.get("/api/config")
+def public_config():
+    """What the logged-out UI needs to know: which sign-in options exist."""
+    return {"google": bool(GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET)}
 
 
 @app.post("/api/logout")
@@ -478,18 +543,22 @@ def matches(user=Depends(current_user)):
 
     t0 = time.perf_counter()
     ranked = rank(pool, set(json.loads(r["skills"])), CFG, yoe=user["yoe"], limit=400)
+    pro = is_pro(user)
+    unlocked = _unlocked(ranked, user["yoe"], pro)
     seen = {row["job_key"] for row in db.execute("SELECT job_key FROM seen WHERE user_id=?", (user["id"],))}
     tracked = {row["job_key"]: row["status"] for row in
                db.execute("SELECT job_key, status FROM tracker WHERE user_id=?", (user["id"],))}
-    jobs = [{
-        "key": s.job.key, "score": s.score, "new": s.job.key not in seen,
-        "title": s.job.title, "company": s.job.company, "location": s.job.location,
-        "posted": s.job.posted[:10], "source": s.job.source, "url": s.job.url,
-        "min_years": s.min_years, "matched": s.matched, "missing": s.missing, "reasons": s.reasons,
-        "parts": s.parts, "level": s.job.extra.get("level", ""), "batches": s.job.extra.get("batches", []),
-        "eligible": _eligible(s.job.extra.get("batches", []), user["grad_year"]),
-        "status": tracked.get(s.job.key, ""),
-    } for s in ranked]
+    def row(s):
+        base = {"key": s.job.key, "score": s.score, "new": s.job.key not in seen, "title": s.job.title,
+                "company": s.job.company, "location": s.job.location, "posted": s.job.posted[:10],
+                "min_years": s.min_years, "exp_ok": fits_experience(s.job, user["yoe"]),
+                "level": s.job.extra.get("level", ""), "status": tracked.get(s.job.key, "")}
+        if s.job.key not in unlocked:  # free plan beyond the top N: enough to see what's there, not to apply
+            return {**base, "locked": True}
+        return {**base, "source": s.job.source, "url": s.job.url, "matched": s.matched, "missing": s.missing,
+                "reasons": s.reasons, "parts": s.parts, "batches": s.job.extra.get("batches", []),
+                "eligible": _eligible(s.job.extra.get("batches", []), user["grad_year"])}
+    jobs = [row(s) for s in ranked]
     fresh = [(user["id"], j["key"]) for j in jobs if j["new"]]
     if fresh:
         db.executemany("INSERT OR IGNORE INTO seen(user_id, job_key) VALUES(?,?)", fresh)
@@ -500,11 +569,34 @@ def matches(user=Depends(current_user)):
         if s.score >= 50:
             for k in s.missing:
                 gaps[k] += 1
+    fits = [j for j in jobs if j["exp_ok"]]
     return {
-        **meta, "jobs": jobs, "total": len(ranked), "strong": sum(1 for s in ranked if s.score >= 70),
+        **meta, "jobs": jobs, "total": len(fits), "strong": sum(1 for j in fits if j["score"] >= 70),
+        "over_experience": len(jobs) - len(fits), "free_limit": FREE_MATCHES,
+        "locked": sum(1 for j in jobs if j.get("locked")),
         "gaps": sorted(gaps.items(), key=lambda kv: -kv[1])[:14],
         "ms": round((time.perf_counter() - t0) * 1000),
     }
+
+
+def _unlocked(ranked, yoe, pro: bool) -> set[str]:
+    """Job keys this person can open: all of them on Pro, the top N that fit their experience on Free."""
+    if pro:
+        return {s.job.key for s in ranked}
+    return {s.job.key for s in [x for x in ranked if fits_experience(x.job, yoe)][:FREE_MATCHES]}
+
+
+def _require_unlocked(user, key: str) -> None:
+    """Free accounts can open the jobs in their top N; the rest are a Pro feature."""
+    if is_pro(user):
+        return
+    r = conn().execute("SELECT skills FROM resumes WHERE user_id=?", (user["id"],)).fetchone()
+    if not r or not r["skills"]:
+        return
+    ranked = rank(jobstore.pool(), set(json.loads(r["skills"])), CFG, yoe=user["yoe"], limit=400)
+    if key in {s.job.key for s in ranked} and key not in _unlocked(ranked, user["yoe"], False):
+        raise HTTPException(402, f"Free accounts see full details for their top {FREE_MATCHES} matches. "
+                                 "Pro unlocks every match.")
 
 
 @app.get("/api/stats")
@@ -515,8 +607,66 @@ def public_stats():
         by_co[j.company] += 1
     return {"jobs": len(pool), "companies": len(by_co),
             "fresher": sum(1 for j in pool if j.extra.get("level") in ("intern", "fresher")),
+            "no_experience_stated": sum(1 for j in pool if j.extra.get("level") in ("entry", "unstated")),
             "top_companies": [c for c, _ in sorted(by_co.items(), key=lambda kv: -kv[1])[:30]],
             "last_refresh": jobstore.last_refresh()}
+
+
+# ----------------------------------------------------------------------------- companies
+def _city(loc: str) -> list[str]:
+    low = (loc or "").lower()
+    out = [label for label, keys in companies.CITIES.items() if any(k in low for k in keys)]
+    if "remote" in low:
+        out.append("Remote")
+    return out
+
+
+@app.get("/api/companies")
+def company_search(request: Request, q: str = Query("", max_length=80), loc: str = Query("", max_length=40)):
+    """Every company we track live (with open jobs in that city) plus top employers we can't scrape."""
+    _rate_limit(f"companies:{request.client.host if request.client else ''}", limit=120, window=60)
+    d = companies.directory(CFG)
+    counts: dict[str, dict] = {}
+    for j in jobstore.pool():
+        c = counts.setdefault(companies.key(j.company), {"all": 0, "here": 0, "fresher": 0})
+        c["all"] += 1
+        if not loc or loc in _city(j.location):
+            c["here"] += 1
+            c["fresher"] += j.extra.get("level") in ("intern", "fresher")
+        d.setdefault(companies.key(j.company), {"name": j.company, "careers": "", "kind": "Tracked live", "tracked": True})
+    qk = companies.key(q)
+    rows = []
+    for k, c in d.items():
+        if qk and qk not in k and not any(w.startswith(qk) for w in k.split()):
+            continue
+        n = counts.get(k, {"all": 0, "here": 0, "fresher": 0})
+        rows.append({**c, "jobs": n["here"], "jobs_all": n["all"], "fresher_jobs": n["fresher"]})
+    # Openings here first, then big employers with their own careers sites, then tracked ones with nothing here.
+    rows.sort(key=lambda r: (0 if r["jobs"] else 2 if r["tracked"] else 1, -r["jobs"], r["name"].lower()))
+    if qk:
+        track("company_search", path=q[:80], utm=loc)
+    return {"companies": rows[:400], "query": q, "loc": loc, "matched": len(rows)}
+
+
+@app.get("/api/companies/jobs")
+def company_jobs(request: Request, name: str = Query(max_length=80), loc: str = Query("", max_length=40)):
+    """Open jobs at one company, in one city if given, with the experience each asks for."""
+    k = companies.key(name)
+    jobs = [j for j in jobstore.pool() if companies.key(j.company) == k and (not loc or loc in _city(j.location))]
+    user = _maybe_user(request)
+    scores = {}
+    if user:
+        r = conn().execute("SELECT skills FROM resumes WHERE user_id=?", (user["id"],)).fetchone()
+        if r and r["skills"]:
+            scores = {s.job.key: s.score for s in rank(jobs, set(json.loads(r["skills"])), CFG, yoe=user["yoe"],
+                                                         min_score=0, limit=500, relevant_only=False)}
+    jobs.sort(key=lambda j: j.posted or "", reverse=True)       # newest first...
+    jobs.sort(key=lambda j: -(scores.get(j.key) or 0))           # ...within best fit for this person, when signed in
+    return {"name": name, "loc": loc, "yoe": user["yoe"] if user else None, "jobs": [{
+        "key": j.key, "title": j.title, "location": j.location, "posted": (j.posted or "")[:10], "url": j.url,
+        "min_years": j.extra.get("min_years"), "level": j.extra.get("level", ""), "score": scores.get(j.key),
+        "fits": fits_experience(j, user["yoe"]) if user else None,
+        "skills": j.extra.get("skills", [])[:6]} for j in jobs[:200]]}
 
 
 # ----------------------------------------------------------------------------- per-job tools
@@ -541,15 +691,32 @@ def _resume_text(user_id: int) -> str:
 @app.get("/api/jobs/detail")
 def job_detail(key: str = Query(max_length=300), user=Depends(current_user)):
     """The posting's own text, fetched on demand so the match list stays small."""
+    _require_unlocked(user, key)
     j = _job(key)
     return {"description": (j.description or "")[:30000], "skills": j.extra.get("skills", []),
-            "min_years": j.extra.get("min_years"), "url": j.url, "company": j.company}
+            "min_years": j.extra.get("min_years"), "level": j.extra.get("level", ""), "url": j.url, "company": j.company,
+            "experience_line": _experience_line(j.description or "")}
+
+
+def _experience_line(text: str) -> str:
+    """The sentence in the posting that sets the experience requirement (the highest one), quoted as-is."""
+    from scorer import YEAR_MENTION, required_years
+    best = (-1, "")
+    for m in YEAR_MENTION.finditer(text):
+        start = max(text.rfind(". ", 0, m.start()) + 2, text.rfind("\n", 0, m.start()) + 1, 0)
+        ends = [i for i in (text.find(". ", m.end()), text.find("\n", m.end())) if i != -1]
+        line = text[start: min(ends) if ends else len(text)].strip(" •-*.\t\xa0")
+        y = required_years(line)
+        if y is not None and y > best[0]:
+            best = (y, line[:240])
+    return best[1]
 
 
 @app.post("/api/jobs/ats")
 def job_ats(body: JobIn, user=Depends(current_user)):
     if not is_pro(user) and _usage(user["id"])["ats_today"] >= FREE_ATS_PER_DAY:
         raise HTTPException(402, f"You've used today's {FREE_ATS_PER_DAY} free ATS checks. Pro has unlimited checks.")
+    _require_unlocked(user, body.job_key)
     j = _job(body.job_key)
     report = ats.check(_resume_text(user["id"]), j.title, j.description)
     track("ats_check", user_id=user["id"])
@@ -564,6 +731,7 @@ def job_tailor(body: JobIn, user=Depends(current_user)):
             raise HTTPException(429, f"That's {PRO_TAILORS_PER_DAY} tailored resumes today. More tomorrow!")
     elif used["tailor_total"] >= FREE_TAILORS:
         raise HTTPException(402, "Tailored resumes and referral messages are part of Pro.")
+    _require_unlocked(user, body.job_key)
     _rate_limit(f"tailor:{user['id']}", limit=6, window=60)
     j, text = _job(body.job_key), _resume_text(user["id"])
     result, note = None, ""
@@ -707,7 +875,8 @@ def _maybe_user(request: Request):
 @app.get("/api/plans")
 def plans(request: Request):
     u = _maybe_user(request)  # reviewer accounts get the Razorpay test checkout
-    return {"mode": payments.mode(u["email"] if u else None), "limits": {"ats_per_day": FREE_ATS_PER_DAY, "free_tailors": FREE_TAILORS},
+    return {"mode": payments.mode(u["email"] if u else None), "limits": {"ats_per_day": FREE_ATS_PER_DAY, "free_tailors": FREE_TAILORS,
+                                                                "free_matches": FREE_MATCHES},
             "plans": [{"id": k, **v} for k, v in payments.PUBLIC_PLANS.items()],
             "resume_fix_open": payments.open_services() < payments.RESUME_FIX_MAX_OPEN}
 
@@ -758,6 +927,15 @@ def order(body: OrderIn, user=Depends(current_user)):
 class ClaimIn(BaseModel):
     order_id: str = Field(max_length=80)
     utr: str = Field(max_length=40)
+
+
+@app.get("/api/billing/pending")
+def billing_pending(user=Depends(current_user)):
+    """The buyer's page polls this after sending a UTR, so it can switch to Pro the moment an admin approves."""
+    rows = conn().execute("SELECT order_id, status FROM payments WHERE user_id=? AND order_id LIKE 'upi_%' AND created>?",
+                          (user["id"], time.time() - 3 * 86400)).fetchall()
+    pick = lambda st: [r["order_id"] for r in rows if r["status"] == st]
+    return {"claimed": pick("claimed"), "paid": pick("paid"), "rejected": pick("rejected")}
 
 
 @app.post("/api/billing/upi/claim")
@@ -1093,6 +1271,9 @@ def admin_stats(days: int = 30, user=Depends(current_user)):
                    "pro": count("SELECT COUNT(*) FROM users WHERE pro_until>?", now),
                    "revenue": count("SELECT SUM(amount) FROM payments WHERE status='paid'")},
         "first_uploaders": _first_uploaders_paid(),
+        "company_searches": [dict(r) for r in db.execute(
+            "SELECT LOWER(path) AS name, COUNT(*) AS n FROM events WHERE kind='company_search' AND ts>=? "
+            "GROUP BY LOWER(path) ORDER BY n DESC LIMIT 10", (since,))],
         "pending": count("SELECT COUNT(*) FROM payments WHERE status='claimed'"),
     }
 

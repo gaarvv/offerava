@@ -163,7 +163,8 @@ def create_order(user_id: int, plan: str, notes: str = "", coupon: dict | None =
            "plan_name": p["name"], "mode": m, "test": gateway.startswith("rzp_test_")}
     if m == "upi":
         ref = f"OO{pid}"  # goes in the UPI note so the payment is easy to find in your bank app
-        out |= {"upi_id": UPI_ID, "upi_name": UPI_NAME, "upi_link": upi_link(amount, ref), "ref": ref}
+        # The UPI ID is only inside the QR / app link (the payer's app needs it); the page never prints it.
+        out |= {"upi_link": upi_link(amount, ref), "ref": ref}
     return out
 
 

@@ -103,7 +103,12 @@
     "yugabyte|Yugabyte",
     "mixpanel|Mixpanel",
     "anthropic|Anthropic",
-    "adyen|Adyen"
+    "adyen|Adyen",
+    "coursera|Coursera",
+    "samsara|Samsara",
+    "cockroachlabs|Cockroach Labs",
+    "vercel|Vercel",
+    "duolingo|Duolingo"
   ],
   "lever_companies": [
     "meesho|Meesho",
@@ -126,7 +131,11 @@
     "uipath|UiPath",
     "openai|OpenAI",
     "snowflake|Snowflake",
-    "redis|Redis"
+    "redis|Redis",
+    "harvey|Harvey",
+    "cursor|Cursor",
+    "temporal|Temporal",
+    "writer|Writer"
   ],
   "workable_companies": [
     "apna|apna.co"
@@ -173,7 +182,20 @@
     "lowes|wd5|LWS_External_CS|Lowe's",
     "broadridge|wd5|Careers|Broadridge",
     "bakerhughes|wd5|BakerHughes|Baker Hughes",
-    "pwc|wd3|Global_Experienced_Careers|PwC"
+    "pwc|wd3|Global_Experienced_Careers|PwC",
+    "motorolasolutions|wd5|Careers|Motorola Solutions",
+    "ebay|wd5|apply|eBay",
+    "marvell|wd1|MarvellCareers|Marvell",
+    "crowdstrike|wd5|crowdstrikecareers|CrowdStrike",
+    "amat|wd1|External|Applied Materials",
+    "cisco|wd5|Cisco_Careers|Cisco",
+    "warnerbros|wd5|global|Warner Bros. Discovery",
+    "redhat|wd5|jobs|Red Hat",
+    "gartner|wd5|EXT|Gartner",
+    "boeing|wd1|EXTERNAL_CAREERS|Boeing",
+    "broadcom|wd1|External_Career|Broadcom",
+    "ciena|wd5|Careers|Ciena",
+    "blackrock|wd1|BlackRock_Professional|BlackRock"
   ],
   "remote_boards": {
     "enabled": true,

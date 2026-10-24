@@ -31,7 +31,8 @@ SKILL_PAGES = {"react-developer": ("React", "React"), "nodejs-developer": ("Node
 
 
 def _entry_level(j: Job) -> bool:
-    return not SENIOR_TITLE.search(j.title) and (j.extra.get("min_years") in (None, 0, 1, 2) or JUNIOR_TITLE.search(j.title))
+    """Open to someone with no experience: says so, or asks for none (see scorer.level)."""
+    return not SENIOR_TITLE.search(j.title) and j.extra.get("level") in ("intern", "fresher", "entry", "unstated")
 
 
 def categories() -> dict[str, dict]:

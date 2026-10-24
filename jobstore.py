@@ -10,7 +10,7 @@ import threading
 import time
 
 from db import conn, get_meta, set_meta
-from scorer import JUNIOR_TITLE, analyze, keep, location_ok
+from scorer import JUNIOR_TITLE, analyze, keep, location_ok, required_years
 from sources import Job, fetch_boards, fill_details, linkedin_fill_details, linkedin_search, log
 
 CLOSED_AFTER_HOURS = float(os.environ.get("CLOSED_AFTER_HOURS", "36"))
@@ -28,7 +28,9 @@ def _row_to_job(r) -> Job:
     j = Job(source=r["source"], id=r["id"], title=r["title"], company=r["company"],
             location=r["location"], url=r["url"], description=r["description"] or "",
             posted=r["posted"] or "", seniority=r["seniority"] or "",
-            extra={"skills": json.loads(r["skills"] or "[]"), "min_years": r["min_years"],
+            # Experience is re-read from the title + description on load, so parser fixes apply without a re-scrape.
+            extra={"skills": json.loads(r["skills"] or "[]"),
+                   "min_years": required_years(f"{r['title']}\n{r['description'] or ''}"),
                    "first_seen": r["first_seen"]})
     analyze(j)  # adds level + batch eligibility, which aren't stored
     return j
