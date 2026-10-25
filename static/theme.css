@@ -372,6 +372,12 @@ input[type=file][hidden]{display:none!important}
 .co-bar select.input{padding-block:10px;height:auto;line-height:1.5}
 .co-bar select.input{padding-block:10px;height:auto;line-height:1.5}
 
+/* 3D WebGL backdrop (gl.js): slow wireframe solids behind the page */
+#gl{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none;opacity:0;transition:opacity 1.2s ease}
+#gl.on{opacity:1}
+.view,.site-footer{position:relative;z-index:1}  /* content and its panels sit above the shapes */
+@media (max-width:700px){#gl{opacity:.7!important}}
+
 /* LaTeX builder */
 .seg{display:inline-flex;gap:4px;padding:4px;border:1px solid var(--line);border-radius:12px;background:var(--surface);margin-bottom:12px}
 .seg button{all:unset;cursor:pointer;padding:7px 14px;border-radius:9px;font-size:14px;font-weight:600;color:var(--mute)}
