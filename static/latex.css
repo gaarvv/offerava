@@ -6,11 +6,11 @@
 @font-face{font-family:"CMU Serif";font-style:italic;font-weight:700;font-display:swap;src:url("/static/fonts/cmu-serif-700-italic.woff2") format("woff2")}
 
 .tex-page{width:210mm;min-height:297mm;box-sizing:border-box;padding:.5in;background:#fff;color:#000;text-align:left;
-  font-family:"CMU Serif","Latin Modern Roman","Computer Modern Serif",Georgia,serif;font-size:10.95pt;line-height:1.22;
+  font-family:"CMU Serif","Latin Modern Roman","Computer Modern Serif",Georgia,serif;font-size:10.95pt;line-height:var(--fit-lh,1.22);
   font-kerning:normal;font-variant-ligatures:common-ligatures;text-rendering:optimizeLegibility;-webkit-font-smoothing:antialiased;
   overflow-wrap:break-word;position:relative}
 .tex-page *{box-sizing:border-box}
-.tex-body{position:relative}
+.tex-body{position:relative;zoom:var(--fit-z,1)}  /* --fit-*: TeX.fit()'s spacing dial, so one page is exactly full */
 .tex-page a{color:inherit;text-decoration:none}
 .tex-page .b{font-weight:700}
 .tex-page .i{font-style:italic}
@@ -34,7 +34,7 @@
 .tex-hline>span:empty{display:none}
 .tex-page-break{display:block;height:0;break-after:page;border-top:1px dashed #b9b9b9;margin:10pt -.5in}
 
-.tex-sec{font-weight:400;letter-spacing:0;margin:8.5pt 0 3.6pt;padding:0 0 1.6pt;
+.tex-sec{font-weight:400;letter-spacing:0;margin:calc(8.5pt * var(--fit-gap,1)) 0 calc(3.6pt * var(--fit-gap,1));padding:0 0 1.6pt;
   border-bottom:.4pt solid #000;line-height:1.15}
 .tex-body>.tex-sec:first-child{margin-top:0}
 .tex-subsec{font-weight:700;margin:6pt 0 2pt;line-height:1.2}
@@ -48,14 +48,17 @@
 .tex-list.d3:not(.nolabel)>li:not(.custom)::before{content:"∗"}
 ol.tex-list{list-style:decimal;padding-left:2.2em}
 ol.tex-list>li::before{content:none!important}
-.tex-list.d0.nolabel>li+li{margin-top:2pt}
-.tex-list.d1{margin:1.5pt 0 3.5pt;padding-left:1.62em}
-.tex-list.d1>li+li{margin-top:.6pt}
-.tex-list.d0>li>.tex-list.d1:last-child{margin-bottom:4pt}
+.tex-list.d0.nolabel>li+li{margin-top:calc(2pt * var(--fit-gap,1))}
+.tex-list.d0:not(.nolabel)>li+li{margin-top:calc((var(--fit-gap,1) - 1) * 3pt)}
+.tex-list.d1{margin:calc(1.5pt * var(--fit-gap,1)) 0 calc(3.5pt * var(--fit-gap,1));padding-left:1.62em}
+.tex-list.d1>li+li{margin-top:calc(.6pt * var(--fit-gap,1))}
+.tex-list.d1>li.custom{margin-left:-1.05em}  /* \item[] sub-heading (a project inside a job): sits where the bullets start */
+.tex-list.d1>li.custom:not(:first-child){margin-top:calc(2.5pt * var(--fit-gap,1))}
+.tex-list.d0>li>.tex-list.d1:last-child{margin-bottom:calc(4pt * var(--fit-gap,1))}
 
 .tex-tab{border-collapse:collapse;border-spacing:0;margin:0}
 .tex-tab,.tex-tab tr,.tex-tab td{border:0;background:none;box-shadow:none}
-.tex-tab td{padding:0;vertical-align:top;line-height:1.2}
+.tex-tab td{padding:0;vertical-align:top;line-height:calc(var(--fit-lh,1.22) - .02)}
 .tex-tab td.tex-r{text-align:right;white-space:nowrap;padding-left:1em}
 .tex-tab td.tex-c{text-align:center}
 .tex-tab td.tex-p{white-space:normal}

@@ -40,7 +40,9 @@ import fulfil
 import growth
 import jobstore
 import lifecycle
+import livesearch
 import payments
+import resumeai
 import roles
 from db import conn, ist_day, track
 from scorer import fits_experience, rank
@@ -53,6 +55,8 @@ FREE_ATS_PER_DAY = int(os.environ.get("FREE_ATS_PER_DAY", "3"))
 FREE_TAILORS = int(os.environ.get("FREE_TAILORS", "1"))       # lifetime trial of the Pro tailoring
 PRO_TAILORS_PER_DAY = int(os.environ.get("PRO_TAILORS_PER_DAY", "25"))  # cost guard
 FREE_MATCHES = int(os.environ.get("FREE_MATCHES", "10"))  # free plan: full details for the top N fitting jobs
+FREE_AI_PER_DAY = int(os.environ.get("FREE_AI_RESUMES_PER_DAY", "3"))   # AI-written resumes, reset at midnight IST
+PRO_AI_PER_DAY = int(os.environ.get("PRO_AI_RESUMES_PER_DAY", "25"))
 GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "")
 GOOGLE_CLIENT_SECRET = os.environ.get("GOOGLE_CLIENT_SECRET", "")
 TRACK_STATUSES = ("saved", "applied", "interview", "offer", "rejected")
@@ -224,6 +228,7 @@ def signup(body: SignupIn, request: Request, response: Response):
     except Exception:
         raise HTTPException(409, "An account with this email already exists")
     _start_session(response, uid)
+    _merge_guest(request, response, uid)
     track("signup", visitor=_visitor(request), user_id=uid)
     _send_verify(uid, email)
     return {"ok": True}
@@ -237,6 +242,7 @@ def login(body: LoginIn, request: Request, response: Response):
     if not row or not _check_pw(body.password, row["pw_hash"]):
         raise HTTPException(401, "Wrong email or password")
     _start_session(response, row["id"])
+    _merge_guest(request, response, row["id"])
     return {"ok": True}
 
 
@@ -244,8 +250,13 @@ def _google_redirect_uri() -> str:
     return f"{growth.SITE_URL}/api/auth/google/callback"
 
 
+def _safe_next(n: str) -> str:
+    """Where to land after signing in: only a page of this app (a hash route), never another site."""
+    return n if re.fullmatch(r"/#/[A-Za-z0-9/_?=&%.:+-]{0,300}", n or "") else ""
+
+
 @app.get("/api/auth/google")
-def google_start():
+def google_start(next: str = Query("", max_length=320)):
     """Step 1 of "Continue with Google": send the browser to Google's consent screen."""
     if not GOOGLE_CLIENT_ID:
         raise HTTPException(404, "Google sign-in isn't set up")
@@ -255,6 +266,8 @@ def google_start():
                    "scope": "openid email profile", "state": state, "prompt": "select_account"})
     resp = RedirectResponse(f"https://accounts.google.com/o/oauth2/v2/auth?{q}", status_code=302)
     resp.set_cookie("g_state", state, max_age=600, httponly=True, samesite="lax", secure=SECURE_COOKIES, path="/")
+    if _safe_next(next):
+        resp.set_cookie("g_next", _safe_next(next), max_age=600, httponly=True, samesite="lax", secure=SECURE_COOKIES, path="/")
     return resp
 
 
@@ -289,16 +302,22 @@ def google_callback(request: Request, code: str = "", state: str = "", error: st
     else:
         uid = row["id"]
         db.execute("UPDATE users SET google_sub=?, verified=1 WHERE id=?", (sub, uid))
-    resp = RedirectResponse("/#/matches" + ("?welcome=1" if new else ""), status_code=302)
+    resp = RedirectResponse(_safe_next(request.cookies.get("g_next", "")) or "/#/jobs", status_code=302)
     resp.delete_cookie("g_state", path="/")
+    resp.delete_cookie("g_next", path="/")
     _start_session(resp, uid)
+    _merge_guest(request, resp, uid)
     return resp
 
 
 @app.get("/api/config")
 def public_config():
-    """What the logged-out UI needs to know: which sign-in options exist."""
-    return {"google": bool(GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET)}
+    """What the logged-out UI needs to know: sign-in options, where jobs come from, the choices on the search form."""
+    return {"google": bool(GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET), "sources": livesearch.enabled_sources(),
+            "companies": len({j.company for j in jobstore.pool_all() if j.source not in livesearch.LIVE_SOURCES}),
+            "cities": list(livesearch.CITIES),
+            "experience": livesearch.EXPERIENCE, "writer": resumeai.ai_enabled(),
+            "limits": {"free_ai": FREE_AI_PER_DAY, "pro_ai": PRO_AI_PER_DAY}}
 
 
 @app.post("/api/logout")
@@ -469,19 +488,22 @@ def settings(body: SettingsIn, user=Depends(current_user)):
 
 
 # ----------------------------------------------------------------------------- resume
-def _save_resume(user_id: int, filename: str, text: str, builder: str | None = None) -> list[str]:
+BUILDER_FILES = ("LaTeX resume (OfferOrbit)", "Resume Fix")  # resumes made in the builder rather than uploaded
+
+
+def _save_resume(user_id: int, filename: str, text: str, builder: str | None = None, parsed: str | None = None) -> list[str]:
     skills = sorted(extract_skills(text))
     db = conn()
-    db.execute("""INSERT INTO resumes(user_id, filename, text, skills, builder, updated) VALUES(?,?,?,?,?,?)
+    db.execute("""INSERT INTO resumes(user_id, filename, text, skills, builder, updated, parsed) VALUES(?,?,?,?,?,?,?)
                   ON CONFLICT(user_id) DO UPDATE SET filename=excluded.filename, text=excluded.text,
-                  skills=excluded.skills, updated=excluded.updated,
+                  skills=excluded.skills, updated=excluded.updated, parsed=excluded.parsed,
                   builder=COALESCE(excluded.builder, resumes.builder)""",
-               (user_id, filename, text, json.dumps(skills), builder, time.time()))
+               (user_id, filename, text, json.dumps(skills), builder, time.time(), parsed))
     return skills
 
 
-@app.post("/api/resume")
-async def upload_resume(file: UploadFile = File(...), user=Depends(current_user)):
+async def _read_upload(file: UploadFile) -> str:
+    """The text of an uploaded PDF, DOCX or TXT resume, or a 4xx that says what's wrong."""
     data = await file.read(MAX_UPLOAD + 1)
     if len(data) > MAX_UPLOAD:
         raise HTTPException(413, "File too large (max 4 MB)")
@@ -489,10 +511,12 @@ async def upload_resume(file: UploadFile = File(...), user=Depends(current_user)
     try:
         if name.endswith(".pdf"):
             from pypdf import PdfReader
-            text = "\n".join(p.extract_text() or "" for p in PdfReader(io.BytesIO(data)).pages)
+            text = resumeai.clean_pdf_text("\n".join(p.extract_text() or "" for p in PdfReader(io.BytesIO(data)).pages))
         elif name.endswith(".docx"):
             from docx import Document
-            text = "\n".join(p.text for p in Document(io.BytesIO(data)).paragraphs)
+            doc = Document(io.BytesIO(data))
+            text = "\n".join([p.text for p in doc.paragraphs] +
+                             [c.text for t in doc.tables for row in t.rows for c in row.cells])
         elif name.endswith(".txt"):
             text = data.decode("utf-8", errors="ignore")
         else:
@@ -503,6 +527,12 @@ async def upload_resume(file: UploadFile = File(...), user=Depends(current_user)
         raise HTTPException(400, "Couldn't read that file. Try exporting it as PDF again.")
     if len(text.strip()) < 50:
         raise HTTPException(400, "That file has almost no text (scanned image?). Upload a text-based PDF.")
+    return text
+
+
+@app.post("/api/resume")
+async def upload_resume(file: UploadFile = File(...), user=Depends(current_user)):
+    text = await _read_upload(file)
     skills = _save_resume(user["id"], file.filename or "resume", text)
     track("resume_upload", user_id=user["id"])
     return {"skills": skills}
@@ -553,6 +583,514 @@ def put_builder(body: BuilderIn, user=Depends(current_user)):
                        (user["id"], raw, time.time()))
         skills = None
     return {"ok": True, "skills": skills}
+
+
+# ----------------------------------------------------------------------------- the search flow: visitors and accounts
+# Anyone can upload a resume, say what they want and see scored jobs without an account: a "gid" cookie keeps their
+# resume and search in the guests table. Signing up or in moves all of it onto the account (_merge_guest).
+GUEST_DAYS = 30
+
+
+def _guest(request: Request, response: Response | None = None, create: bool = False):
+    t = request.cookies.get("gid", "")
+    if t:
+        row = conn().execute("SELECT * FROM guests WHERE token=?", (_tok_hash(t),)).fetchone()
+        if row:
+            return row
+    if not create or response is None:
+        return None
+    t = secrets.token_urlsafe(32)
+    now = time.time()
+    conn().execute("INSERT INTO guests(token, created, updated, prefs) VALUES(?,?,?,?)", (_tok_hash(t), now, now, "{}"))
+    response.set_cookie("gid", t, max_age=GUEST_DAYS * 86400, httponly=True, samesite="lax", secure=SECURE_COOKIES, path="/")
+    return conn().execute("SELECT * FROM guests WHERE token=?", (_tok_hash(t),)).fetchone()
+
+
+def _merge_guest(request: Request, response: Response, uid: int) -> None:
+    """A visitor who just signed up or in: their uploaded resume and search become the account's."""
+    g = _guest(request)
+    if not g:
+        return
+    db = conn()
+    if g["text"]:
+        r = db.execute("SELECT updated, text FROM resumes WHERE user_id=?", (uid,)).fetchone()
+        if not r or not (r["text"] or "").strip() or (r["updated"] or 0) < (g["updated"] or 0):
+            _save_resume(uid, g["filename"] or "resume", g["text"], parsed=g["parsed"])
+    gp = json.loads(g["prefs"] or "{}")
+    if gp.get("titles"):
+        u = db.execute("SELECT prefs FROM users WHERE id=?", (uid,)).fetchone()
+        prefs = {**json.loads(u["prefs"] or "{}"), **{k: gp[k] for k in ("titles", "cities", "work", "search") if k in gp}}
+        db.execute("UPDATE users SET prefs=?, yoe=? WHERE id=?", (json.dumps(prefs), gp.get("yoe", 0), uid))
+    db.execute("DELETE FROM guests WHERE token=?", (g["token"],))
+    response.delete_cookie("gid", path="/")
+
+
+class Actor:
+    """Whoever is using the search flow: an account (kind "user") or a visitor (kind "guest")."""
+
+    def __init__(self, kind: str, row):
+        self.kind, self.row = kind, row
+
+    @property
+    def user(self):
+        return self.row if self.kind == "user" else None
+
+    def prefs_raw(self) -> dict:
+        return json.loads(self.row["prefs"] or "{}")
+
+    def prefs(self) -> dict | None:
+        p = self.prefs_raw()
+        if not p.get("titles"):
+            return None
+        return livesearch.clean_prefs({**p, "yoe": self.row["yoe"] if self.kind == "user" else p.get("yoe", 0)})
+
+    def save_prefs(self, p: dict, search_key: str | None = None) -> None:
+        raw = {**self.prefs_raw(), "titles": p["titles"], "cities": p["cities"], "work": p["work"]}
+        if search_key is not None:
+            raw["search"] = search_key
+        if self.kind == "user":
+            conn().execute("UPDATE users SET prefs=?, yoe=? WHERE id=?", (json.dumps(raw), p["yoe"], self.row["id"]))
+        else:
+            raw["yoe"] = p["yoe"]
+            conn().execute("UPDATE guests SET prefs=?, updated=? WHERE token=?", (json.dumps(raw), time.time(), self.row["token"]))
+
+    def resume(self) -> dict | None:
+        """{"filename", "text", "skills", "parsed", "builder", "updated"} or None."""
+        if self.kind == "user":
+            r = conn().execute("SELECT filename, text, skills, parsed, builder, updated FROM resumes WHERE user_id=?",
+                               (self.row["id"],)).fetchone()
+        else:
+            r = self.row if self.row["text"] else None
+        if not r or not (r["text"] or "").strip():
+            return None
+        return {"filename": r["filename"] or "resume", "text": r["text"], "skills": set(json.loads(r["skills"] or "[]")),
+                "parsed": json.loads(r["parsed"]) if r["parsed"] else None,
+                "builder": json.loads(r["builder"]) if self.kind == "user" and r["builder"] else None,
+                "updated": r["updated"]}
+
+
+def _actor(request: Request, response: Response | None = None, create: bool = False) -> Actor | None:
+    u = _maybe_user(request)
+    if u:
+        return Actor("user", u)
+    g = _guest(request, response, create)
+    return Actor("guest", g) if g else None
+
+
+def _ist_day_start(now: float | None = None) -> float:
+    now = time.time() if now is None else now
+    return (now + 19800) // 86400 * 86400 - 19800
+
+
+def _ai_usage(user) -> dict:
+    """AI resumes written today (IST): the free plan gets FREE_AI_PER_DAY, Pro PRO_AI_PER_DAY; both reset at midnight."""
+    if not user:
+        return {"signed_in": False, "used": 0, "limit": FREE_AI_PER_DAY, "left": 0, "pro": False,
+                "resets_at": _ist_day_start() + 86400}
+    start = _ist_day_start()
+    used = conn().execute("SELECT COUNT(*) FROM ai_resumes WHERE user_id=? AND created>=? AND status!='failed'",
+                          (user["id"], start)).fetchone()[0]
+    limit = PRO_AI_PER_DAY if is_pro(user) else FREE_AI_PER_DAY
+    return {"signed_in": True, "used": used, "limit": limit, "left": max(0, limit - used), "pro": is_pro(user),
+            "resets_at": start + 86400}
+
+
+def _understood(res: dict | None) -> dict | None:
+    if not res:
+        return None
+    p = res["parsed"] or {}
+    if not p.get("titles"):
+        p = {**p, "titles": resumeai.suggest_titles((res.get("builder") or {}), res["skills"])}
+    return {"filename": res["filename"], "skills": sorted(res["skills"]), "titles": p.get("titles") or [],
+            "yoe": p.get("yoe"), "note": p.get("note", ""), "cities": p.get("cities") or [], "ai": bool(p.get("ai")),
+            "name": ((p.get("resume") or res.get("builder") or {}).get("basics") or {}).get("name", ""),
+            "name_editable": bool(p.get("resume")), "updated": res["updated"]}
+
+
+@app.get("/api/profile")
+def profile(request: Request):
+    """Where this visitor or account is in the flow: resume, what we understood, search preferences, AI allowance."""
+    a = _actor(request)
+    res = a.resume() if a else None
+    p = a.prefs() if a else None
+    key = a.prefs_raw().get("search") if a else None
+    s = conn().execute("SELECT created, sources FROM searches WHERE key=?", (key,)).fetchone() if key else None
+    return {"signed_in": bool(a and a.user), "resume": _understood(res), "prefs": p,
+            "search": {"key": key, "created": s["created"], "sources": json.loads(s["sources"] or "{}")} if s else None,
+            "ai": _ai_usage(a.user if a else None)}
+
+
+@app.post("/api/profile/resume")
+async def profile_resume(request: Request, response: Response, file: UploadFile = File(...)):
+    """Step one for everyone: upload a resume; we read it and suggest titles, experience and cities."""
+    _rate_limit(f"upload:{request.client.host if request.client else ''}", limit=12, window=600)
+    text = await _read_upload(file)
+    u = resumeai.understand(text)
+    parsed = json.dumps(u)
+    a = _actor(request, response, create=True)
+    if a.kind == "user":
+        _save_resume(a.row["id"], file.filename or "resume", text, parsed=parsed)
+        track("resume_upload", user_id=a.row["id"])
+    else:
+        conn().execute("UPDATE guests SET filename=?, text=?, skills=?, parsed=?, updated=? WHERE token=?",
+                       ((file.filename or "resume")[:200], text, json.dumps(u["skills"]), parsed, time.time(), a.row["token"]))
+        track("resume_upload", visitor=_visitor(request), utm="guest")
+    return {"resume": _understood({"filename": file.filename or "resume", "text": text, "skills": set(u["skills"]),
+                                   "parsed": u, "updated": time.time()})}
+
+
+class NameIn(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+
+
+@app.patch("/api/profile/name")
+def profile_name(body: NameIn, request: Request):
+    """Correct the name we read from the resume (PDFs set in small caps often come out split: "GAR V SHRIV ASTA V A").
+    AI resumes copy the name from here."""
+    a = _actor(request)
+    res = a.resume() if a else None
+    if not res or not res["parsed"] or not res["parsed"].get("resume"):
+        raise HTTPException(400, "Upload your resume first")
+    p = res["parsed"]
+    p["resume"].setdefault("basics", {})["name"] = body.name.strip()
+    if a.kind == "user":
+        conn().execute("UPDATE resumes SET parsed=? WHERE user_id=?", (json.dumps(p), a.row["id"]))
+    else:
+        conn().execute("UPDATE guests SET parsed=? WHERE token=?", (json.dumps(p), a.row["token"]))
+    return {"ok": True}
+
+
+class PrefsIn(BaseModel):
+    titles: list[str] = Field(max_length=livesearch.MAX_TITLES)
+    yoe: float = Field(ge=0, le=40)
+    cities: list[str] = Field(default_factory=list, max_length=12)
+    work: list[str] = Field(default_factory=list, max_length=3)
+
+
+@app.put("/api/profile/prefs")
+def profile_prefs(body: PrefsIn, request: Request, response: Response):
+    p = livesearch.clean_prefs(body.model_dump())
+    if not p["titles"]:
+        raise HTTPException(400, "Add at least one job title")
+    a = _actor(request, response, create=True)
+    a.save_prefs(p)
+    return {"prefs": p}
+
+
+class SearchIn(BaseModel):
+    fresh: bool = False   # search again even if this search ran in the last few hours
+
+
+@app.post("/api/search")
+def run_search(body: SearchIn, request: Request, response: Response):
+    """Search the job sites and the company-board pool for this person's preferences, then score every result."""
+    a = _actor(request, response)
+    if not a or not a.resume():
+        raise HTTPException(400, "Upload your resume first")
+    p = a.prefs()
+    if not p:
+        raise HTTPException(400, "Choose the job titles you want first")
+    key = livesearch.prefs_key(p)
+    db = conn()
+    row = db.execute("SELECT created FROM searches WHERE key=?", (key,)).fetchone()
+    if body.fresh or not row or time.time() - row["created"] > livesearch.SEARCH_TTL:
+        _rate_limit(f"search:{request.client.host if request.client else ''}", limit=15, window=600)
+        jobs, status = livesearch.search(p, budget=22.0 if ON_VERCEL else 26.0)
+        jobstore.save_live(jobs)
+        db.execute("""INSERT INTO searches(key, prefs, created, sources, jobs) VALUES(?,?,?,?,?)
+                      ON CONFLICT(key) DO UPDATE SET prefs=excluded.prefs, created=excluded.created,
+                      sources=excluded.sources, jobs=excluded.jobs""",
+                   (key, json.dumps(p), time.time(), json.dumps(status), json.dumps([livesearch.pack(j) for j in jobs])))
+    a.save_prefs(p, search_key=key)
+    track("search", user_id=a.user["id"] if a.user else None, visitor=_visitor(request), path=",".join(p["titles"])[:200])
+    return _results(a, key, p)
+
+
+@app.get("/api/results")
+def results(request: Request):
+    a = _actor(request)
+    if not a or not a.resume():
+        return {"need": "resume"}
+    p = a.prefs()
+    if not p:
+        return {"need": "prefs"}
+    key = a.prefs_raw().get("search")
+    if not key or key != livesearch.prefs_key(p):
+        return {"need": "search"}
+    return _results(a, key, p)
+
+
+def _results(a: Actor, key: str, p: dict) -> dict:
+    row = conn().execute("SELECT created, sources, jobs FROM searches WHERE key=?", (key,)).fetchone()
+    if not row:
+        return {"need": "search"}
+    t0 = time.perf_counter()
+    found: dict[str, object] = {}
+    for j in [livesearch.unpack(d) for d in json.loads(row["jobs"] or "[]")] + livesearch.from_pool(jobstore.pool_all(), p):
+        k = livesearch.dedupe_key(j)
+        found[k] = livesearch._better(found[k], j) if k in found else j
+    res = a.resume()
+    text, skills, yoe = res["text"], res["skills"], p["yoe"]
+    tracked = {}
+    if a.user:
+        tracked = {r["job_key"]: r["status"] for r in conn().execute(
+            "SELECT job_key, status FROM tracker WHERE user_id=?", (a.user["id"],))}
+    out = []
+    for j in found.values():
+        s = resumeai.score(text, skills, yoe, j)
+        pot = resumeai.potential(text, skills, yoe, j, s)
+        out.append({"key": j.key, "title": j.title, "company": j.company, "location": j.location, "url": j.url,
+                    "posted": (j.posted or "")[:10], "source": livesearch.source_label(j),
+                    "work": j.extra.get("workplace") or livesearch.workplace(j), "salary": j.extra.get("salary", ""),
+                    "min_years": j.extra.get("min_years"), "level": j.extra.get("level", ""),
+                    "exp_ok": livesearch.exp_ok(j, yoe), "partial": bool(j.extra.get("partial")),
+                    "score": s["score"], "parts": s["parts"], "matched": s["matched"], "missing": s["missing"],
+                    "potential": pot["score"], "potential_parts": pot["parts"], "can_add": pot["can_add"],
+                    "cities": livesearch.city_of(j.location), "status": tracked.get(j.key, "")})
+    out.sort(key=lambda r: r["posted"] or "", reverse=True)
+    out.sort(key=lambda r: -r["score"])
+    sources: dict[str, int] = defaultdict(int)
+    for r in out:
+        sources[r["source"]] += 1
+    return {"prefs": p, "key": key, "created": row["created"], "status": json.loads(row["sources"] or "{}"),
+            "jobs": out[:400], "total": len(out), "fits": sum(1 for r in out if r["exp_ok"]),
+            "by_source": dict(sorted(sources.items(), key=lambda kv: -kv[1])),
+            "resume": {"filename": res["filename"], "skills": len(skills)}, "ai": _ai_usage(a.user),
+            "ms": round((time.perf_counter() - t0) * 1000)}
+
+
+# ----------------------------------------------------------------------------- AI resume for one job
+class AiResumeIn(BaseModel):
+    job_key: str = Field(max_length=300)
+    jd: str = Field(default="", max_length=30000)   # the full posting, pasted, when the job site only lists skills
+
+
+def _base_resume(user_id: int, res: dict) -> dict:
+    """The resume to tailor, in the builder's shape: the builder's own fields when the current resume was made there
+    (and not hand-edited as LaTeX), otherwise the uploaded file as we read it."""
+    b = res.get("builder") or {}
+    if res["filename"] in BUILDER_FILES and b and not b.get("tex"):
+        return {k: b.get(k) for k in ("basics", "summary", "experience", "projects", "education", "skills", "extras") if k in b}
+    if res["parsed"] and res["parsed"].get("resume"):
+        return res["parsed"]["resume"]
+    u = resumeai.understand(res["text"])  # resumes uploaded before this was built, or LaTeX edited by hand
+    conn().execute("UPDATE resumes SET parsed=? WHERE user_id=?", (json.dumps(u), user_id))
+    return u["resume"]
+
+
+def _with_description(j):
+    """A live-search job whose description wasn't fetched during the search: fetch it now and keep it."""
+    if livesearch.fill_now(j):
+        jobstore.save_live([j])
+    return j
+
+
+def _job_for(key: str, jd: str):
+    """The job, with a pasted description standing in for a short one from the job site."""
+    j = jobstore.get(key)
+    if not j:
+        raise HTTPException(404, "This job has closed or was removed from its board")
+    j = _with_description(j)
+    if len(jd.strip()) >= 200 and len(jd.strip()) > len(j.description or ""):
+        from sources import Job
+        j = Job(source=j.source, id=j.id, title=j.title, company=j.company, location=j.location, url=j.url,
+                description=jd.strip(), posted=j.posted, seniority=j.seniority,
+                extra={k: v for k, v in j.extra.items() if k not in ("skills", "level", "batches")})
+        livesearch.finish(j)
+    return j
+
+
+def _ai_row(rid: int, user) -> dict:
+    r = conn().execute("SELECT * FROM ai_resumes WHERE id=? AND user_id=?", (rid, user["id"])).fetchone()
+    if not r:
+        raise HTTPException(404, "That resume isn't in your account")
+    return dict(r)
+
+
+def _ai_view(r: dict, user) -> dict:
+    d, x = json.loads(r["data"] or "{}"), json.loads(r["extra"] or "{}")
+    return {"id": r["id"], "job_key": r["job_key"], "title": r["title"], "company": r["company"], "created": r["created"],
+            "stage": r["stage"], "of": len(resumeai.PASSES) if x.get("ai") else 1, "status": r["status"],
+            "stages": [label for _, label in resumeai.PASSES] if x.get("ai") else ["Tailored without the AI writer"],
+            "resume": d.get("resume"), "base": d.get("base"), "changes": x.get("changes", []), "to_fill_in": x.get("to_fill_in", []),
+            "flags": x.get("flags", []), "referral": x.get("referral", ""), "email": x.get("email", ""),
+            "score_before": r["score_before"], "score_after": r["score_after"], "potential": x.get("potential"),
+            "parts_before": x.get("parts_before"), "parts_after": x.get("parts_after"), "ai": bool(x.get("ai")),
+            "error": x.get("error", ""), "url": x.get("url", ""), "location": x.get("location", ""),
+            "used_jd": bool(x.get("used_jd")), "fit": x.get("fit", ""), "fit_passes": x.get("fit_passes", 0),
+            "usage": _ai_usage(user)}
+
+
+def _finish_scores(doc: dict, job, yoe: float) -> tuple[int, dict]:
+    text = resumeai.to_text(resumeai.from_builder(doc))
+    s = resumeai.score(text, extract_skills(text), yoe, job)
+    return s["score"], s["parts"]
+
+
+@app.post("/api/ai-resume")
+def ai_resume_start(body: AiResumeIn, request: Request, user=Depends(current_user)):
+    """Start an AI resume for one job. Writes the first draft now; the client then asks for each polishing pass."""
+    use = _ai_usage(user)
+    if use["left"] <= 0:
+        when = "at midnight"
+        if use["pro"]:
+            raise HTTPException(429, f"That's all {use['limit']} AI resumes for today. More {when}.")
+        raise HTTPException(402, f"You've used today's {use['limit']} free AI resumes. Pro writes up to {PRO_AI_PER_DAY} a day, "
+                                 f"or come back {when}.")
+    _rate_limit(f"ai:{user['id']}", limit=6, window=120)
+    res = Actor("user", user).resume()
+    if not res:
+        raise HTTPException(400, "Add your resume first")
+    j = _job_for(body.job_key, body.jd)
+    base = _base_resume(user["id"], res)
+    yoe = float(user["yoe"] or 0)
+    before = resumeai.score(res["text"], res["skills"], yoe, j)
+    pot = resumeai.potential(res["text"], res["skills"], yoe, j, before)
+    jd = j.description or f"{j.title} at {j.company}."
+    have, missing, allowed = before["matched"], before["missing"], pot["can_add"]
+    x = {"ai": resumeai.ai_enabled(), "potential": pot["score"], "parts_before": before["parts"], "url": j.url,
+         "location": j.location, "used_jd": len(body.jd.strip()) >= 200, "jd": jd[:30000], "allowed": allowed,
+         "have": have, "missing": [m for m in missing if m not in allowed]}
+    now = time.time()
+    try:
+        if x["ai"]:
+            out = resumeai.write_pass("draft", res["text"], base, j, jd, allowed, have, x["missing"], None, [])
+        else:
+            out = resumeai.quick_tailor(base, res["text"], j)
+    except Exception as e:  # nothing is counted against the allowance when the first draft fails
+        log(f"ai resume draft failed for user {user['id']}: {e!r}")
+        raise HTTPException(502, "The AI writer couldn't start this one. Try again in a minute.")
+    doc, problems, flags = resumeai.guard(out["resume"], base, res["text"], j)
+    x.update(changes=out["changes"], to_fill_in=out["to_fill_in"], flags=flags, problems=problems)
+    done = not x["ai"]
+    after, parts_after = _finish_scores(doc, j, yoe)
+    x["parts_after"] = parts_after
+    rid = conn().execute(
+        "INSERT INTO ai_resumes(user_id, job_key, title, company, created, updated, stage, status, data, score_before, "
+        "score_after, extra) VALUES(?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id",
+        (user["id"], j.key, j.title, j.company, now, now, 1, "done" if done else "running",
+         json.dumps({"resume": doc, "base": base}), before["score"], after, json.dumps(x))).fetchone()[0]
+    track("ai_resume", user_id=user["id"], path=j.key[:200], utm="ai" if x["ai"] else "rules")
+    return _ai_view(_ai_row(rid, user), user)
+
+
+class NextIn(BaseModel):
+    finish: bool = False   # stop polishing and keep the current version (after a pass keeps failing)
+
+
+@app.post("/api/ai-resume/{rid}/next")
+def ai_resume_next(rid: int, body: NextIn, user=Depends(current_user)):
+    """Run the next polishing pass: recruiter review, then keywords and format, then the fact check."""
+    r = _ai_row(rid, user)
+    if r["status"] == "done":
+        return _ai_view(r, user)
+    db = conn()
+    # One pass at a time: a second click (or tab) waits for the first instead of paying for the pass twice.
+    took = db.execute("UPDATE ai_resumes SET status='busy', updated=? WHERE id=? AND (status='running' OR "
+                      "(status='busy' AND updated<?)) RETURNING id", (time.time(), rid, time.time() - 290)).fetchone()
+    if not took:
+        raise HTTPException(409, "This resume is being polished right now")
+    d, x = json.loads(r["data"]), json.loads(r["extra"] or "{}")
+    stage = r["stage"]
+    j = _job_for(r["job_key"], x.get("jd", "") if x.get("used_jd") else "")
+    res = Actor("user", user).resume()
+    yoe = float(user["yoe"] or 0)
+    status = "running"
+    if body.finish or stage >= len(resumeai.PASSES):
+        status = "done"
+    else:
+        name = resumeai.PASSES[stage][0]
+        try:
+            out = resumeai.write_pass(name, res["text"], d["base"], j, x.get("jd") or j.description or "", x.get("allowed", []),
+                                      x.get("have", []), x.get("missing", []), d["resume"], x.get("problems", []),
+                                      outreach=is_pro(user))
+            doc, problems, flags = resumeai.guard(out["resume"], d["base"], res["text"], j)
+            d["resume"] = doc
+            x.update(changes=out["changes"] or x.get("changes", []), to_fill_in=out["to_fill_in"], flags=flags,
+                     problems=problems, error="")
+            if name == "facts" and out.get("referral_message"):
+                x.update(referral=out.get("referral_message", ""),
+                         email=f"Subject: {out.get('cold_email_subject', '')}\n\n{out.get('cold_email', '')}".strip())
+            stage += 1
+            if stage >= len(resumeai.PASSES):
+                status = "done"
+        except Exception as e:  # keep the last good version; the client can retry or finish with it
+            log(f"ai resume pass {name} failed for {rid}: {e!r}")
+            x["error"] = "This pass didn’t go through. Try it again, or keep the version you have."
+    after, x["parts_after"] = _finish_scores(d["resume"], j, yoe)
+    db.execute("UPDATE ai_resumes SET stage=?, status=?, data=?, extra=?, score_after=?, updated=? WHERE id=?",
+               (stage, status, json.dumps(d), json.dumps(x), after, time.time(), rid))
+    return _ai_view(_ai_row(rid, user), user)
+
+
+class FitIn(BaseModel):
+    status: str = Field(pattern=r"^(ok|long|short)$")   # what TeX.fit() measured in the browser
+    lines: int = Field(default=0, ge=0, le=80)
+    t: float = Field(default=0, ge=-1, le=1)
+    lh: float = Field(default=1.22, ge=1.0, le=1.6)
+    gap: float = Field(default=1, ge=0.3, le=2.5)
+    z: float = Field(default=1, ge=0.9, le=1.1)
+
+
+FIT_PASSES = 2
+
+
+@app.post("/api/ai-resume/{rid}/fit")
+def ai_resume_fit(rid: int, body: FitIn, user=Depends(current_user)):
+    """Make a finished resume fill exactly one page. The browser typesets it and reports: "ok" with the spacing that
+    fills the page (saved with the resume, so the PDF matches), or "long"/"short" by so many lines, which runs a
+    trim or fill pass (the AI writer, or the rules) and sends the new version back to be measured again."""
+    r = _ai_row(rid, user)
+    if r["status"] != "done":
+        raise HTTPException(409, "Finish writing this resume first")
+    d, x = json.loads(r["data"]), json.loads(r["extra"] or "{}")
+    spacing = {"t": body.t, "lh": body.lh, "gap": body.gap, "z": body.z}
+    passes = x.get("fit_passes", 0)
+    if body.status == "ok" or passes >= FIT_PASSES:
+        d["resume"]["fit"] = spacing
+        if body.status == "short" and body.lines >= 3:
+            note = "Your resume has less to say than a page holds. Add a project, a role or achievements to fill it."
+            x["to_fill_in"] = [f for f in x.get("to_fill_in", []) if f != note] + [note]
+        x["fit"] = body.status
+    else:
+        _rate_limit(f"fit:{user['id']}", limit=10, window=120)
+        j = _job_for(r["job_key"], x.get("jd", "") if x.get("used_jd") else "")
+        res = Actor("user", user).resume()
+        try:
+            if x.get("ai"):
+                out = resumeai.fit_pass(body.status, body.lines, res["text"], d["base"], j, x.get("jd") or j.description or "",
+                                        x.get("allowed", []), x.get("have", []), x.get("missing", []), d["resume"])
+                doc = out["resume"]
+            else:
+                doc = resumeai.rule_fit(body.status, body.lines, d["resume"], d["base"], j)
+            doc, problems, flags = resumeai.guard(doc, d["base"], res["text"], j)
+        except Exception as e:  # keep the version they have; it's still a good resume, just not page-exact yet
+            log(f"ai resume fit failed for {rid}: {e!r}")
+            d["resume"]["fit"] = spacing
+            x["fit_passes"] = FIT_PASSES
+        else:
+            d["resume"] = doc
+            note = ("Cut the points this job cares least about so it fits exactly one page." if body.status == "long"
+                    else "Brought back points from your original that fit this job, to fill the page.")
+            x.update(fit_passes=passes + 1, flags=sorted(set(x.get("flags", [])) | set(flags)),
+                     changes=[c for c in x.get("changes", []) if c != note] + [note])
+    after, x["parts_after"] = _finish_scores(d["resume"], _job_for(r["job_key"], x.get("jd", "") if x.get("used_jd") else ""),
+                                             float(user["yoe"] or 0))
+    conn().execute("UPDATE ai_resumes SET data=?, extra=?, score_after=?, updated=? WHERE id=?",
+                   (json.dumps(d), json.dumps(x), after, time.time(), rid))
+    return _ai_view(_ai_row(rid, user), user)
+
+
+@app.get("/api/ai-resume/{rid}")
+def ai_resume_get(rid: int, user=Depends(current_user)):
+    return _ai_view(_ai_row(rid, user), user)
+
+
+@app.get("/api/ai-resumes")
+def ai_resume_list(user=Depends(current_user)):
+    rows = conn().execute("SELECT id, job_key, title, company, created, stage, status, score_before, score_after FROM "
+                          "ai_resumes WHERE user_id=? AND status!='failed' ORDER BY created DESC LIMIT 100", (user["id"],))
+    return {"items": [dict(r) for r in rows], "usage": _ai_usage(user)}
 
 
 # ----------------------------------------------------------------------------- matches
@@ -740,38 +1278,67 @@ def _city(loc: str) -> list[str]:
     return out
 
 
+def _places(j) -> list[str]:
+    """The search flow's place names for a job: its cities (Delhi NCR covers Noida and Gurugram), plus Remote."""
+    if "_places" not in j.extra:  # pool jobs live until the next refresh, so this is worked out once per job
+        out = livesearch.city_of(j.location)
+        if (j.extra.get("workplace") or livesearch.workplace(j)) == "remote":
+            out.append("Remote")
+        j.extra["_places"] = out
+    return j.extra["_places"]
+
+
+def _tracked_jobs():
+    """Jobs from the companies we track ourselves (career sites and job boards), not other people's live searches."""
+    return [j for j in jobstore.pool_all() if j.source not in livesearch.LIVE_SOURCES]
+
+
 @app.get("/api/companies")
-def company_search(request: Request, q: str = Query("", max_length=80), loc: str = Query("", max_length=40)):
-    """Every company we track live (with open jobs in that city) plus top employers we can't scrape."""
+def company_search(request: Request, q: str = Query("", max_length=80), loc: str = Query("", max_length=40),
+                   cat: str = Query("", max_length=40)):
+    """Every company we track live (with its open jobs in a place) plus top employers we can't read, by category."""
     _rate_limit(f"companies:{request.client.host if request.client else ''}", limit=120, window=60)
     d = companies.directory(CFG)
     counts: dict[str, dict] = {}
-    for j in jobstore.pool():
-        c = counts.setdefault(companies.key(j.company), {"all": 0, "here": 0, "fresher": 0})
+    places: dict[str, int] = defaultdict(int)
+    for j in _tracked_jobs():
+        k = companies.key(j.company)
+        c = counts.setdefault(k, {"all": 0, "here": 0, "fresher": 0})
         c["all"] += 1
-        if not loc or loc in _city(j.location):
+        here = _places(j)
+        for pl in here:
+            places[pl] += 1
+        if not loc or loc in here:
             c["here"] += 1
             c["fresher"] += j.extra.get("level") in ("intern", "fresher")
-        d.setdefault(companies.key(j.company), {"name": j.company, "careers": "", "kind": "Tracked live", "tracked": True})
+        d.setdefault(k, {"name": j.company, "careers": "", "kind": "Tracked live", "tracked": True})
     qk = companies.key(q)
-    rows = []
+    rows, cats = [], defaultdict(int)
     for k, c in d.items():
         if qk and qk not in k and not any(w.startswith(qk) for w in k.split()):
             continue
         n = counts.get(k, {"all": 0, "here": 0, "fresher": 0})
-        rows.append({**c, "jobs": n["here"], "jobs_all": n["all"], "fresher_jobs": n["fresher"]})
+        row = {**c, "category": companies.category(c["name"], c.get("kind", "")), "jobs": n["here"], "jobs_all": n["all"],
+               "fresher_jobs": n["fresher"]}
+        cats[row["category"]] += 1
+        if cat and row["category"] != cat:
+            continue
+        rows.append(row)
     # Openings here first, then big employers with their own careers sites, then tracked ones with nothing here.
     rows.sort(key=lambda r: (0 if r["jobs"] else 2 if r["tracked"] else 1, -r["jobs"], r["name"].lower()))
     if qk:
         track("company_search", path=q[:80], utm=loc)
-    return {"companies": rows[:400], "query": q, "loc": loc, "matched": len(rows)}
+    return {"companies": rows[:400], "query": q, "loc": loc, "cat": cat, "matched": len(rows),
+            "places": [{"name": c, "jobs": places.get(c, 0)} for c in ["Remote", *livesearch.CITIES]],
+            "categories": [{"name": c, "companies": cats.get(c, 0)} for c in companies.CATEGORIES if cats.get(c)],
+            "tracked": sum(1 for r in d.values() if r["tracked"] and counts.get(companies.key(r["name"]), {}).get("all"))}
 
 
 @app.get("/api/companies/jobs")
 def company_jobs(request: Request, name: str = Query(max_length=80), loc: str = Query("", max_length=40)):
-    """Open jobs at one company, in one city if given, with the experience each asks for."""
+    """Open jobs at one company, in one place if given, with the experience each asks for."""
     k = companies.key(name)
-    jobs = [j for j in jobstore.pool() if companies.key(j.company) == k and (not loc or loc in _city(j.location))]
+    jobs = [j for j in _tracked_jobs() if companies.key(j.company) == k and (not loc or loc in _places(j))]
     user = _maybe_user(request)
     scores = {}
     if user:
@@ -786,7 +1353,7 @@ def company_jobs(request: Request, name: str = Query(max_length=80), loc: str = 
         "key": j.key, "title": j.title, "location": j.location, "posted": (j.posted or "")[:10], "url": j.url,
         "min_years": j.extra.get("min_years"), "level": j.extra.get("level", ""), "score": scores.get(j.key),
         "fits": fits_experience(j, user["yoe"]) if user else None,
-        "skills": j.extra.get("skills", [])[:6]} for j in jobs[:200]]}
+        "skills": j.extra.get("skills", [])[:6]} for j in jobs[:300]]}
 
 
 # ----------------------------------------------------------------------------- per-job tools
@@ -809,13 +1376,15 @@ def _resume_text(user_id: int) -> str:
 
 
 @app.get("/api/jobs/detail")
-def job_detail(key: str = Query(max_length=300), user=Depends(current_user)):
-    """The posting's own text, fetched on demand so the match list stays small."""
-    _require_unlocked(user, key)
-    j = _job(key)
+def job_detail(request: Request, key: str = Query(max_length=300)):
+    """The posting's own text, fetched on demand so the match list stays small. Open to everyone: the postings are
+    public, and the search flow shows every result."""
+    _rate_limit(f"detail:{request.client.host if request.client else ''}", limit=240, window=600)
+    j = _with_description(_job(key))
     return {"description": (j.description or "")[:30000], "skills": j.extra.get("skills", []),
             "min_years": j.extra.get("min_years"), "level": j.extra.get("level", ""), "url": j.url, "company": j.company,
-            "experience_line": _experience_line(j.description or "")}
+            "experience_line": _experience_line(j.description or ""), "partial": bool(j.extra.get("partial")),
+            "work": j.extra.get("workplace") or livesearch.workplace(j)}
 
 
 def _experience_line(text: str) -> str:
@@ -1114,7 +1683,7 @@ def admin_refresh(request: Request):
     if not ADMIN_TOKEN or not secrets.compare_digest(request.headers.get("X-Admin-Token", ""), ADMIN_TOKEN):
         raise HTTPException(403)
     if ON_VERCEL:  # a background thread would be frozen with the instance, so run it in the request
-        return jobstore.refresh(CFG, ENABLE_LINKEDIN, budget=240)
+        return jobstore.refresh(CFG, ENABLE_LINKEDIN, budget=180)
     threading.Thread(target=jobstore.refresh, args=(CFG, ENABLE_LINKEDIN), daemon=True).start()
     return {"started": True}
 
@@ -1125,7 +1694,8 @@ def cron_refresh(request: Request):
     if not CRON_SECRET or not secrets.compare_digest(request.headers.get("Authorization", ""), f"Bearer {CRON_SECRET}"):
         raise HTTPException(403)
     # Vercel stops the function at 300 s; leave time for the alerts and digest after the scrape.
-    stats = jobstore.refresh(CFG, linkedin=ENABLE_LINKEDIN, budget=200 if ON_VERCEL else None)
+    # The career sites take ~90 s to list; descriptions get what's left so the whole run ends well inside 300 s.
+    stats = jobstore.refresh(CFG, linkedin=ENABLE_LINKEDIN, budget=150 if ON_VERCEL else None)
     try:
         stats["alerts"] = alerts.send_due(CFG)
     except Exception as e:

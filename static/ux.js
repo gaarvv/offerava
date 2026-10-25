@@ -17,12 +17,12 @@ const dialog = (html, opts = {}) => {
 };
 
 /* ------------------------------------------------ command palette */
-const PAGES = [['#/matches', 'My matches'], ['#/tracker', 'Application tracker'], ['#/drives', 'Campus drives'],
+const PAGES = [['#/jobs', 'My jobs'], ['#/resumes', 'AI resumes'], ['#/start?step=role', 'Change my job search'], ['#/tracker', 'Application tracker'], ['#/drives', 'Campus drives'],
   ['#/builder', 'Resume builder'], ['#/billing', 'Pricing & billing'], ['#/settings', 'Settings']];
 let jobsCache = null;
 async function loadJobs() {
   if (jobsCache) return jobsCache;
-  try { const r = await fetch('/api/matches', { credentials: 'same-origin' }); jobsCache = r.ok ? (await r.json()).jobs || [] : []; }
+  try { const r = await fetch('/api/results', { credentials: 'same-origin' }); jobsCache = r.ok ? (await r.json()).jobs || [] : []; }
   catch { jobsCache = []; }
   return jobsCache;
 }
@@ -42,9 +42,9 @@ async function openPalette() {
     const q = ($('#cmdkq')?.value || '').trim().toLowerCase();
     const pages = PAGES.filter(p => !q || p[1].toLowerCase().includes(q)).map(p => ({ href: p[0], t: p[1], g: 'Go to' }));
     const js = q.length < 2 ? [] : jobs.filter(j => `${j.title} ${j.company} ${j.location}`.toLowerCase().includes(q)).slice(0, 8)
-      .map(j => ({ href: '#/matches', q: j.title, t: j.title, g: 'Jobs', s: `${j.company} · ${j.score}` }));
+      .map(j => ({ href: `#/jobs?job=${encodeURIComponent(j.key)}`, q: j.title, t: j.title, g: 'Jobs', s: `${j.company} · ${j.score}` }));
     const skills = q.length < 2 ? [] : [...new Set(jobs.flatMap(j => [...j.matched, ...j.missing]))].filter(s => s.toLowerCase().includes(q)).slice(0, 4)
-      .map(s => ({ href: '#/matches', q: s, t: `Jobs asking for ${s}`, g: 'Skills' }));
+      .map(s => ({ href: '#/jobs', q: s, t: `Jobs asking for ${s}`, g: 'Skills' }));
     items = [...pages, ...js, ...skills]; at = Math.min(at, Math.max(0, items.length - 1));
     let last = '';
     $('#cmdkList').innerHTML = items.map((it, n) => (it.g !== last ? `<h4>${last = it.g}</h4>` : '') +

@@ -2,8 +2,10 @@
 
 Live at **https://offerorbit.vercel.app**. Pushing to `main` deploys to Vercel automatically.
 
-Upload a resume, get fresh jobs ranked by how well you fit, and build an ATS-friendly resume.
-Free shows every match; Pro unlocks tailoring, unlimited ATS checks and alerts. Resume Fix (₹199) is a
+Upload a resume (no account needed), say the titles, experience, cities and work type you want, and OfferOrbit
+searches job sites and company career pages, scores your resume against every opening, and writes a new resume
+for the one you pick. AI resumes need a free account: 3 a day, reset at midnight IST; Pro gets 25 a day plus a
+referral message and cold email with each. Resume Fix (₹199) is a
 done-for-you rewrite delivered by email. Payments go through Razorpay when its keys are set, otherwise by
 direct UPI (`UPI_ID`): the buyer enters their UTR and you approve it in the "Needs you" queue on `/#/admin`.
 
@@ -22,14 +24,17 @@ The server also refreshes the job pool in the background every `REFRESH_HOURS`.
 
 | Piece | File |
 |---|---|
-| Scrapers (Greenhouse, Lever, Ashby, Workday, SmartRecruiters, Workable, remote boards, optional LinkedIn) | `sources.py` |
+| Scrapers (Greenhouse, Lever, Ashby, Workday, SmartRecruiters, Workable, remote boards, optional LinkedIn) and the Big Tech career sites in `config.json` → `career_sites` (Amazon, Google, Microsoft, Apple, IBM, Atlassian, Oracle-hosted sites such as Oracle and JPMorgan Chase) | `sources.py` |
 | Job pool: scrape → analyze once → SQLite → in-memory | `jobstore.py`, `db.py` |
 | Scoring 0–100 (skills, title, seniority, recency) | `scorer.py`, `skills.py` |
 | Web API: auth, resume upload/builder, matches, billing | `server.py` |
 | Roles a user can pick at onboarding (title patterns, live counts); their picks drive title fit | `roles.py` |
-| LaTeX resume: fields → Jake's-Resume `.tex`, and an in-browser TeX interpreter that typesets it live (CMU Serif, A4) | `static/latex.js`, `static/latex.css` |
+| LaTeX resume: fields → Jake's-Resume `.tex`, an in-browser TeX interpreter that typesets it live (CMU Serif, A4), and `TeX.fit()`, which tunes spacing so a resume fills exactly one page | `static/latex.js`, `static/latex.css` |
 | Razorpay orders, signature verification, webhook | `payments.py` |
-| Per-job ATS check + rule-based tailoring drafts | `ats.py` |
+| Live search: LinkedIn (when `ENABLE_LINKEDIN=1`), Hirist, Instahyre, Internshala, JSearch, Adzuna; title, place, work-type and experience filters | `livesearch.py` |
+| Reading a resume, the resume-vs-job score and its honest ceiling, the four-pass AI writer and the rules that keep it truthful | `resumeai.py` |
+| The search flow: visitors (`gid` cookie, merged into the account at sign-in), `/api/profile`, `/api/search`, `/api/results`, `/api/ai-resume` | `server.py` |
+| Per-job ATS check + rule-based tailoring drafts (older endpoints) | `ats.py` |
 | AI tailoring + referral/cold-email drafts (Claude, optional) | `ai.py` |
 | Email (reset, verification) + Pro job alerts via Resend | `emailer.py`, `alerts.py` |
 | Resume Fix delivery kit (shortlist, rewrite, referrals) | `fulfil.py` |

@@ -78,6 +78,28 @@ DIRECTORY = [
     ("Ola", "https://www.olacabs.com/careers", "Indian product"),
 ]
 
+# Categories for the Companies page filter. Directory entries carry their own; tracked boards default to Global tech.
+CATEGORY = {
+    **{n: "Big Tech" for n in ("Google", "Microsoft", "Amazon", "Apple", "Meta", "Oracle", "IBM", "Salesforce", "Adobe",
+                               "Atlassian", "Cisco", "SAP", "Uber", "NVIDIA", "Intel", "HPE", "Dell Technologies", "YouTube", "DeepMind")},
+    **{n: "Indian product" for n in ("Razorpay", "Groww", "Druva", "InMobi", "Glance", "Zenoti", "HighRadius", "CloudSEK",
+                                     "Observe.AI", "Sahaj Software", "Meesho", "CRED", "Zeta", "Paytm", "Hevo Data", "Mindtickle",
+                                     "Pocket FM", "Swiggy", "Freshworks", "ixigo", "Tekion", "Sarvam AI", "SpotDraft", "Atlan",
+                                     "apna.co", "Sigmoid", "HackerRank")},
+    **{n: "Finance" for n in ("Citi", "Deutsche Bank", "State Street", "BlackRock", "Mastercard", "Visa", "PayPal", "FIS",
+                              "Broadridge", "Morgan Stanley", "JPMorgan Chase", "Adyen", "Coinbase", "Wise", "Nium", "Stripe", "Toast")},
+    **{n: "Semiconductors" for n in ("Micron", "KLA", "Analog Devices", "NXP", "Cadence", "Marvell", "Broadcom",
+                                     "Applied Materials", "Ciena")},
+}
+CATEGORIES = ["Big Tech", "Indian product", "Global tech", "IT services", "Finance", "Semiconductors", "Consulting", "Engineering"]
+
+
+def category(name: str, kind: str = "") -> str:
+    if name in CATEGORY:
+        return CATEGORY[name]
+    return {"Tracked live": "Global tech", "": "Global tech"}.get(kind, kind)
+
+
 # City filter on the Companies page: label -> spellings seen in job locations.
 CITIES = {"Bengaluru": ("bengaluru", "bangalore"), "Hyderabad": ("hyderabad",), "Pune": ("pune",),
           "Chennai": ("chennai",), "Mumbai": ("mumbai",), "Gurugram": ("gurugram", "gurgaon"), "Noida": ("noida",),
@@ -111,6 +133,11 @@ def key(name: str) -> str:
 def directory(cfg: dict) -> dict[str, dict]:
     """name -> {name, careers, kind, tracked}. Tracked boards win over the static list for the same company."""
     out = {key(n): {"name": n, "careers": url, "kind": kind, "tracked": False} for n, url, kind in DIRECTORY}
+    for spec in cfg.get("career_sites", []):  # Big Tech career sites we read directly (sources.CAREER_SITES)
+        name = {"amazon": "Amazon", "google": "Google", "microsoft": "Microsoft", "apple": "Apple", "ibm": "IBM",
+                "atlassian": "Atlassian"}.get(spec, spec.split("|")[-1])
+        prev = out.get(key(name), {})
+        out[key(name)] = {"name": name, "careers": prev.get("careers", ""), "kind": prev.get("kind", "Tracked live"), "tracked": True}
     for field, kind in KIND_BY_BOARD.items():
         for spec in cfg.get(field, []):
             name = spec.split("|")[-1]

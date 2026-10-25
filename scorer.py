@@ -97,8 +97,13 @@ def level(job: Job) -> str:
 
 
 def keep(job: Job) -> bool:
-    """Should this posting be in the pool at all?"""
-    return title_relevant(job.title) and not TOO_SENIOR.search(job.title) and not NON_SOFTWARE.search(job.title)
+    """Is this posting for the fresher-focused features (matches, alerts, SEO pages, the digest)?"""
+    return keep_any(job) and not TOO_SENIOR.search(job.title)
+
+
+def keep_any(job: Job) -> bool:
+    """Is this a tech or analytics job at any level? The search flow serves every experience level."""
+    return title_relevant(job.title) and not NON_SOFTWARE.search(job.title)
 
 
 @dataclass

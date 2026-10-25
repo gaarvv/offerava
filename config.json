@@ -195,7 +195,9 @@
     "boeing|wd1|EXTERNAL_CAREERS|Boeing",
     "broadcom|wd1|External_Career|Broadcom",
     "ciena|wd5|Careers|Ciena",
-    "blackrock|wd1|BlackRock_Professional|BlackRock"
+    "blackrock|wd1|BlackRock_Professional|BlackRock",
+    "ms|wd5|External|Morgan Stanley",
+    "hpe|wd5|Jobsathpe|HPE"
   ],
   "remote_boards": {
     "enabled": true,
@@ -233,5 +235,15 @@
     "remote"
   ],
   "min_score": 35,
-  "max_results": 200
+  "max_results": 200,
+  "career_sites": [
+    "amazon",
+    "google",
+    "microsoft",
+    "apple",
+    "ibm",
+    "atlassian",
+    "oracle|eeho.fa.us2.oraclecloud.com|CX_45001|300000000106947|Oracle",
+    "oracle|jpmc.fa.oraclecloud.com|CX_1001|India|JPMorgan Chase"
+  ]
 }

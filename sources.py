@@ -1,7 +1,9 @@
 """Job sources. Each fetcher returns a list[Job]. All use public, unauthenticated endpoints."""
 import html
+import json
 import random
 import re
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -282,12 +284,40 @@ def _detail(j: Job) -> None:
             j.location = " · ".join(filter(None, locs))
         j.posted = (info.get("startDate") or j.posted or "")[:10]
         j.url = info.get("externalUrl") or j.url
+    elif kind == "apple":
+        m = re.search(r"window\.__staticRouterHydrationData\s*=\s*JSON\.parse\((\".*?\")\);", get(url) or "", re.S)
+        d = (json.loads(json.loads(m.group(1)))["loaderData"].get("jobDetails") or {}).get("jobsData") or {} if m else {}
+        parts = [d.get("jobSummary"), d.get("description"), d.get("minimumQualifications"), d.get("preferredQualifications")]
+        if any(parts):
+            j.description = "\n".join(html_to_text_lines(x) for x in parts if x)
+    elif kind == "microsoft":
+        d = ((_ms_get(url) or {}).get("data") or {})
+        j.description = html_to_text_lines(d.get("jobDescription", ""))
+    elif kind == "oracle":
+        it = ((get(url, as_json=True) or {}).get("items") or [{}])[0]
+        j.description = "\n".join(html_to_text_lines(it.get(k) or "") for k in
+                                   ("ExternalDescriptionStr", "ExternalResponsibilitiesStr", "ExternalQualificationsStr"))
+        if (it.get("WorkplaceType") or "").lower() in ("remote", "hybrid"):
+            j.extra["workplace"] = it["WorkplaceType"].lower()
     elif kind == "smartrecruiters":
         d = get(url, as_json=True) or {}
         secs = ((d.get("jobAd") or {}).get("sections") or {})
         j.description = " ".join(html_to_text((secs.get(k) or {}).get("text", ""))
                                  for k in ("jobDescription", "qualifications", "additionalInformation"))
         j.url = d.get("postingUrl") or j.url
+
+
+def detail_for(j: Job) -> tuple[str, str] | None:
+    """How to fetch the full posting of a career-site job that was stored without one."""
+    if j.source == "Microsoft":
+        return "microsoft", f"{_MS}/api/pcsx/position_details?position_id={j.id}&domain=microsoft.com&hl=en"
+    if j.source == "Apple":
+        return "apple", j.url
+    m = re.match(r"https://([^/]+)/hcmUI/CandidateExperience/en/sites/([^/]+)/job/(\w+)", j.url or "")
+    if j.source == "Oracle HCM" and m:
+        return "oracle", (f"https://{m.group(1)}/hcmRestApi/resources/latest/recruitingCEJobRequisitionDetails?expand=all"
+                          f"&onlyData=true&finder=ById;Id=%22{m.group(3)}%22,siteNumber={m.group(2)}")
+    return None
 
 
 def fill_details(jobs: list[Job], deadline: float, workers: int = 12) -> int:
@@ -327,6 +357,217 @@ def remoteok() -> list[Job]:
     ) for j in data if isinstance(j, dict) and j.get("position")]
 
 
+# ----------------------------------------------------------------------------- Big Tech career sites
+# Each runs its own careers site. These read the same public data their own job-search pages load, for India only.
+def _in_india(*locs: str) -> bool:
+    return any("india" in (l or "").lower() or re.search(r"\bIN\b|\bIND\b", l or "") for l in locs)
+
+
+def amazon(_: str = "") -> list[Job]:
+    """amazon.jobs search: up to 1,000 Indian postings, each with its full description and qualifications."""
+    out = []
+    for offset in range(0, 1000, 100):
+        d = get(f"https://www.amazon.jobs/en/search.json?base_query=&country=IND&result_limit=100&offset={offset}&sort=recent",
+                as_json=True) or {}
+        jobs = d.get("jobs") or []
+        for x in jobs:
+            desc = "\n".join(html_to_text_lines(x.get(k) or "") for k in ("description", "basic_qualifications", "preferred_qualifications"))
+            try:
+                posted = time.strftime("%Y-%m-%d", time.strptime(x.get("posted_date", ""), "%B %d, %Y"))
+            except ValueError:
+                posted = ""
+            out.append(Job(source="Amazon", id=str(x.get("id_icims") or x.get("id")), title=x.get("title", ""), company="Amazon",
+                           location=x.get("normalized_location") or x.get("location", ""), url="https://www.amazon.jobs" + (x.get("job_path") or ""),
+                           description=desc, posted=posted))
+        if len(jobs) < 100 or offset + 100 >= (d.get("hits") or 0):
+            break
+    return out
+
+
+_GOOGLE = "https://www.google.com/about/careers/applications/jobs/results/"
+
+
+def google(_: str = "") -> list[Job]:
+    """Google's careers search page carries each result's full text in its page data (20 a page)."""
+    out = []
+    for page in range(1, 41):
+        html_ = get(f"{_GOOGLE}?location=India&page={page}")
+        m = re.search(r"AF_initDataCallback\(\{key: 'ds:1'.*?data:(\[.*?\]), sideChannel", html_ or "", re.S)
+        if not m:
+            break
+        try:
+            rows = json.loads(m.group(1))[0] or []
+        except (ValueError, IndexError):
+            break
+        for x in rows:
+            part = lambda i: (x[i][1] if isinstance(x[i], list) and len(x[i]) > 1 and x[i][1] else "") if len(x) > i else ""
+            locs = [l[0] for l in (x[9] or []) if l] if len(x) > 9 else []
+            desc = "\n".join(html_to_text_lines(s) for s in (part(10), part(3), part(4), part(19)) if s)
+            ts = x[12][0] if len(x) > 12 and isinstance(x[12], list) and x[12] else None
+            slug = re.sub(r"[^a-z0-9]+", "-", (x[1] or "").lower()).strip("-")
+            out.append(Job(source="Google", id=str(x[0]), title=x[1] or "", company=x[7] if len(x) > 7 and x[7] else "Google",
+                           location=" · ".join(locs), url=f"{_GOOGLE}{x[0]}-{slug}", description=desc,
+                           posted=time.strftime("%Y-%m-%d", time.gmtime(ts)) if ts else ""))
+        if len(rows) < 20:
+            break
+        time.sleep(0.4)
+    return out
+
+
+_MS = "https://apply.careers.microsoft.com"
+_ms_lock = threading.Lock()
+_ms_last = [0.0]
+
+
+def _ms_get(url: str):
+    """Microsoft's careers API turns away bursts, so its calls go one at a time, about 3 seconds apart."""
+    for attempt in range(3):
+        with _ms_lock:
+            wait = _ms_last[0] + 3.0 - time.time()
+            if wait > 0:
+                time.sleep(wait)
+            _ms_last[0] = time.time()
+            try:
+                r = session.get(url, timeout=20)
+            except requests.RequestException:
+                r = None
+        if r is not None and r.status_code == 200 and r.text.startswith("{"):
+            return r.json()
+        time.sleep(4 + attempt * 3)
+    return None
+
+
+def microsoft(_: str = "") -> list[Job]:
+    """Microsoft's careers search (Eightfold): engineering, data and research roles in India. Descriptions come from
+    fill_details(), a share every refresh, and when someone opens the job."""
+    seen, out = set(), []
+    for q in ("engineer", "data"):  # most of its Indian tech roles; each page is a 3-second call
+        for start in range(0, 300, 10):
+            d = _ms_get(f"{_MS}/api/pcsx/search?domain=microsoft.com&query={q}&location=India&start={start}")
+            pos = ((d or {}).get("data") or {}).get("positions") or []
+            for x in pos:
+                if x.get("id") in seen:
+                    continue
+                seen.add(x.get("id"))
+                where = " · ".join(x.get("locations") or [])
+                j = Job(source="Microsoft", id=str(x.get("id")), title=x.get("name", ""), company="Microsoft",
+                        location=where + (" · Remote" if x.get("workLocationOption") == "remote" else ""),
+                        url=_MS + (x.get("positionUrl") or f"/careers/job/{x.get('id')}"),
+                        posted=time.strftime("%Y-%m-%d", time.gmtime(x["postedTs"])) if x.get("postedTs") else "",
+                        extra={"detail": ("microsoft", f"{_MS}/api/pcsx/position_details?position_id={x.get('id')}&domain=microsoft.com&hl=en")})
+                if x.get("workLocationOption") in ("remote", "hybrid"):
+                    j.extra["workplace"] = x["workLocationOption"]
+                out.append(j)
+            if len(pos) < 10:
+                break
+    return out
+
+
+def apple(_: str = "") -> list[Job]:
+    """jobs.apple.com search pages for India (20 a page); the summary is in the page, the rest on the posting."""
+    out = []
+    for page in range(1, 31):
+        html_ = get(f"https://jobs.apple.com/en-in/search?location=india-INDC&sort=newest&page={page}")
+        m = re.search(r"window\.__staticRouterHydrationData\s*=\s*JSON\.parse\((\".*?\")\);", html_ or "", re.S)
+        if not m:
+            break
+        try:
+            rows = json.loads(json.loads(m.group(1)))["loaderData"]["search"]["searchResults"] or []
+        except (ValueError, KeyError, TypeError):
+            break
+        for x in rows:
+            locs = [", ".join(filter(None, [l.get("city"), l.get("countryName")])) or l.get("name", "") for l in x.get("locations") or []]
+            pid = x.get("positionId") or x.get("id")
+            out.append(Job(source="Apple", id=str(pid), title=x.get("postingTitle", ""), company="Apple",
+                           location=" · ".join(filter(None, locs)) or "India",
+                           url=f"https://jobs.apple.com/en-in/details/{pid}/{x.get('transformedPostingTitle', '')}",
+                           description=x.get("jobSummary", ""), posted=(x.get("postDateInGMT") or "")[:10],
+                           extra={"detail": ("apple", f"https://jobs.apple.com/en-in/details/{pid}")}))
+        if len(rows) < 20:
+            break
+    return out
+
+
+def ibm(_: str = "") -> list[Job]:
+    """IBM's careers search index, India only. It returns the first lines of each description."""
+    out = []
+    for frm in range(0, 1000, 100):
+        try:
+            r = session.post("https://www-api.ibm.com/search/api/v2", timeout=20, json={
+                "appId": "careers", "scopes": ["careers2"], "size": 100, "from": frm, "lang": "zz", "localeSelector": {}, "p": 1,
+                "query": {"bool": {"must": [], "filter": [{"term": {"field_keyword_05": "India"}}]}},
+                "sort": [{"_score": "desc"}],
+                "_source": ["title", "url", "description", "field_keyword_17", "field_keyword_18", "field_keyword_19"]})
+            hits = (r.json().get("hits") or {}).get("hits") or [] if r.status_code == 200 else []
+        except (requests.RequestException, ValueError):
+            break
+        for h in hits:
+            x = h.get("_source") or {}
+            jid = re.search(r"jobId=(\d+)", x.get("url", ""))
+            j = Job(source="IBM", id=jid.group(1) if jid else h.get("_id", ""), title=x.get("title", ""), company="IBM",
+                    location=x.get("field_keyword_19") or "India", url=x.get("url", ""), description=x.get("description", ""),
+                    extra={"partial": True})
+            if (x.get("field_keyword_17") or "").lower() == "remote":
+                j.extra["workplace"] = "remote"
+            out.append(j)
+        if len(hits) < 100:
+            break
+    return out
+
+
+def atlassian(_: str = "") -> list[Job]:
+    """Atlassian publishes every opening in one list; keep the ones open in India."""
+    out = []
+    for x in get("https://www.atlassian.com/endpoint/careers/listings", as_json=True, timeout=40) or []:
+        locs = x.get("locations") or []
+        if not any("india" in l.lower() for l in locs):
+            continue
+        desc = "\n".join(html_to_text_lines(x.get(k) or "") for k in ("overview", "responsibilities", "qualifications"))
+        india = [re.sub(r"\s+", " ", l).strip() for l in locs if "india" in l.lower()]
+        out.append(Job(source="Atlassian", id=str(x.get("id")), title=x.get("title", ""), company="Atlassian",
+                       location=" · ".join(india), url=(x.get("portalJobPost") or {}).get("portalUrl") or
+                       f"https://www.atlassian.com/company/careers/details/{x.get('id')}", description=desc,
+                       posted=((x.get("portalJobPost") or {}).get("updatedDate") or "")[:10],
+                       extra={"workplace": "remote"} if all(l.lower().startswith("remote") for l in india) else {}))
+    return out
+
+
+def oracle_hcm(spec: str) -> list[Job]:
+    """Oracle Recruiting Cloud sites (Oracle, JPMorgan Chase, ...). spec = "host|siteNumber|locationId or location|Name"."""
+    host, site, where, name = (spec.split("|") + [""] * 4)[:4]
+    loc = f"locationId={where}" if where.isdigit() else f"location={quote_plus(where or 'India')}"
+    out = []
+    for offset in range(0, 600, 100):
+        d = get(f"https://{host}/hcmRestApi/resources/latest/recruitingCEJobRequisitions?onlyData=true"
+                f"&expand=requisitionList.secondaryLocations&finder=findReqs;siteNumber={site},limit=100,offset={offset},"
+                f"{loc},sortBy=POSTING_DATES_DESC", as_json=True) or {}
+        items = (d.get("items") or [{}])[0]
+        rows = items.get("requisitionList") or []
+        for x in rows:
+            where_ = " · ".join(filter(None, [x.get("PrimaryLocation")] + [s.get("Name") for s in x.get("secondaryLocations") or []]))
+            out.append(Job(source="Oracle HCM", id=f"{site}:{x.get('Id')}", title=x.get("Title", ""), company=name or host.split(".")[0].title(),
+                           location=where_ or x.get("PrimaryLocationCountry", ""), posted=(x.get("PostedDate") or "")[:10],
+                           url=f"https://{host}/hcmUI/CandidateExperience/en/sites/{site}/job/{x.get('Id')}",
+                           extra={"detail": ("oracle", f"https://{host}/hcmRestApi/resources/latest/recruitingCEJobRequisitionDetails"
+                                             f"?expand=all&onlyData=true&finder=ById;Id=%22{x.get('Id')}%22,siteNumber={site}")}))
+        if len(rows) < 100 or offset + 100 >= (items.get("TotalJobsCount") or 0):
+            break
+    return out
+
+
+def html_to_text_lines(s: str) -> str:
+    """HTML to text that keeps paragraphs and list items on their own lines (the job page shows them that way)."""
+    soup = BeautifulSoup(html.unescape(s or ""), "html.parser")
+    for el in soup.find_all(["br", "p", "li", "div", "h1", "h2", "h3", "h4", "tr"]):
+        el.insert_before("\n")
+        if el.name == "li":
+            el.insert_before("• ")
+    return re.sub(r"[ \t\xa0]+", " ", re.sub(r"\n\s*\n+", "\n", soup.get_text(""))).strip()
+
+
+CAREER_SITES = {"amazon": amazon, "google": google, "microsoft": microsoft, "apple": apple, "ibm": ibm,
+                "atlassian": atlassian, "oracle": oracle_hcm}
+
 BOARDS = {"greenhouse_companies": greenhouse, "lever_companies": lever, "ashby_companies": ashby,
           "workable_companies": workable, "smartrecruiters_companies": smartrecruiters, "workday_sites": workday}
 
@@ -341,6 +582,10 @@ def fetch_boards(cfg: dict) -> list[Job]:
             else:
                 slug, _, name = entry.partition("|")
                 tasks.append((fn, slug, name))
+    for entry in cfg.get("career_sites", []):  # "amazon", "google", ... or "oracle|host|site|location|Name"
+        kind, _, rest = entry.partition("|")
+        if kind in CAREER_SITES:
+            tasks.append((CAREER_SITES[kind], rest, ""))
     if cfg.get("remote_boards", {}).get("enabled"):
         tasks += [(remotive, None, ""), (remoteok, None, "")]
 

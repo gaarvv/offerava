@@ -53,6 +53,15 @@ CREATE TABLE IF NOT EXISTS drives (
     id INTEGER PRIMARY KEY AUTOINCREMENT, company TEXT, role TEXT, batches TEXT, location TEXT, ctc TEXT,
     deadline TEXT, url TEXT, notes TEXT, created REAL
 );
+CREATE TABLE IF NOT EXISTS guests (
+    token TEXT PRIMARY KEY, created REAL, updated REAL, filename TEXT, text TEXT, skills TEXT, parsed TEXT, prefs TEXT
+);
+CREATE TABLE IF NOT EXISTS searches (key TEXT PRIMARY KEY, prefs TEXT, created REAL, sources TEXT, jobs TEXT);
+CREATE TABLE IF NOT EXISTS ai_resumes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, job_key TEXT, title TEXT, company TEXT, created REAL,
+    updated REAL, stage INTEGER, status TEXT, data TEXT, score_before INTEGER, score_after INTEGER, extra TEXT
+);
+CREATE INDEX IF NOT EXISTS ai_resumes_user ON ai_resumes(user_id, created);
 """
 
 # Columns added after launch: (table, column, type). Applied on startup if missing.
@@ -70,6 +79,8 @@ MIGRATIONS = [
     ("payments", "gateway", "TEXT"),
     ("payments", "paid_at", "REAL"),        # when it was confirmed (verify, webhook, UPI approval, coupon)
     ("payments", "valid_until", "REAL"),    # the buyer's Pro end date right after this payment, for receipts        # Razorpay key id the order was made with, or upi/demo/free
+    ("resumes", "parsed", "TEXT"),          # the uploaded resume read into sections + what we understood (resumeai.py)
+    ("jobs", "extra", "TEXT"),              # live-search facts from the source: work type, salary, experience range
 ]
 
 # Postgres REAL is 4-byte, too coarse for unix timestamps.

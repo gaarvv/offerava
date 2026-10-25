@@ -10,13 +10,15 @@ import threading
 import time
 
 from db import conn, get_meta, set_meta
-from scorer import JUNIOR_TITLE, analyze, keep, location_ok, required_years
+from livesearch import LIVE_SOURCES
+from scorer import JUNIOR_TITLE, analyze, keep, keep_any, location_ok, required_years
 from sources import Job, fetch_boards, fill_details, linkedin_fill_details, linkedin_search, log
 
 CLOSED_AFTER_HOURS = float(os.environ.get("CLOSED_AFTER_HOURS", "36"))
 MULTI_LOC = re.compile(r"\d+\s+locations", re.I)  # Workday lists these as "3 Locations" until the detail call
 RECHECK_SECONDS = 60  # other processes (Vercel instances, the cron run) may refresh the shared DB
 _pool: list[Job] | None = None
+_pool_all: list[Job] = []
 _index: dict[str, Job] = {}
 _pool_version = ""
 _pool_checked = 0.0
@@ -25,16 +27,54 @@ _refresh_lock = threading.Lock()
 
 
 def _row_to_job(r) -> Job:
+    src = json.loads(r["extra"] or "{}") if "extra" in r.keys() else {}
     j = Job(source=r["source"], id=r["id"], title=r["title"], company=r["company"],
             location=r["location"], url=r["url"], description=r["description"] or "",
             posted=r["posted"] or "", seniority=r["seniority"] or "",
-            # Experience is re-read from the title + description on load, so parser fixes apply without a re-scrape.
+            # Experience is re-read from the title + description on load, so parser fixes apply without a re-scrape,
+            # unless the job site states it as a field (Hirist, Internshala), which wins.
             # Skills are too slow for that (~15 ms a job); every refresh recomputes them for the postings it sees.
-            extra={"skills": json.loads(r["skills"] or "[]"),
-                   "min_years": required_years(f"{r['title']}\n{r['description'] or ''}"),
+            extra={**src, "skills": json.loads(r["skills"] or "[]"),
+                   "min_years": src["src_min"] if src.get("src_min") is not None
+                   else required_years(f"{r['title']}\n{r['description'] or ''}"),
                    "first_seen": r["first_seen"]})
     analyze(j)  # adds level + batch eligibility, which aren't stored
     return j
+
+
+LIVE_TTL = float(os.environ.get("LIVE_JOB_DAYS", "4")) * 86400
+MS_DETAILS_PER_REFRESH = 25
+_EXTRA_KEYS = ("workplace", "salary", "via", "src_min", "src_max", "partial", "tags")
+
+
+def save_live(jobs: list[Job]) -> None:
+    """Store jobs found by a live search, so their full description is there when someone opens one or has a
+    resume written for it. A description is never replaced by a shorter one."""
+    if not jobs:
+        return
+    now = time.time()
+    rows = [(j.key, j.source, j.id, j.title, j.company, j.location, j.url, j.description or "", (j.posted or "")[:10],
+             j.seniority or "", json.dumps(j.extra.get("skills") or []), j.extra.get("min_years"), now, now,
+             json.dumps({k: j.extra[k] for k in _EXTRA_KEYS if j.extra.get(k) not in (None, "", [])}))
+            for j in jobs]
+    conn().executemany("""
+        INSERT INTO jobs(key, source, id, title, company, location, url, description, posted, seniority, skills,
+                         min_years, first_seen, last_seen, extra)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+        ON CONFLICT(key) DO UPDATE SET
+            title=excluded.title, company=excluded.company, location=excluded.location, url=excluded.url,
+            posted=CASE WHEN excluded.posted != '' THEN excluded.posted ELSE jobs.posted END,
+            last_seen=excluded.last_seen, extra=excluded.extra,
+            description=CASE WHEN LENGTH(excluded.description) >= LENGTH(COALESCE(jobs.description, ''))
+                             THEN excluded.description ELSE jobs.description END,
+            skills=CASE WHEN LENGTH(excluded.description) >= LENGTH(COALESCE(jobs.description, ''))
+                        THEN excluded.skills ELSE jobs.skills END,
+            min_years=CASE WHEN LENGTH(excluded.description) >= LENGTH(COALESCE(jobs.description, ''))
+                           THEN excluded.min_years ELSE jobs.min_years END
+    """, rows)
+    with _lock_get:
+        for j in jobs:
+            _by_key.pop(j.key, None)
 
 
 def refresh(cfg: dict, linkedin: bool = True, budget: float | None = None) -> dict:
@@ -51,7 +91,9 @@ def refresh(cfg: dict, linkedin: bool = True, budget: float | None = None) -> di
         db = conn()
         cached = {r["key"]: r for r in db.execute(
             "SELECT key, description, seniority, posted FROM jobs WHERE description != ''")}
-        prev_count = db.execute("SELECT COUNT(*) FROM jobs").fetchone()[0]
+        live = tuple(s for s in LIVE_SOURCES if s != "LinkedIn" or not linkedin)  # sources this refresh doesn't scrape
+        marks = ",".join("?" * len(live))
+        prev_count = db.execute(f"SELECT COUNT(*) FROM jobs WHERE source NOT IN ({marks})", live).fetchone()[0]
         found: list[Job] = []
 
         li = cfg.get("linkedin", {})
@@ -73,7 +115,7 @@ def refresh(cfg: dict, linkedin: bool = True, budget: float | None = None) -> di
             found += cards
 
         log("Fetching company boards ...")
-        boards = [j for j in fetch_boards(cfg) if keep(j) and (location_ok(j, cfg) or MULTI_LOC.search(j.location))]
+        boards = [j for j in fetch_boards(cfg) if keep_any(j) and (location_ok(j, cfg) or MULTI_LOC.search(j.location))]
         need = []
         for j in boards:
             if "detail" not in j.extra:
@@ -85,6 +127,12 @@ def refresh(cfg: dict, linkedin: bool = True, budget: float | None = None) -> di
             else:
                 need.append(j)
         need.sort(key=lambda j: not JUNIOR_TITLE.search(j.title))
+        # Microsoft's API allows about one call every 3 s: a share of its descriptions each refresh, the rest later
+        # (or when someone opens the job).
+        ms = [j for j in need if j.extra["detail"][0] == "microsoft"]
+        for j in ms[MS_DETAILS_PER_REFRESH:]:
+            j.extra.pop("detail")
+        need = [j for j in need if "detail" in j.extra]
         filled = fill_details(need, deadline) if need else 0
         for j in need:
             j.extra.pop("detail", None)
@@ -97,17 +145,17 @@ def refresh(cfg: dict, linkedin: bool = True, budget: float | None = None) -> di
             analyze(j)
             rows.append((j.key, j.source, j.id, j.title, j.company, j.location, j.url, j.description,
                          j.posted[:10], j.seniority, json.dumps(j.extra["skills"]), j.extra["min_years"],
-                         now, now))
+                         now, now, json.dumps({k: j.extra[k] for k in _EXTRA_KEYS if j.extra.get(k) not in (None, "", [])})))
         with _pool_lock:
             db.execute("BEGIN")
             try:
                 db.executemany("""
                     INSERT INTO jobs(key, source, id, title, company, location, url, description, posted,
-                                     seniority, skills, min_years, first_seen, last_seen)
-                    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                                     seniority, skills, min_years, first_seen, last_seen, extra)
+                    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                     ON CONFLICT(key) DO UPDATE SET
                         title=excluded.title, company=excluded.company, location=excluded.location,
-                        url=excluded.url, posted=excluded.posted, last_seen=excluded.last_seen,
+                        url=excluded.url, posted=excluded.posted, last_seen=excluded.last_seen, extra=excluded.extra,
                         description=CASE WHEN excluded.description != '' THEN excluded.description ELSE jobs.description END,
                         seniority=CASE WHEN excluded.seniority != '' THEN excluded.seniority ELSE jobs.seniority END,
                         skills=CASE WHEN excluded.description != '' THEN excluded.skills ELSE jobs.skills END,
@@ -116,9 +164,12 @@ def refresh(cfg: dict, linkedin: bool = True, budget: float | None = None) -> di
                 # A posting missing from its board for a day and a half has closed. Skip the cleanup when this
                 # run found far fewer jobs than before (a network problem), so one bad run can't empty the pool.
                 if len(found) >= 0.6 * prev_count:
-                    db.execute("DELETE FROM jobs WHERE last_seen < ?", (now - CLOSED_AFTER_HOURS * 3600,))
+                    db.execute(f"DELETE FROM jobs WHERE last_seen < ? AND source NOT IN ({marks})",
+                               (now - CLOSED_AFTER_HOURS * 3600, *live))
                 else:
                     log(f"Skipping closed-job cleanup: found {len(found)} vs {prev_count} before")
+                # Live-search finds aren't re-checked by this scrape; they go a few days after anyone last saw them.
+                db.execute(f"DELETE FROM jobs WHERE last_seen < ? AND source IN ({marks})", (now - LIVE_TTL, *live))
                 db.execute("COMMIT")
             except Exception:
                 db.execute("ROLLBACK")
@@ -134,8 +185,9 @@ def refresh(cfg: dict, linkedin: bool = True, budget: float | None = None) -> di
 
 
 def pool() -> list[Job]:
-    """All live jobs, loaded once into memory and reused until a refresh (here or elsewhere) lands."""
-    global _pool, _pool_version, _pool_checked, _index
+    """Live jobs for the fresher-focused features, loaded once into memory and reused until a refresh (here or
+    elsewhere) lands. pool_all() has every level."""
+    global _pool, _pool_all, _pool_version, _pool_checked, _index
     with _pool_lock:
         now = time.time()
         if _pool is not None and now - _pool_checked > RECHECK_SECONDS:
@@ -144,15 +196,39 @@ def pool() -> list[Job]:
                 _pool = None
         if _pool is None:
             _pool_version = get_meta("last_refresh", "")
-            _pool = [j for j in map(_row_to_job, conn().execute("SELECT * FROM jobs")) if keep(j)]
-            _index = {j.key: j for j in _pool}
+            _pool_all = [j for j in map(_row_to_job, conn().execute("SELECT * FROM jobs")) if keep_any(j)]
+            _pool = [j for j in _pool_all if keep(j)]
+            _index = {j.key: j for j in _pool_all}
             _pool_checked = now
         return _pool
 
 
+def pool_all() -> list[Job]:
+    """Every live tech job at every level: what the search flow and the Companies page read."""
+    pool()
+    return _pool_all
+
+
+_by_key: dict[str, tuple[float, Job | None]] = {}  # jobs outside the pool (live-search finds), read from the DB
+_lock_get = threading.Lock()
+
+
 def get(key: str) -> Job | None:
     pool()
-    return _index.get(key)
+    if key in _index:
+        return _index[key]
+    now = time.time()
+    with _lock_get:
+        hit = _by_key.get(key)
+        if hit and now - hit[0] < 300:
+            return hit[1]
+    row = conn().execute("SELECT * FROM jobs WHERE key=?", (key,)).fetchone()
+    j = _row_to_job(row) if row else None
+    with _lock_get:
+        if len(_by_key) > 2000:
+            _by_key.clear()
+        _by_key[key] = (now, j)
+    return j
 
 
 def last_refresh() -> float:

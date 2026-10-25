@@ -60,19 +60,19 @@ function toast(msg) {
 }
 
 /* ------------------------------------------------------------------ nav */
-const APP_LINKS = [['#/matches', 'Matches'], ['#/companies', 'Companies'], ['#/tracker', 'Tracker'],
-                   ['#/builder', 'Resume'], ['#/billing', 'Pricing'], ['#/settings', 'Account']];
+const APP_LINKS = [['#/jobs', 'Jobs'], ['#/resumes', 'AI resumes'], ['#/tracker', 'Tracker'],
+                   ['#/builder', 'Builder'], ['#/billing', 'Pricing'], ['#/settings', 'Account']];
 function renderNav() {
   const me = state.me, route = (location.hash || '#/').split('?')[0];
   const links = me
-    ? [...APP_LINKS.slice(0, 4), ['#/drives', 'Drives'], ['#/billing', 'Pricing'], ['#/settings', 'Settings'], ...(me.admin ? [['#/admin', 'Dashboard']] : [])]
-    : [['#/', 'Home'], ['#/companies', 'Companies'], ['#/drives', 'Drives'], ['#/#pricing', 'Pricing'], ['#/#faq', 'FAQ']];
+    ? [...APP_LINKS.slice(0, 4), ['#/companies', 'Companies'], ['#/billing', 'Pricing'], ['#/settings', 'Account'], ...(me.admin ? [['#/admin', 'Dashboard']] : [])]
+    : [['#/#how', 'How it works'], ['#/jobs', 'My jobs'], ['#/#pricing', 'Pricing'], ['#/#faq', 'Questions']];
   $('#navLinks').innerHTML = links.map(([h, t]) => `<a href="${h}" class="${route === h ? 'on' : ''}">${t}</a>`).join('');
   $('#navCta').innerHTML = me
     ? `${me.pro ? '<span class="pro-pill">PRO</span>' : '<a class="btn sm primary" href="#/billing">Go Pro</a>'}
        <button class="btn sm ghost" id="logout">Log out</button>`
-    : `<button class="btn sm ghost" data-auth="login">Log in</button><button class="btn sm primary" data-auth="signup">Get started</button>`;
-  $('#logout')?.addEventListener('click', async () => { await api('/api/logout', { method: 'POST' }); state.me = null; location.hash = '#/'; renderNav(); });
+    : `<button class="btn sm ghost" data-auth="login">Log in</button><a class="btn sm primary" href="#/start"><span class="cta-long">Start with my resume</span><span class="cta-short">Upload resume</span></a>`;
+  $('#logout')?.addEventListener('click', logout);
   // Phones: the top links don't fit, so signed-in users get a bottom tab bar instead.
   const bar = $('#tabbar');
   bar.hidden = !me;
@@ -81,8 +81,14 @@ function renderNav() {
 }
 document.addEventListener('click', e => {
   const a = e.target.closest('[data-auth]');
-  if (a) { e.preventDefault(); openAuth(a.dataset.auth); }
+  if (a) { e.preventDefault(); openAuth(a.dataset.auth); return; }
+  const n = e.target.closest('[data-need-auth]');  // a page that needs an account, from a visitor: sign up, then go there
+  if (n && !state.me) { e.preventDefault(); openAuth('signup', false, { next: n.dataset.needAuth }); }
 });
+async function logout() {
+  await api('/api/logout', { method: 'POST' }).catch(() => {});
+  state.me = null; state.profile = null; state.results = null; location.hash = '#/'; renderNav();
+}
 
 /* ------------------------------------------------------------------ shared 3D helpers */
 function tiltify(root = document) {
@@ -103,12 +109,6 @@ function reveals(root = document) {
   revealIO ??= new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('in'); revealIO.unobserve(e.target); } }), { threshold: .15 });
   els.forEach(e => revealIO.observe(e));
 }
-function countUp(el, to, ms = 1300) {
-  if (reduce || !to) { el.textContent = to.toLocaleString('en-IN'); return; }
-  const t0 = performance.now();
-  const step = t => { const p = Math.min(1, (t - t0) / ms); el.textContent = Math.round(to * (1 - (1 - p) ** 3)).toLocaleString('en-IN'); if (p < 1) requestAnimationFrame(step); };
-  requestAnimationFrame(step);
-}
 
 /* ------------------------------------------------------------------ auth modal */
 function openModal(html, focus = true, wide = false) {
@@ -121,13 +121,16 @@ function closeModal() { $('#modal').hidden = true; document.body.style.overflow 
 $('#modal').addEventListener('click', e => { if (e.target.closest('[data-close]')) closeModal(); });
 addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#modal').hidden) closeModal(); });
 
-function openAuth(kind, swap) {
+/* opts.why: 'ai' when it's for an AI resume; opts.next: the page to land on (Google sign-in comes back there);
+   opts.after: what to do after an email sign-in instead of going to next. */
+function openAuth(kind, swap, opts = {}) {
   if (kind === 'forgot') return openForgot(swap);
-  const signup = kind === 'signup';
+  const signup = kind === 'signup', next = opts.next || (location.hash.startsWith('#/jobs') ? location.hash : '#/jobs');
+  const free = state.config?.limits?.free_ai ?? 3;
   openModal(`
-    <h2>${signup ? 'Create your free account' : 'Welcome back'}</h2>
-    <p class="m">${signup ? 'See every job that fits your resume. No card needed.' : 'Log in to see your matches.'}</p>
-    ${state.config?.google ? `${googleBtn('Continue with Google')}<div class="or"><span>or with email</span></div>` : ''}
+    <h2>${signup ? (opts.why === 'ai' ? 'Create a free account for your AI resume' : 'Create your free account') : 'Welcome back'}</h2>
+    <p class="m">${signup ? `Free accounts get ${free} AI resumes a day, each written for the job you pick. Your resume and search come with you. No card needed.` : 'Log in to see your jobs and AI resumes.'}</p>
+    ${state.config?.google ? `${googleBtn('Continue with Google', next)}<div class="or"><span>or with email</span></div>` : ''}
     <form id="authForm">
       ${signup ? '<input class="input" name="name" placeholder="Your name" autocomplete="name">' : ''}
       <input class="input" name="email" type="email" placeholder="Email" required autocomplete="email">
@@ -139,15 +142,16 @@ function openAuth(kind, swap) {
     <div class="alt">${signup ? 'Already have an account? <a data-swap="login">Log in</a>' : 'New here? <a data-swap="signup">Create an account</a>'}</div>
     ${signup ? '<p class="fine">By signing up you agree to our <a href="/legal#terms" target="_blank">terms</a> and <a href="/legal#privacy" target="_blank">privacy policy</a>.</p>' : ''}`);
   if (swap) { const c = $('#modalCard'); c.classList.remove('swap'); void c.offsetWidth; c.classList.add('swap'); }
-  $$('[data-swap]').forEach(a => a.onclick = e => openAuth(e.target.dataset.swap, true));
+  $$('[data-swap]').forEach(a => a.onclick = e => openAuth(e.target.dataset.swap, true, opts));
   $('#authForm').onsubmit = async e => {
     e.preventDefault();
     const f = Object.fromEntries(new FormData(e.target)), btn = $('button[type=submit]', e.target);
     btn.disabled = true; $('#authErr').textContent = '';
     try {
       await api(signup ? '/api/signup' : '/api/login', { method: 'POST', json: f });
-      closeModal(); await loadMe();
-      location.hash = '#/matches'; route();
+      closeModal(); await loadMe(); state.profile = null;
+      if (opts.after) opts.after();
+      else if (location.hash === next) route(); else location.hash = next;
     } catch (err) { $('#authErr').textContent = err.message; btn.disabled = false; }
   };
 }
@@ -171,42 +175,35 @@ function openForgot(swap) {
 }
 
 /* ------------------------------------------------------------------ landing */
-const FEATURES = [
-  ['Scored on real fit', 'Every job gets a 0–100 score from your skills, the role, the experience it asks for and how fresh it is, with the reasons spelled out.'],
-  ['Batch eligibility', 'When a posting names graduation years, like “2025/2026 batch”, we check it against yours so you don’t waste an application.'],
-  ['ATS check for each job', 'See the exact keywords one job’s filter looks for, which ones your resume is missing, and what to fix.'],
-  ['Tailor in one click', 'Rewrite your resume points for one job and get a ready-to-send referral request and cold email.', 'Pro'],
-  ['Instant job alerts', 'An email when a new job scores 70+ against your resume. Early applicants hear back more often.', 'Pro'],
-  ['Application tracker', 'Saved, applied, interview, offer: every application on one board, with notes.'],
-  ['Company search', 'Every company we track plus the big employers’ career pages, filtered by city.'],
-  ['Off-campus drives', 'Mass-hiring drives in one list, with eligible batches, CTC and deadlines.'],
-];
-const FAQ = [
-  ['Where do the jobs come from?', 'Straight from companies’ own career pages (Greenhouse, Lever, Ashby, Workday, SmartRecruiters and Workable job boards), plus two public remote-job boards. Every listing links to the original posting and you apply on the company’s site. Postings that close drop off within a day and a half.'],
-  ['How is the match score calculated?', 'We read the skills on your resume and compare them with each job’s description (up to 55 points), check the role against what you’re targeting (20), compare the experience it asks for with yours (20) and add a little for freshness (5). Each job shows its breakdown, so you can see why it ranked where it did.'],
-  ['What does “open to your batch” mean?', 'Many fresher roles are limited to certain graduation years, like “2025/2026 batch”. When a posting says so, we compare it with the graduation year in your settings and label the job, so you don’t waste an application.'],
-  ['What’s free and what’s Pro?', 'Free shows your top matches in full (description, fit score, apply link), the experience every job asks for, the LaTeX resume builder, company search, the tracker, the drives board, 3 ATS checks a day and one tailored resume to try. Pro unlocks every match, unlimited ATS checks, a tailored resume and referral message for any job and instant job alerts, for as many days as your plan says. Nothing renews by itself.'],
-  ['Why LaTeX?', 'Most tech resumes that get shortlisted are made in LaTeX: clean type, tight one-page layout, and text that every applicant tracking system can read. You get that without installing anything. Type in the form (or in LaTeX, if you know it), see it typeset instantly, and download the PDF. The .tex file compiles as is on Overleaf.'],
-  ['Will I see jobs that need experience I don’t have?', 'Not by default. We read the experience each job description asks for and hide jobs that ask for more than you have (you can show them with one tap). A posting that doesn’t mention experience is labelled “Experience not stated”, never “fresher”, unless it says so itself.'],
-  ['Is my resume shared with anyone?', 'No. It’s only used to score jobs for you and, when you ask, to tailor an application. It is never sold or shown to employers.'],
+const FAQ = cfg => {
+  const free = cfg?.limits?.free_ai ?? 3, pro = cfg?.limits?.pro_ai ?? 25, viaGoogle = (cfg?.sources || []).includes('JSearch');
+  return [
+  ['Where do the jobs come from?', `When you search, we look on ${sourcesLine(cfg)}. ${viaGoogle ? 'Indeed and Naukri listings come through Google Jobs.' : 'Naukri and Indeed block automated searches, so their listings only show up when the same opening is posted on one of these.'} Every listing links to the original posting, and you apply there. We keep only openings whose title matches what you asked for, in the places and the way you want to work.`],
+  ['How is the score worked out?', 'It’s how well your resume reads to that one posting: the posting’s skills that are on your resume (up to 55 points), its job title on your resume (15), the experience it asks for against yours (20), and resume basics like contact details, sections, action verbs and numbers (10). Each job shows its parts.'],
+  ['What does the AI change, and what won’t it touch?', 'It writes a headline and summary for the job, rewords your points in the posting’s language where they’re true, puts the most relevant work first, names skills your work already shows, and keeps it to one page. It never changes your employers, job titles, dates, education or contact details, never adds a skill you don’t show, and never invents a number. Anything it can’t confirm from your original is flagged for you.'],
+  ['What does “checked three times” mean?', 'After the first draft, the resume goes through three more passes, each fed the results of rule-based checks: a recruiter-style review for relevance, a keyword and format pass for applicant tracking systems, and a fact check of every line against your original resume, with a proofread.'],
+  ['Will it always be one page?', 'Yes, and a full one. We typeset every AI resume and measure it. If it runs long, the writer cuts the points this job cares least about; if it comes up short, it brings back what your original says that fits the job. Then the spacing is tuned so the text ends at the bottom margin. If your original simply has less than a page to say, we tell you what to add.'],
+  ['Do I need an account?', `Not to search or see scores. AI resumes need a free account (email or Google): ${free} a day, reset at midnight India time. Your uploaded resume and search move to the account when you sign up.`],
+  ['What’s free and what’s Pro?', `Free: job search across every source, a score for every job, ${free} AI resumes a day, the LaTeX builder, the tracker and drives. Pro: up to ${pro} AI resumes a day, a referral message and cold email with each one, and an email when a new strong match is posted, for as many days as your plan says. Nothing renews by itself.`],
+  ['Is my resume shared with anyone?', 'No. It’s only used to find and score jobs for you and, when you ask, to write a version for a job. It is never sold or shown to employers.'],
+  ['Why LaTeX?', 'Most tech resumes that get shortlisted are made in LaTeX: clean type, a tight one-page layout, and text every applicant tracking system can read. You get that without installing anything, and the .tex file opens as is on Overleaf.'],
   ['Do plans renew automatically?', 'No. Every plan is a one-time payment for a fixed period. Nothing renews, so there’s nothing to cancel.'],
-  ['What is Resume Fix?', 'A done-for-you rewrite. You tell us the role you’re applying for, and within 48 hours we email you your resume rewritten for it, a shortlist of open jobs that fit, and referral messages for the best ones. It includes 30 days of Pro. Slots are limited because each one is checked by hand.'],
+  ['What is Resume Fix?', 'A done-for-you rewrite checked by a person. Tell us the role you’re applying for, and within 48 hours we email you your resume rewritten for it, a shortlist of open jobs that fit, and referral messages for the best ones. It includes 30 days of Pro.'],
   ['Which payment methods work?', 'UPI, cards, net banking and wallets via Razorpay.'],
-];
+]; };
 const UPI_FAQ = 'UPI from any app: Google Pay, PhonePe, Paytm or your bank’s app. Scan the QR or tap “Pay with UPI”, then enter the payment’s reference number (UTR). We confirm it within a few hours and email you.';
-const PLAN_FEATURES = limits => [`Every match unlocked, not just the top ${limits?.free_matches ?? 10}`, 'Unlimited ATS checks', 'Tailored resume + referral message for any job', 'Instant alerts for 70+ matches'];
-const FREE_FEATURES = limits => [`Your top ${limits?.free_matches ?? 10} matches in full`, 'LaTeX resume builder + PDF', 'Experience shown on every job', 'Company search', 'Application tracker & drives',
-                                 `${limits?.ats_per_day ?? 3} ATS checks a day`, `${limits?.free_tailors ?? 1} tailored resume to try`];
+const aiLimits = () => ({ free: state.config?.limits?.free_ai ?? 3, pro: state.config?.limits?.pro_ai ?? 25 });
+const PLAN_FEATURES = () => [`Up to ${aiLimits().pro} AI resumes a day`, 'Referral message and cold email with each one', 'Email alerts for new strong matches', 'Everything in Free'];
+const FREE_FEATURES = () => ['Job search across every source', 'A score for every job', `${aiLimits().free} AI resumes a day`, 'LaTeX resume builder + PDF', 'Application tracker & drives'];
 // One source for every Free vs Pro comparison on the site: [feature, free, pro].
-const COMPARE = limits => [
-  ['Job matches with full description, fit score and apply link', `Top ${limits?.free_matches ?? 10}`, 'All of them'],
-  ['Experience required, shown on every job', '✓', '✓'],
+const COMPARE = () => [
+  ['Job search: job sites and company career pages, filtered to your titles, places and experience', '✓', '✓'],
+  ['A score for every job, and how far a rewrite can take it', '✓', '✓'],
+  ['AI resume written for one job: a draft and three checks, as a PDF', `${aiLimits().free} a day`, `${aiLimits().pro} a day`],
+  ['Referral message and cold email with each AI resume', '–', '✓'],
   ['LaTeX resume builder with PDF, .tex and Overleaf export', '✓', '✓'],
-  ['Company search with live openings by city', '✓', '✓'],
   ['Application tracker & off-campus drives', '✓', '✓'],
-  ['ATS check for a job', `${limits?.ats_per_day ?? 3} a day`, 'Unlimited'],
-  ['Tailored resume + referral message + cold email', `${limits?.free_tailors ?? 1} to try`, 'Every job you apply to'],
-  ['Email alert when a new 70+ match is posted', '–', '✓']];
+  ['Email alert when a new strong match is posted', '–', '✓']];
 
 async function loadPlans() {
   if (!state.plans) {
@@ -232,7 +229,7 @@ const priceHTML = p => priceOf(p) === p.amount ? inr(p.amount) : `${inr(priceOf(
 function pricingHTML() {
   const P = Object.fromEntries(state.plans.plans.map(p => [p.id, p]));
   return `<div class="pricing">
-    ${planCard({ name: 'Free', amount: 0 }, FREE_FEATURES(state.plans.limits), ['Instant job alerts', 'Unlimited tailoring'])}
+    ${planCard({ name: 'Free', amount: 0 }, FREE_FEATURES(), ['Referral messages', 'Job alerts'])}
     ${P.pro_week ? planCard(P.pro_week, ['Everything in Free', ...PLAN_FEATURES(state.plans.limits)], [], '', 'For a quick push before a deadline') : ''}
     ${P.pro_season ? planCard(P.pro_season, ['Everything in Sprint', 'Covers a whole placement season', 'Best value per day'], [], 'Most popular') : ''}
     ${P.pro_year ? planCard(P.pro_year, ['Everything in Sprint', 'Stay ready all year', 'For switching jobs, too']) : ''}
@@ -256,155 +253,177 @@ function resumeFixHTML() {
   </div>`;
 }
 const planPrice = (id, fallback) => { const p = state.plans?.plans.find(x => x.id === id); return p ? inr(priceOf(p)) : fallback; };
-const hasFixOrder = () => (state.me?.orders || []).some(o => o.service && o.status !== 'rejected');
 
-/* The landing page
-   The argument, one section each:
-   1. Fresher jobs that fit you, from real career pages (hero + live picker over today's index).
-   2. We read the experience line in every description, so you skip the 3-year jobs (a real quote, real counts).
-   3. Your resume, typeset in LaTeX, free (a real typeset page).
-   4. The rest of the toolkit (plain list).
-   5. What it costs, 6. questions, 7. close. */
-const LP_ROLES = ['sde', 'frontend', 'backend', 'data_an', 'devops', 'qa'];
-const LP_RESUME = {  // sample content for the LaTeX showcase; marked as a sample on the page
-  basics: { name: 'Priya Nair', email: 'priya.nair@gmail.com', phone: '+91 98450 12345', location: 'Kochi', links: 'github.com/priyanair · linkedin.com/in/priyanair' },
-  summary: 'Final-year IT student who builds web apps end to end. Shipped a hostel-booking app used by 600 students and interned on a payments team.',
-  education: [{ school: 'Model Engineering College, Kochi', degree: 'B.Tech in Information Technology', start: '2022', end: '2026', score: 'CGPA 8.6' }],
-  experience: [{ role: 'Software Engineering Intern', company: 'Fintech startup', start: 'May 2025', end: 'Jul 2025', location: 'Bengaluru',
-    bullets: 'Built a refunds dashboard in React that cut support lookups from 4 minutes to 40 seconds\nWrote 90 integration tests for the payouts API, catching 3 bugs before release' }],
-  projects: [{ name: 'HostelHub', stack: 'Next.js, FastAPI, PostgreSQL', link: 'github.com/priyanair/hostelhub',
-    bullets: 'Room booking for 600 students across 4 hostels, with waitlists and UPI payment links\nCut the warden’s weekly allocation work from 6 hours to 30 minutes' }],
-  skills: [{ group: 'Languages', items: 'Python, JavaScript, TypeScript, SQL, Java' }, { group: 'Frameworks', items: 'React, Next.js, FastAPI, Node.js' },
-    { group: 'Tools', items: 'PostgreSQL, Docker, Git, AWS, Linux' }],
+const LP_RESUME = {  // a fictional sample for the landing page (marked as one there): one dense, full page
+  basics: { name: 'Ananya Rao', role: 'Software Engineer | Backend & Distributed Systems | Java · Go · Kafka · PostgreSQL · AWS',
+    email: 'ananya.rao@example.com', phone: '+91 98765 43210', location: '', links: 'github.com/ananya-sample · linkedin.com/in/ananya-sample' },
+  summary: '',
+  education: [{ school: 'National Institute of Technology Karnataka, Surathkal', degree: 'B.Tech in Computer Science and Engineering', start: '2020', end: '2024', score: 'CGPA 8.9/10' }],
+  experience: [
+    { role: 'Software Engineer II', company: 'Paygrid · payments infrastructure for 40,000 merchants', start: 'Jul 2024', end: 'Present', location: 'Bengaluru',
+      bullets: [
+        '**Settlements platform** (Java, Spring Boot, Kafka, PostgreSQL, Redis)',
+        'Rebuilt the merchant settlement pipeline on Kafka with idempotent consumers, cutting daily reconciliation from **4 hours to 18 minutes** across **2.1M transactions a day**',
+        'Ended double payouts by moving ledger writes into **serializable PostgreSQL transactions** with a transactional outbox: **zero duplicates** in 9 months live',
+        'Cut payout-status API latency from **820 ms to 95 ms at p99** with a Redis read-through cache and covering indexes on a 300M-row table',
+        '**Risk and reliability** (Go, gRPC, Prometheus, Grafana)',
+        'Built a fraud-hold rule engine that evaluates **40+ rules in under 5 ms** per payout and held **₹3.2 Cr** in suspicious payouts in its first quarter',
+        'Wrote on-call runbooks and SLO dashboards for 14 services; customer-facing incidents fell from **11 a month to 3**',
+        'Mentored 2 interns through code review and design docs; both converted to full-time offers',
+      ].join('\n') },
+    { role: 'Software Engineering Intern', company: 'Cartwise · e-commerce marketplace', start: 'Jan 2024', end: 'Jun 2024', location: 'Pune',
+      bullets: [
+        'Shipped a search-autocomplete service in Go on a compressed prefix trie, serving **1,200 requests/s at 12 ms p95** and lifting search click-through by **9%**',
+        'Added **140 integration tests** and a GitHub Actions pipeline with staged canary deploys, cutting release time from a day to **40 minutes**',
+      ].join('\n') },
+  ],
+  projects: [
+    { name: 'Quorum: distributed key-value store', stack: 'Go, Raft, gRPC, Docker', link: 'github.com/ananya-sample/quorum',
+      bullets: 'Implemented Raft leader election, log replication and snapshots from the paper; stays available and linearizable after losing **any 2 of 5 nodes**, verified with partition and crash tests\nReached **48,000 writes/s** on a 5-node cluster by batching fsyncs and pipelining AppendEntries' },
+    { name: 'Docket: multi-tenant invoicing SaaS', stack: 'TypeScript, React, PostgreSQL', link: 'github.com/ananya-sample/docket',
+      bullets: 'Isolated **300+ tenants** with PostgreSQL row-level security under a least-privilege role and RBAC across 6 roles\nGenerated GST-compliant invoices with a DB-enforced ledger; **420 tests** at 94% coverage run on every pull request' },
+  ],
+  skills: [
+    { group: 'Languages', items: 'Java, Go, Python, TypeScript, SQL' },
+    { group: 'Backend', items: 'Spring Boot, Node.js, gRPC, REST APIs, Kafka, Redis, Microservices' },
+    { group: 'Data', items: 'PostgreSQL, MySQL, MongoDB, Elasticsearch' },
+    { group: 'Cloud & DevOps', items: 'AWS (EC2, S3, RDS, Lambda), Docker, Kubernetes, Terraform, GitHub Actions, Prometheus' },
+    { group: 'Core', items: 'Distributed systems, system design, concurrency control, data structures and algorithms' },
+  ],
+  extras: [{ title: 'Achievements', items: 'ICPC Asia West Regionalist 2023, ranked 112 of 1,800 teams\nCodeforces Expert (max rating 1,724); 900+ problems solved on LeetCode and Codeforces\nTeam lead, Smart India Hackathon 2023 finalist: offline-first crop-price app for 3 farmer cooperatives' }],
 };
-const LEVEL_WORDS = { intern: 'Internship', fresher: 'Says freshers OK', entry: 'Entry-level title', unstated: 'No experience asked', junior: 'Junior title' };
+
+/* The landing page: what OfferOrbit does for one application, then how, then what it won't do.
+   1. A resume rewritten for every job you apply to (hero, with a sample rewrite as it appears in the app).
+   2. Where the jobs come from (the live source list).
+   3. How it works: four steps, each shown as the screen you'd see.
+   4. It doesn't make things up (the rules every version passes).
+   5. The score, part by part.  6. The LaTeX page you send.  7. Price, 8. questions, 9. close. */
+const LP_SAMPLE = {  // a sample rewrite for the hero, marked as a sample on the page; every fact on the "after" side is in the "before"
+  job: 'Frontend Engineer', company: 'A fintech company', where: 'Bengaluru · Hybrid', before: 58, after: 86,
+  lines: [
+    ['B.Tech IT student who likes building web apps', 'Frontend Engineer · React.js, TypeScript, REST APIs'],
+    ['Made a refunds dashboard for the support team in React, lookups went from 4 min to 40 sec',
+     'Built a refunds dashboard in React.js and TypeScript that cut support lookups from 4 minutes to 40 seconds'],
+    ['Wrote tests for the payouts API (90 tests, found 3 bugs)', 'Wrote 90 integration tests for the payouts REST API, catching 3 bugs before release'],
+  ],
+  have: ['React.js', 'TypeScript', 'REST APIs'], missing: ['Jest'],
+};
 
 async function renderLanding() {
   Scene.setMode('landing');
-  await loadPlans();
+  const [cfg, p] = await Promise.all([loadConfig(), loadProfile(), loadPlans()]);
+  const cta = p?.search ? ['#/jobs', 'See my jobs'] : p?.resume ? ['#/start', 'Finish my search'] : ['#/start', 'Start with my resume'];
+  const free = cfg.limits?.free_ai ?? 3, pro = cfg.limits?.pro_ai ?? 25;
+  const S = LP_SAMPLE;
   view.innerHTML = `
   <section class="lp-hero"><div class="wrap lp-hero-grid">
     <div class="lp-copy">
-      <h1>Fresher jobs that fit your resume</h1>
-      <p class="lp-lead">Every day OfferOrbit reads the openings on <span id="pCos">90+</span> company career pages, checks the experience each one really asks for, and ranks the ones that fit you.</p>
-      <div class="lp-ctas"><button class="btn primary lg" data-auth="signup">Match my resume, free</button><a class="btn lg ghost" href="#/companies">Browse companies</a></div>
-      <p class="lp-note"><b id="pJobs">Hundreds of</b> live jobs today · <b id="pFresh">many</b> don’t ask for experience · free, no card</p>
+      <h1>A new resume for every job</h1>
+      <p class="lp-lead">Upload your resume once. OfferOrbit finds jobs that fit you, scores your resume against each one, and rewrites it for the job you pick, using only what’s already true about you.</p>
+      <div class="lp-ctas"><a class="btn primary lg" href="${cta[0]}">${cta[1]}</a><a class="btn lg ghost" href="#/#how">How it works</a></div>
+      <p class="lp-note">Search and scores are free, no account needed. A free account gets ${free} AI resumes a day.</p>
     </div>
-    <div class="lp-live" data-ui>
-      <div class="lp-live-head"><h2 class="lp-live-title">Open right now</h2><span class="lp-live-src">from today’s index</span></div>
-      <div class="lp-roles" role="radiogroup" aria-label="Pick a role">${LP_ROLES.map((r, i) =>
-        `<button type="button" role="radio" aria-checked="${i === 0}" data-lp-role="${r}">${esc(roleShort(r))}</button>`).join('')}</div>
-      <div id="lpLive" aria-live="polite"><p class="lp-live-count">Loading today’s openings…</p></div>
-    </div>
-  </div></section>
-
-  <section class="lp-band" id="logosBand" hidden><div class="wrap"><p id="logos"></p></div></section>
-
-  <section class="lp-sec" id="how"><div class="wrap lp-split">
-    <div class="lp-text reveal">
-      <h2>We read the experience line</h2>
-      <p>Plenty of “fresher” listings ask for two or three years somewhere in the description. OfferOrbit finds that sentence in every posting, quotes it, and hides the jobs that ask for more than you have, so you don’t apply blind.</p>
-      <p class="lp-figure" id="lpExpStat"></p>
-    </div>
-    <figure class="lp-frag reveal" id="lpQuote" data-ui aria-label="How a job looks in your matches"></figure>
-  </div></section>
-
-  <section class="lp-sec lp-tex-sec" id="latex"><div class="wrap lp-split lp-split-rev">
-    <figure class="lp-texpage reveal" aria-label="A sample resume typeset by the builder">
-      <div class="lp-texclip"><div class="lp-texscale">${TeX.page(TeX.fromResume(LP_RESUME))}</div></div>
-      <figcaption>A sample resume, made in the builder. Every line is real, selectable text.</figcaption>
+    <figure class="lp-demo" aria-label="A sample: one job, the resume before and after the rewrite">
+      <div class="demo-job">${logoHTML(S.company)}<div><b>${esc(S.job)}</b><span>${esc(S.company)} · ${esc(S.where)}</span></div></div>
+      ${duoHTML(S.before, S.after, 'Rewritten for this job')}
+      <div class="demo-lines">${S.lines.map(([a, b]) => `<div class="dl"><del>${esc(a)}</del><ins>${esc(b)}</ins></div>`).join('')}</div>
+      <p class="demo-kw">Named: ${S.have.map(k => `<span class="chip">${esc(k)}</span>`).join(' ')} Not added, because the resume doesn’t show it: <span class="chip miss">${esc(S.missing[0])}</span></p>
+      <figcaption>A sample job and resume, to show how a rewrite reads. The numbers on the right are the ones on the left.</figcaption>
     </figure>
-    <div class="lp-text reveal">
-      <h2>Your resume, typeset in LaTeX</h2>
-      <p>The one-page format recruiters at product companies know, without installing anything. Fill in a form, or write LaTeX if you know it, and watch it typeset as you type.</p>
+  </div></section>
+
+  <section class="lp-band"><div class="wrap"><p>Jobs come from <b>${esc(sourcesLine(cfg))}</b>, searched the moment you ask. Every listing links to the original posting, and you apply there.</p></div></section>
+
+  <section class="lp-sec" id="how"><div class="wrap">
+    <h2 class="lp-h2">From your resume to a tailored PDF</h2>
+    <ol class="lp-steps">
+      <li><div class="lp-step-text"><h3>Upload your resume</h3><p>PDF, Word or text. We read your skills, your experience and the roles you fit. No account needed yet.</p></div>
+        <div class="lp-step-ui" aria-hidden="true"><div class="read-card mini"><dl class="read-facts">
+          <div><dt>Experience</dt><dd>Two internships, no full-time work yet</dd></div>
+          <div><dt>Skills we found · 9</dt><dd><div class="chips">${['React', 'TypeScript', 'JavaScript', 'Node.js', 'PostgreSQL', 'FastAPI', 'Python', 'Git', 'Docker'].map(s => `<span class="chip">${s}</span>`).join('')}</div></dd></div>
+          <div><dt>Roles you could apply for</dt><dd>Frontend Developer, Full Stack Developer and Software Engineer</dd></div></dl></div></div></li>
+      <li><div class="lp-step-text"><h3>Say what you want</h3><p>Job titles, your years of experience, the cities you’d work in, and remote, hybrid or on-site.</p></div>
+        <div class="lp-step-ui" aria-hidden="true"><div class="pick-row">${['Frontend Developer', 'React Developer'].map(t => `<span class="tchip">${t}</span>`).join('')}</div>
+          <div class="pick-row" style="margin-top:10px">${['Bengaluru', 'Pune', 'Remote / work from home', 'Hybrid'].map(t => `<span class="pchip" aria-pressed="true">${t}</span>`).join('')}<span class="pchip">On-site</span></div></div></li>
+      <li><div class="lp-step-text"><h3>See every opening, scored</h3><p>Each job shows how well your resume reads to it today, and how far a rewrite can honestly take it. Jobs that ask for more experience than you have are hidden until you ask.</p></div>
+        <div class="lp-step-ui" aria-hidden="true"><div class="demo-rows">${[['Frontend Engineer', 'Fintech company · Bengaluru', 58, 86, 'LinkedIn'], ['React Developer', 'SaaS startup · Remote', 64, 81, 'Hirist'], ['UI Engineer I', 'E-commerce company · Pune', 71, 88, 'Company site']]
+          .map(([t, c, a, b, s]) => `<div class="demo-row">${logoHTML(c)}<span><b>${t}</b><span>${c} · ${s}</span></span><span class="jscore"><span class="pill" style="--t:${tierColor(a)}">${a}</span><span class="gain">→ ${b}</span></span></div>`).join('')}</div></div></li>
+      <li><div class="lp-step-text"><h3>Get a resume written for that job</h3><p>We write a draft, review it as the hiring manager would, check every keyword and format rule, check every line against your original, and fit it to exactly one full page. You download the PDF and apply.</p></div>
+        <div class="lp-step-ui" aria-hidden="true"><ol class="ai-steps">${AI_STAGES.map(s => `<li class="done"><span class="dot"></span>${s}</li>`).join('')}</ol></div></li>
+    </ol>
+  </div></section>
+
+  <section class="lp-sec"><div class="wrap lp-split">
+    <div class="lp-text">
+      <h2>It doesn’t make things up</h2>
+      <p>A resume that claims what you can’t back up gets you through the filter and out of the interview. So every version is held to the same rules before you see it.</p>
       <ul class="lp-facts">
-        <li><b>PDF that ATS software can read.</b> Real text, not an image.</li>
-        <li><b>Your .tex file, or open it in Overleaf</b> with one click.</li>
-        <li><b>Free.</b> No watermark, no trial.</li>
+        <li><b>Your employers, titles, dates, education and contact details</b> are copied from your original, never rewritten.</li>
+        <li><b>No skill you don’t show.</b> If you built in React, it may say JavaScript. It won’t say Angular.</li>
+        <li><b>No numbers you didn’t give.</b> Where a number would help, it asks you to add it.</li>
+        <li><b>Anything it can’t confirm is flagged</b> for you to check before you send it.</li>
       </ul>
-      <a class="btn lg" href="#/builder" data-lp-builder>Open the builder</a>
+    </div>
+    <figure class="lp-frag" aria-label="How checks look on a finished resume">
+      <div class="warn-list"><h4>Check before you send it</h4><ul><li>Check the number 40%: it isn’t in your original resume.</li></ul></div>
+      <div class="jd-sec" style="border:0;padding-left:0;padding-right:0"><h4>Add these yourself</h4><ul class="plain"><li>Add how many students used HostelHub.</li><li>Add the size of the payouts you handled, if you know it.</li></ul></div>
+    </figure>
+  </div></section>
+
+  <section class="lp-sec"><div class="wrap lp-split lp-split-rev">
+    <figure class="lp-frag" aria-label="The parts of a score">${partsHTML({ keywords: 31, title: 6, experience: 20, basics: 6 }, { keywords: 35, title: 15, experience: 20, basics: 8 })}</figure>
+    <div class="lp-text">
+      <h2>One score per job, and what moves it</h2>
+      <p>The score is how well your resume reads to that one posting, the way an applicant tracking system and a recruiter read it: the keywords it asks for, its job title, the experience it wants, and the basics every resume needs.</p>
+      <p class="lp-figure">A rewrite can name the job title and the skills your work already shows. It can’t add years or skills you don’t have, so the “after” number never promises more than that.</p>
     </div>
   </div></section>
 
-  <section class="lp-sec"><div class="wrap">
-    <h2 class="lp-h2 reveal">Everything else you get</h2>
-    <dl class="lp-kit reveal">${FEATURES.map(([t, d, tag]) => `<div><dt>${esc(t)}${tag ? ' <span class="lp-pro">Pro</span>' : ''}</dt><dd>${esc(d)}</dd></div>`).join('')}</dl>
+  <section class="lp-sec lp-tex-sec" id="latex"><div class="wrap lp-split">
+    <div class="lp-text">
+      <h2>One full page, every time</h2>
+      <p>Every AI resume is typeset in LaTeX in the one-page format recruiters at product companies know, and it fills that page exactly: nothing spills onto a second page, and there’s no empty band at the bottom.</p>
+      <ul class="lp-facts">
+        <li><b>Too long?</b> The writer cuts the points this job cares least about.</li>
+        <li><b>Too short?</b> It brings back what your original says that fits the job, then tunes the spacing to the last line.</li>
+        <li><b>Real, selectable text</b> in the PDF, so every applicant tracking system reads every word. The .tex opens on Overleaf.</li>
+      </ul>
+    </div>
+    <figure class="lp-texpage" aria-label="A sample resume typeset by OfferOrbit">
+      <div class="lp-texclip"><div class="lp-texscale">${TeX.page(TeX.fromResume(LP_RESUME))}</div></div>
+      <figcaption>A sample resume for a fictional candidate, filled to exactly one page.</figcaption>
+    </figure>
   </div></section>
 
   <section class="lp-sec" id="pricing"><div class="wrap">
-    <div class="lp-head reveal"><h2>Free to start. ₹99 when you’re applying hard.</h2>
-      <p>One-time UPI payment. Pro runs for the days you buy and stops by itself.</p></div>
+    <div class="lp-head"><h2>Free to search. ₹99 when you’re applying hard.</h2>
+      <p>Free accounts get ${free} AI resumes a day, reset at midnight. Pro writes up to ${pro} a day. One-time UPI payment; nothing renews.</p></div>
     ${pricingHTML()}
   </div></section>
 
   <section class="lp-sec" id="faq"><div class="wrap lp-faq-grid">
-    <h2 class="lp-h2 reveal">Questions</h2>
-    <div class="faq reveal">${FAQ.map(([q, a]) => `<wa-details summary="${esc(q)}"><p>${state.plans.mode === 'upi' && q.startsWith('Which payment') ? UPI_FAQ : a}</p></wa-details>`).join('')}</div>
+    <h2 class="lp-h2">Questions</h2>
+    <div class="faq">${FAQ(cfg).map(([q, a]) => `<wa-details summary="${esc(q)}"><p>${state.plans.mode === 'upi' && q.startsWith('Which payment') ? UPI_FAQ : a}</p></wa-details>`).join('')}</div>
   </div></section>
 
   <section class="lp-close"><div class="wrap">
-    <h2>Your next offer is already posted</h2>
-    <p>Upload your resume and see which of today’s openings fit, in under a minute.</p>
-    <button class="btn primary lg" data-auth="signup">Match my resume, free</button>
+    <h2>Your next application, written for the job</h2>
+    <p>Upload your resume and see today’s openings scored against it. The first AI resume is a free account away.</p>
+    <a class="btn primary lg" href="${cta[0]}">${cta[1]}</a>
   </div></section>`;
 
   $$('[data-plan]').forEach(b => b.onclick = () => state.me ? checkout(b.dataset.plan) : openAuth('signup'));
-  $('[data-lp-builder]').onclick = e => { if (!state.me) { e.preventDefault(); openAuth('signup'); } };
   reveals();
   const clip = $('.lp-texclip'), texScale = $('.lp-texscale');  // the A4 page, scaled to its column
   const fitTex = () => { if (clip.isConnected) texScale.style.transform = `scale(${clip.clientWidth / 794})`; };
   new ResizeObserver(fitTex).observe(clip); fitTex();
-
-  // the live picker: one role at a time, from today's pool
-  const cache = {};
-  const pick = async r => {
-    $$('[data-lp-role]').forEach(b => b.setAttribute('aria-checked', b.dataset.lpRole === r));
-    const box = $('#lpLive');
-    if (!box) return;
-    const d = cache[r] ||= await api(`/api/roles/${r}/jobs`).catch(() => null);
-    if (!d || !$('#lpLive')) return;
-    box.innerHTML = `<p class="lp-live-count"><b>${fmtN(d.jobs)}</b> ${esc(d.label)} openings · <b>${fmtN(d.open)}</b> don’t ask for experience</p>
-      ${d.sample.length ? `<ul class="lp-jobs">${d.sample.map(j => `<li>
-        <div class="lp-job-top"><b>${esc(j.title)}</b><span>${esc(j.company)} · ${esc(j.city)}</span></div>
-        <div class="lp-job-exp ${j.level === 'intern' || j.level === 'fresher' ? 'ok' : ''}">${esc(LEVEL_WORDS[j.level] || '')}</div>
-        ${j.quote ? `<q>${esc(j.quote.length > 120 ? j.quote.slice(0, 118).replace(/\s+\S*$/, '') + '…' : j.quote)}</q>` : ''}</li>`).join('')}</ul>`
-        : '<p class="lp-empty">No openings without an experience bar in this role today. New jobs arrive every morning.</p>'}
-      <button type="button" class="linkish lp-more" data-auth="signup">See which of these fit your resume</button>`;
-    if (!$('#lpQuote').innerHTML) quoteFrag(d);
-  };
-  $('.lp-roles').onclick = e => { const b = e.target.closest('[data-lp-role]'); if (b) pick(b.dataset.lpRole); };
-  $('.lp-roles').onkeydown = e => {  // radio group: arrows move the choice
-    const bs = $$('[data-lp-role]'), i = bs.findIndex(b => b.getAttribute('aria-checked') === 'true');
-    const n = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
-    if (!n) return;
-    e.preventDefault(); const b = bs[(i + n + bs.length) % bs.length]; b.focus(); pick(b.dataset.lpRole);
-  };
-  pick(LP_ROLES[0]);
-
-  // section 2: a real quoted requirement, as it appears in someone's matches
-  function quoteFrag(d) {
-    const j = d.sample.find(x => x.quote && /\d|fresh|graduate/i.test(x.quote));
-    if (!j) { $('#lpQuote').remove(); return; }
-    $('#lpQuote').innerHTML = `<div class="lp-frag-job"><span class="logo" style="--h:${hue(j.company)}" aria-hidden="true">${esc(initials(j.company))}</span>
-        <div><b>${esc(j.title)}</b><span>${esc(j.company)} · ${esc(j.city)}</span></div></div>
-      <div class="exp-box ok"><h3>Experience required</h3><div class="exp-line"><b>${esc(LEVEL_WORDS[j.level] || 'Experience not stated')}</b> · fits you</div>
-        <blockquote>“${esc(j.quote)}”<cite>From ${esc(j.company)}’s job description</cite></blockquote></div>`;
-  }
-
-  const stats = await api('/api/stats').catch(() => null);
-  if (stats && $('#pJobs')) {
-    $('#pJobs').textContent = fmtN(stats.jobs); $('#pCos').textContent = fmtN(stats.companies);
-    const free = stats.fresher + (stats.no_experience_stated || 0);
-    $('#pFresh').textContent = fmtN(free);
-    $('#lpExpStat').innerHTML = `<b>${fmtN(stats.jobs - free)}</b> of today’s ${fmtN(stats.jobs)} openings ask for a year or more. You see which ones before you apply.`;
-    if (stats.top_companies?.length) {
-      const top = stats.top_companies.slice(0, 14);
-      $('#logos').innerHTML = `Openings come straight from the career pages of ${top.map(c => `<b>${esc(c)}</b>`).join(', ')} and ${fmtN(Math.max(0, stats.companies - top.length))} more companies.`;
-      $('#logosBand').hidden = false;
-    }
-  }
+  texFonts().then(() => {  // the sample fills its page exactly, the same way every AI resume does
+    if (!clip.isConnected) return;
+    const src = TeX.fromResume(LP_RESUME);
+    texScale.innerHTML = TeX.page(src, TeX.fit(src)); fitTex();
+  });
 }
-const roleShort = r => ({ sde: 'Software engineer', frontend: 'Frontend', backend: 'Backend', data_an: 'Data analyst', devops: 'DevOps & cloud', qa: 'QA & testing' })[r] || r;
 
 function planCard(p, yes, no = [], tag = '', sub = '') {
   const free = !p.amount, amt = free ? 0 : priceOf(p), c = !free && couponFor(p.id);
@@ -418,7 +437,7 @@ function planCard(p, yes, no = [], tag = '', sub = '') {
     ${free ? '' : `<div class="valid">Pro until <b>${fmtDate(proBase() + p.days * 86400)}</b>${state.me?.pro ? ', added on to your current Pro' : ''}</div>`}
     ${sub ? `<p class="plan-sub">${esc(sub)}</p>` : ''}
     <ul>${yes.map(x => `<li>${esc(x)}</li>`).join('')}${no.map(x => `<li class="no">${esc(x)}</li>`).join('')}</ul>
-    ${free ? (state.me ? `<a class="btn" href="#/matches">Your matches</a>` : `<button class="btn" data-auth="signup">Start free</button>`)
+    ${free ? (state.me ? `<a class="btn" href="#/jobs">Your jobs</a>` : `<a class="btn" href="#/start">Start free</a>`)
            : `<button class="btn ${tag ? 'primary' : ''}" data-plan="${p.id}">${label}</button>`}
   </div>`;
 }
@@ -435,17 +454,11 @@ const ago = d => { if (!d) return ''; const n = Math.round((Date.now() - new Dat
 const hue = s => [...String(s)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
 const initials = s => (String(s).replace(/[^A-Za-z0-9 ]/g, ' ').trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('') || '?').toUpperCase();
 const logoHTML = (co, lg) => `<span class="logo ${lg ? 'lg' : ''}" style="--h:${hue(co)}" aria-hidden="true">${esc(initials(co))}</span>`;
-const LEVEL = { intern: ['Internship', 'lv-intern'], fresher: ['Open to freshers', 'lv-fresh'], entry: ['Entry-level title', 'lv-junior'],
-                unstated: ['', ''], junior: ['1–3 yrs', 'lv-junior'], experienced: ['3+ yrs', 'lv-exp'] };
 // What the posting itself says about experience. Never guessed: no statement reads "Experience not stated".
 const expLabel = j => j.min_years == null ? (j.level === 'experienced' ? 'Senior title · years not stated' : 'Experience not stated') : j.min_years === 0 ? '0 yrs · freshers OK' : `${j.min_years}+ yrs required`;
 const expTag = j => `<span class="tagx exp ${j.min_years == null ? '' : j.exp_ok === false ? 'bad' : 'ok'}" title="From the job description">${esc(expLabel(j))}</span>`;
 const STATUSES = [['saved', 'Saved'], ['applied', 'Applied'], ['interview', 'Interview'], ['offer', 'Offer'], ['rejected', 'Rejected']];
 const statusLabel = s => (STATUSES.find(x => x[0] === s) || ['', ''])[1];
-const cityOf = loc => { const m = /(bengaluru|bangalore|hyderabad|pune|chennai|mumbai|gurugram|gurgaon|noida|delhi|kolkata|ahmedabad|kochi|coimbatore|jaipur|indore|chandigarh|mohali)/i.exec(loc || ''); return m ? ({ bangalore: 'Bengaluru', gurgaon: 'Gurugram' }[m[1].toLowerCase()] || m[1][0].toUpperCase() + m[1].slice(1).toLowerCase()) : ''; };
-const isRemote = loc => /remote/i.test(loc || '');
-const batchBadge = j => !j.batches?.length ? '' : j.eligible === true ? `<span class="tagx ok">✓ Your batch</span>`
-  : j.eligible === false ? `<span class="tagx bad">${esc(j.batches.join('/'))} batch only</span>` : `<span class="tagx">${esc(j.batches.join('/'))} batch</span>`;
 
 async function setStatus(job, status) {
   await api('/api/tracker', { method: 'PUT', json: { job_key: job.key, status } });
@@ -461,241 +474,408 @@ async function migrateLocalTracker() {
   store.set('ho.saved', []); store.set('ho.applied', []);
 }
 
-/* ------------------------------------------------------------------ onboarding: the roles someone wants */
-async function loadRoles() { if (!state.roles?.length) state.roles = (await api('/api/roles').catch(() => ({ roles: [] }))).roles; return state.roles; }
-const EXP_CHOICES = [[0, 'Student or fresher (0 years)'], [0.5, 'Under 1 year'], [1.5, '1–2 years'], [2.5, '2–3 years'], [4, '3+ years']];
-const MAX_ROLES = 5;
+const htmlEl = h => { const t = document.createElement('template'); t.innerHTML = h.trim(); return t.content.firstChild; };
 
-function rolesGridHTML(all, picked) {
-  return `<div class="role-grid" role="group" aria-label="Roles">${all.map(r => `<button type="button" class="role-card" data-role="${r.id}" aria-pressed="${picked.includes(r.id)}">
-      <b>${esc(r.label)}</b>
-      <small>${r.jobs ? `${r.jobs} live ${r.jobs === 1 ? 'job' : 'jobs'}${r.fresher ? ` · ${r.fresher} say freshers OK` : ''}` : 'Few openings right now'}</small></button>`).join('')}</div>`;
-}
-function wireRoleGrid(root, picked, onChange = () => {}) {
-  $('.role-grid', root).onclick = e => {
-    const b = e.target.closest('[data-role]'); if (!b) return;
-    const id = b.dataset.role, on = picked.includes(id);
-    if (!on && picked.length >= MAX_ROLES) return toast(`Pick up to ${MAX_ROLES} roles`);
-    if (on) picked.splice(picked.indexOf(id), 1); else picked.push(id);
-    b.setAttribute('aria-pressed', !on); onChange();
-  };
+/* ------------------------------------------------------------------ the search flow
+   #/start   resume -> roles + experience -> places + work type (each step in the URL, so Back works)
+   #/jobs    every opening found, scored against the resume, with what a rewrite can reach and the AI resume
+   #/resumes and #/resume?id=  the AI resumes someone has had written */
+const WORK = [['remote', 'Remote / work from home'], ['hybrid', 'Hybrid'], ['onsite', 'On-site']];
+const WORK_SHORT = { remote: 'Remote', hybrid: 'Hybrid', onsite: 'On-site' };
+const TOP_CITIES = ['Bengaluru', 'Hyderabad', 'Pune', 'Chennai', 'Mumbai', 'Delhi NCR', 'Kolkata', 'Ahmedabad', 'Kochi', 'Noida'];
+const COMMON_TITLES = ['Software Engineer', 'Frontend Developer', 'Backend Developer', 'Full Stack Developer', 'Data Analyst',
+  'Data Scientist', 'Machine Learning Engineer', 'DevOps Engineer', 'QA Automation Engineer', 'Android Developer', 'Business Analyst',
+  'Product Manager', 'UI/UX Designer'];
+const STEPS = [['resume', 'Resume'], ['role', 'Roles'], ['place', 'Location']];
+const expOption = y => y === 0 ? 'Fresher (no full-time work yet)' : y === 0.5 ? 'Less than 1 year' : y >= 20 ? '20+ years' : `${y} ${y === 1 ? 'year' : 'years'}`;
+const expShort = y => y === 0 ? 'Fresher' : y === 0.5 ? 'Under 1 year' : y >= 20 ? '20+ years' : `${y} ${y === 1 ? 'year' : 'years'}`;
+const nearest = (y, opts) => opts.reduce((a, c) => Math.abs(c - y) < Math.abs(a - y) ? c : a, opts[0]);
+const listWords = xs => xs.length <= 1 ? (xs[0] || '') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`;
+const placeLine = p => {
+  const onlyRemote = p.work.length === 1 && p.work[0] === 'remote';
+  const where = onlyRemote ? 'Remote' : p.cities.length ? listWords(p.cities) : 'Anywhere in India';
+  const how = onlyRemote || p.work.length === 3 ? '' : ` · ${listWords(p.work.map(w => WORK_SHORT[w]))}`;
+  return where + how + (p.work.length === 3 && !onlyRemote ? ' · remote too' : '');
+};
+const sourcesLine = cfg => {
+  const s = (cfg?.sources || []).map(x => x === 'JSearch' ? 'Google Jobs (Indeed, Naukri, Glassdoor)' : x);
+  return listWords([...s, `${fmtN(cfg?.companies || 0)} company career pages`]);
+};
+async function loadProfile(force) { if (force || !state.profile) state.profile = await api('/api/profile').catch(() => null); return state.profile; }
+
+function stepsNav(step, p) {
+  const can = { resume: true, role: !!p?.resume, place: !!(p?.resume && p?.prefs) };
+  const at = STEPS.findIndex(s => s[0] === step);
+  return `<ol class="steps-nav" aria-label="Search setup">${STEPS.map(([k, label], i) => {
+    const cls = i < at ? 'done' : i === at ? 'now' : '';
+    const inner = can[k] && i !== at ? `<a href="#/start?step=${k}">${label}</a>` : `<span>${label}</span>`;
+    return `<li class="${cls}"${i === at ? ' aria-current="step"' : ''}>${inner}</li>`; }).join('')}</ol>`;
 }
 
-async function renderOnboarding() {
+async function renderStart(q) {
   Scene.setMode('app');
   view.innerHTML = `<div class="app wrap page-in"><div class="spinner"></div></div>`;
-  const all = await loadRoles(), me = state.me, picked = [], yr = new Date().getFullYear();
-  const years = Array.from({ length: 9 }, (_, i) => yr - 3 + i);
-  const yoe = EXP_CHOICES.reduce((a, c) => Math.abs(c[0] - (me.yoe || 0)) < Math.abs(a[0] - (me.yoe || 0)) ? c : a)[0];
-  view.innerHTML = `<div class="app wrap page-in onboard">
-    <h1>Which roles do you <span class="grad-text">want?</span></h1>
-    <p class="sub">We’ll show these jobs first and score them on fit. The counts are live openings in India right now.${me.resume ? '' : ' Next, you’ll add your resume.'}</p>
-    <form id="obForm">
-      ${rolesGridHTML(all, picked)}
-      <div class="two ob-more">
-        <div class="field"><label for="obYoe">Your work experience</label><select class="input" id="obYoe" name="yoe">${EXP_CHOICES.map(([v, l]) => `<option value="${v}" ${v === yoe ? 'selected' : ''}>${l}</option>`).join('')}</select>
-          <span class="hint">Internships don’t count. Jobs asking for more are hidden by default.</span></div>
-        <div class="field"><label for="obGrad">Graduation year (batch)</label><select class="input" id="obGrad" name="grad"><option value="">Skip for now</option>${years.map(y => `<option ${me.grad_year === y ? 'selected' : ''}>${y}</option>`).join('')}</select>
-          <span class="hint">Some fresher roles are only open to certain batches.</span></div>
+  const [p, cfg] = await Promise.all([loadProfile(true), loadConfig()]);
+  let step = q?.get('step') || (!p?.resume ? 'resume' : !p.prefs ? 'role' : 'place');
+  if (!p?.resume) step = 'resume';
+  else if (step === 'place' && !p.prefs) step = 'role';
+  if (!STEPS.some(s => s[0] === step)) step = 'resume';
+  const shell = body => `<div class="app wrap page-in flow">${stepsNav(step, p)}${body}</div>`;
+  if (step === 'resume') return stepResume(p, cfg, shell);
+  if (step === 'role') return stepRole(p, cfg, shell);
+  return stepPlace(p, cfg, shell);
+}
+
+function stepResume(p, cfg, shell) {
+  const r = p?.resume;
+  if (!r) {
+    view.innerHTML = shell(`<h1>Upload your resume</h1>
+      <p class="sub">PDF, Word or text, up to 4&nbsp;MB. We read it for your skills, your experience and the roles you fit, then search for jobs.</p>
+      <div class="drop flow-drop" id="drop">
+        <p class="drop-big">Drop your resume here</p>
+        <label class="btn primary lg">Choose a file<input type="file" accept=".pdf,.docx,.txt" hidden id="file"></label>
+        <p class="hint" id="upState" aria-live="polite">No account needed to search. Your resume is only used to find and score jobs for you.</p>
       </div>
-      <div class="ob-actions"><button class="btn primary lg" type="submit" id="obGo">Show my jobs</button>
-        <button type="button" class="linkish" id="obSkip">Skip: show every role</button></div>
-      <p class="err" id="obErr" role="alert"></p>
-    </form></div>`;
-  const label = () => { const n = picked.length; $('#obErr').textContent = '';
-    $('#obGo').textContent = n === 1 ? `Show ${all.find(r => r.id === picked[0])?.label} jobs` : n ? `Show jobs in my ${n} roles` : 'Show my jobs'; };
-  wireRoleGrid(view, picked, label);
-  const save = async roles => {
-    const f = new FormData($('#obForm'));
+      <p class="hint">No resume yet? <a href="#/builder" data-need-auth="#/builder">Make one in the LaTeX builder</a>.</p>`);
+    wireUpload($('#drop'), $('#file'), $('#upState'));
+    return;
+  }
+  view.innerHTML = shell(`<h1>Here’s what we read</h1>
+    <p class="sub">From <b>${esc(r.filename)}</b>. ${r.ai ? 'Check your name, then choose the jobs you want.' : 'Check your name: PDFs sometimes split it. Then choose the jobs you want.'}</p>
+    <div class="read-card">
+      ${r.name_editable ? `<div class="field"><label for="rdName">Your name, as it will appear on AI resumes</label>
+        <input class="input" id="rdName" value="${esc(r.name)}" autocomplete="name" maxlength="100"><span class="hint" id="nameState" aria-live="polite"></span></div>` : ''}
+      <dl class="read-facts">
+        <div><dt>Experience</dt><dd>${esc(r.note || (r.yoe ? `About ${r.yoe} years of full-time work` : 'No full-time work found'))}</dd></div>
+        <div><dt>Skills we found · ${r.skills.length}</dt><dd><div class="chips">${r.skills.map(s => `<span class="chip">${esc(s)}</span>`).join('') || '<span class="hint">None we recognise yet. Your matches will lean on job titles.</span>'}</div></dd></div>
+        ${r.titles.length ? `<div><dt>Roles you could apply for</dt><dd>${esc(listWords(r.titles.slice(0, 4)))}</dd></div>` : ''}
+      </dl>
+    </div>
+    <div class="ob-actions"><a class="btn primary lg" href="#/start?step=role">Choose the jobs you want</a>
+      <label class="linkish" style="cursor:pointer">Upload a different file<input type="file" accept=".pdf,.docx,.txt" hidden id="file"></label></div>
+    <p class="hint" id="upState" aria-live="polite"></p>`);
+  wireUpload(null, $('#file'), $('#upState'));
+  const nm = $('#rdName');
+  if (nm) nm.onchange = async () => {
+    const v = nm.value.trim(); if (!v) return;
+    try { await api('/api/profile/name', { method: 'PATCH', json: { name: v } }); $('#nameState').textContent = 'Saved'; state.profile = null; }
+    catch (e) { $('#nameState').textContent = e.message; }
+  };
+}
+
+function wireUpload(drop, input, status) {
+  const go = async file => {
+    if (!file) return;
+    if (file.size > 4 * 1024 * 1024) { status.textContent = 'That file is over 4 MB. Export a smaller PDF and try again.'; return; }
+    const fd = new FormData(); fd.append('file', file);
+    status.innerHTML = '<span class="spin-inline" aria-hidden="true"></span> Reading your resume…';
+    drop?.classList.add('busy');
     try {
-      await api('/api/roles', { method: 'PUT', json: { roles, yoe: +f.get('yoe') || 0, grad_year: f.get('grad') ? +f.get('grad') : null } });
-      await loadMe(); state.matches = null; renderMatches();
-    } catch (e) { toast(e.message); }
+      await api('/api/profile/resume', { method: 'POST', body: fd });
+      state.profile = null; state.results = null;
+      if ((location.hash || '').startsWith('#/start')) { history.replaceState(null, '', '#/start?step=resume'); renderStart(new URLSearchParams('step=resume')); }
+      else { toast('Resume replaced. Rescoring…'); route(); }
+    } catch (e) { status.textContent = e.message; drop?.classList.remove('busy'); }
   };
-  $('#obForm').onsubmit = e => {
+  input.onchange = e => go(e.target.files[0]);
+  if (!drop) return;
+  ['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
+  ['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
+  drop.addEventListener('drop', e => go(e.dataTransfer.files[0]));
+}
+
+function stepRole(p, cfg, shell) {
+  const r = p.resume, picked = [...(p.prefs?.titles || [])];
+  const exps = cfg.experience || [0, 0.5, 1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 15, 20];
+  const yoe = nearest(p.prefs ? p.prefs.yoe : (r.yoe || 0), exps);
+  const sugg = [...new Set([...(r.titles || []), ...COMMON_TITLES])].slice(0, 14);
+  view.innerHTML = shell(`<h1>What jobs do you want?</h1>
+    <p class="sub">Up to 5 job titles. We search each one and keep only openings whose title matches.</p>
+    <form id="roleForm" novalidate>
+      <div class="field"><label for="tIn">Job titles</label>
+        <div class="title-box" id="tBox"><span id="tChips"></span><input id="tIn" class="title-in" placeholder="Type a title, e.g. React Developer…" autocomplete="off" spellcheck="false" maxlength="60"></div>
+        <span class="hint">Press Enter to add it. Or tap a suggestion below; the first few come from your resume.</span></div>
+      <div class="sugg" id="sugg" role="group" aria-label="Suggested titles"></div>
+      <div class="field" style="max-width:420px"><label for="yoe">Your full-time work experience</label>
+        <select class="input" id="yoe">${exps.map(v => `<option value="${v}" ${v === yoe ? 'selected' : ''}>${expOption(v)}</option>`).join('')}</select>
+        <span class="hint">Internships don’t count. Jobs that ask for more are hidden at first, and you can show them.</span></div>
+      <p class="err" id="roleErr" role="alert"></p>
+      <div class="ob-actions"><button class="btn primary lg" type="submit" id="toPlace">Choose locations</button><a class="linkish" href="#/start?step=resume">Back</a></div>
+    </form>`);
+  const draw = () => {
+    $('#tChips').innerHTML = picked.map((t, i) => `<span class="tchip">${esc(t)}<button type="button" data-rm="${i}" aria-label="Remove ${esc(t)}">×</button></span>`).join('');
+    const low = new Set(picked.map(t => t.toLowerCase()));
+    $('#sugg').innerHTML = sugg.filter(t => !low.has(t.toLowerCase())).map(t => `<button type="button" class="schip" data-add="${esc(t)}">+ ${esc(t)}</button>`).join('');
+    $('#tIn').placeholder = picked.length >= 5 ? 'That’s 5. Remove one to add another.' : picked.length ? 'Add another title…' : 'Type a title, e.g. React Developer…';
+  };
+  const add = t => {
+    t = t.replace(/\s+/g, ' ').trim(); if (!t) return;
+    if (picked.length >= 5) { $('#roleErr').textContent = 'You can search up to 5 titles at once.'; return; }
+    if (!picked.some(x => x.toLowerCase() === t.toLowerCase())) picked.push(t.slice(0, 60));
+    $('#roleErr').textContent = ''; draw();
+  };
+  $('#tBox').onclick = e => { const b = e.target.closest('[data-rm]'); if (b) { picked.splice(+b.dataset.rm, 1); draw(); $('#tIn').focus(); } else $('#tIn').focus(); };
+  $('#sugg').onclick = e => { const b = e.target.closest('[data-add]'); if (b) add(b.dataset.add); };
+  $('#tIn').onkeydown = e => {
+    if ((e.key === 'Enter' || e.key === ',') && e.target.value.trim()) { e.preventDefault(); add(e.target.value); e.target.value = ''; }
+    else if (e.key === 'Backspace' && !e.target.value && picked.length) { picked.pop(); draw(); }
+  };
+  $('#roleForm').onsubmit = async e => {
     e.preventDefault();
-    if (picked.length) return save(picked);
-    $('#obErr').textContent = 'Pick at least one role above, or skip to see every role.';
-    $('.role-card')?.focus();
+    if ($('#tIn').value.trim()) { add($('#tIn').value); $('#tIn').value = ''; }
+    if (!picked.length) { $('#roleErr').textContent = 'Add at least one job title.'; $('#tIn').focus(); return; }
+    const btn = $('#toPlace'); btn.disabled = true;
+    try {
+      await api('/api/profile/prefs', { method: 'PUT', json: { titles: picked, yoe: +$('#yoe').value, cities: p.prefs?.cities || [], work: p.prefs?.work || ['remote', 'hybrid', 'onsite'] } });
+      state.profile = null; location.hash = '#/start?step=place';
+    } catch (err) { $('#roleErr').textContent = err.message; btn.disabled = false; }
   };
-  $('#obSkip').onclick = () => save([]);
+  draw();
 }
 
-/* Change the picks later, from the matches page or settings. */
-async function openRoles(after = () => {}) {
-  const all = await loadRoles(), picked = [...(state.me.prefs?.roles || [])];
-  openModal(`<h2>Roles you want</h2><p class="m">Jobs in these roles come first and score higher. Pick up to ${MAX_ROLES}, or none to see every role.</p>
-    ${rolesGridHTML(all, picked)}<div class="ob-actions"><button class="btn primary" id="rolesSave">Save</button></div>`, false, true);
-  wireRoleGrid($('#modalCard'), picked);
-  $('#rolesSave').onclick = async () => {
-    try { await api('/api/roles', { method: 'PUT', json: { roles: picked } }); await loadMe(); closeModal(); toast(picked.length ? 'Roles saved' : 'Showing every role'); after(); }
-    catch (e) { toast(e.message); }
+function stepPlace(p, cfg, shell) {
+  const work = new Set(p.prefs.work), cities = new Set(p.prefs.cities);
+  const more = (cfg.cities || []).filter(c => !TOP_CITIES.includes(c));
+  view.innerHTML = shell(`<h1>Where do you want to work?</h1>
+    <p class="sub">Searching for ${esc(listWords(p.prefs.titles))}, ${esc(expShort(p.prefs.yoe).toLowerCase())}.</p>
+    <form id="placeForm" novalidate>
+      <fieldset class="pick"><legend>How you want to work</legend>
+        <div class="pick-row" id="workRow">${WORK.map(([k, l]) => `<button type="button" class="pchip" data-w="${k}" aria-pressed="${work.has(k)}">${l}</button>`).join('')}</div></fieldset>
+      <fieldset class="pick" id="cityFs"><legend>Cities</legend>
+        <div class="pick-row" id="cityRow"></div>
+        <div class="field" style="max-width:320px;margin-top:12px"><label for="moreCity">More cities</label>
+          <select class="input" id="moreCity"><option value="">Add a city…</option>${more.map(c => `<option>${esc(c)}</option>`).join('')}</select></div>
+        <p class="hint" id="cityHint"></p></fieldset>
+      <p class="err" id="placeErr" role="alert"></p>
+      <div class="ob-actions"><button class="btn primary lg" type="submit" id="go">Find my jobs</button><a class="linkish" href="#/start?step=role">Back</a></div>
+    </form>`);
+  const draw = () => {
+    const onlyRemote = work.size === 1 && work.has('remote');
+    $$('[data-w]').forEach(b => b.setAttribute('aria-pressed', work.has(b.dataset.w)));
+    const shown = [...TOP_CITIES, ...[...cities].filter(c => !TOP_CITIES.includes(c))];
+    $('#cityRow').innerHTML = `<button type="button" class="pchip" data-c="" aria-pressed="${!cities.size}">Anywhere in India</button>`
+      + shown.map(c => `<button type="button" class="pchip" data-c="${esc(c)}" aria-pressed="${cities.has(c)}">${esc(c)}</button>`).join('');
+    $('#cityFs').classList.toggle('muted', onlyRemote);
+    $('#cityHint').textContent = onlyRemote ? 'Remote only: we show remote jobs open to India, wherever the company is.'
+      : work.has('remote') ? 'Remote jobs show up whichever cities you pick. Pick up to 6 cities, or Anywhere in India.' : 'Pick up to 6 cities, or Anywhere in India.';
   };
+  $('#workRow').onclick = e => { const b = e.target.closest('[data-w]'); if (!b) return; const k = b.dataset.w;
+    if (work.has(k)) { if (work.size === 1) { $('#placeErr').textContent = 'Keep at least one way of working.'; return; } work.delete(k); } else work.add(k);
+    $('#placeErr').textContent = ''; draw(); };
+  $('#cityRow').onclick = e => { const b = e.target.closest('[data-c]'); if (!b) return; const c = b.dataset.c;
+    if (!c) cities.clear(); else if (cities.has(c)) cities.delete(c); else if (cities.size >= 6) { $('#placeErr').textContent = 'Up to 6 cities.'; return; } else cities.add(c);
+    $('#placeErr').textContent = ''; draw(); };
+  $('#moreCity').onchange = e => { const c = e.target.value; e.target.value = ''; if (!c) return; if (cities.size >= 6) { $('#placeErr').textContent = 'Up to 6 cities.'; return; } cities.add(c); draw(); };
+  $('#placeForm').onsubmit = async e => {
+    e.preventDefault(); const btn = $('#go'); btn.disabled = true;
+    try {
+      await api('/api/profile/prefs', { method: 'PUT', json: { ...p.prefs, cities: [...cities], work: [...work] } });
+      state.profile = null; state.results = null;
+      await runSearch(false);
+    } catch (err) { $('#placeErr').textContent = err.message; btn.disabled = false; }
+  };
+  draw();
 }
 
-async function renderMatches() {
+async function runSearch(fresh) {
+  const [p, cfg] = await Promise.all([loadProfile(true), loadConfig()]);
+  const t0 = Date.now();
+  view.innerHTML = `<div class="app wrap page-in flow searching" role="status" aria-live="polite">
+    <h1>Finding ${esc(listWords(p?.prefs?.titles || ['your']))} jobs…</h1>
+    <p class="sub">Searching ${esc(sourcesLine(cfg))}, then scoring every opening against your resume.</p>
+    <div class="search-bar" aria-hidden="true"><i></i></div>
+    <p class="hint" id="secs">This usually takes under half a minute.</p></div>`;
+  scrollTo(0, 0);
+  const tick = setInterval(() => { const el = $('#secs'); if (!el) return clearInterval(tick); const s = Math.round((Date.now() - t0) / 1000); if (s > 8) el.textContent = `${s} seconds. Still searching…`; }, 1000);
+  try {
+    state.results = { ...await api('/api/search', { method: 'POST', json: { fresh } }), _fresh: true };
+    clearInterval(tick);
+    if (location.hash.startsWith('#/jobs')) renderJobs(new URLSearchParams(location.hash.split('?')[1] || ''));
+    else location.hash = '#/jobs';
+  } catch (e) {
+    clearInterval(tick);
+    view.innerHTML = `<div class="app wrap flow"><h1>The search didn’t finish</h1><p class="sub">${esc(e.message)}</p>
+      <div class="ob-actions"><button class="btn primary" id="retry">Search again</button><a class="linkish" href="#/start?step=place">Change the search</a></div></div>`;
+    $('#retry').onclick = () => runSearch(fresh);
+  }
+}
+
+/* ------------------------------------------------------------------ results */
+const workTag = w => `<span class="tagx">${esc(WORK_SHORT[w] || 'On-site')}</span>`;
+const jobExpTag = j => `<span class="tagx exp ${j.min_years == null ? '' : j.exp_ok ? 'ok' : 'bad'}" title="From the job posting">${esc(j.min_years == null ? 'Experience not stated' : j.min_years === 0 ? 'Freshers OK' : `${j.min_years}+ yrs`)}</span>`;
+const PARTS = [['keywords', 'Keywords the posting asks for', 55], ['title', 'The job title on your resume', 15], ['experience', 'Experience it asks for', 20], ['basics', 'Resume basics', 10]];
+
+async function renderJobs(q) {
   Scene.setMode('app');
-  if (state.me && !('roles' in (state.me.prefs || {}))) return renderOnboarding();  // new here: ask what they want first
-  view.innerHTML = `<div class="app wrap page-in"><div class="spinner"></div></div>`;
+  const fromSearch = state.results?._fresh;  // straight from runSearch(); anything older is fetched again
+  if (!fromSearch) view.innerHTML = `<div class="app wrap page-in"><div class="spinner"></div></div>`;
   let d;
-  try { await migrateLocalTracker(); [d] = await Promise.all([api('/api/matches'), loadPlans()]); state.matches = d; } catch (e) { return authFail(e); }
-  const me = state.me;
-  if (d.need_resume) return renderUpload(d);
+  try { d = fromSearch ? state.results : await api('/api/results'); }
+  catch (e) { return authFail(e); }
+  delete d._fresh;
+  if (d.need === 'resume' || d.need === 'prefs') { location.replace('#/start'); return; }
+  if (d.need === 'search') return runSearch(false);
+  state.results = d;
+  const cfg = await loadConfig(), me = state.me, p = d.prefs;
+  const aiByJob = {};
+  if (me) (await api('/api/ai-resumes').catch(() => ({ items: [] }))).items.forEach(x => { if (!aiByJob[x.job_key]) aiByJob[x.job_key] = x; });
 
-  const { level: _old, ...savedF } = store.get('oo.filters', {});
-  const F = { fits: true, mine: true, freshers: false, remote: false, batch: false, fresh: false, city: '', sort: 'score', ...savedF };
-  const mine = () => F.mine && d.roles.length;
-  const cities = [...new Set(d.jobs.map(j => cityOf(j.location)).filter(Boolean))].sort();
-  const fresh = d.jobs.filter(j => j.new).length;
-  const daysLeft = me.pro_until ? Math.ceil((me.pro_until * 1000 - Date.now()) / 864e5) : null;
-  const fixReady = (me.orders || []).some(o => o.has_kit);
-  const nudges = [
-    fixReady && !store.get('oo.fixSeen', false) && `<div class="nudge pro"><div><b>Your Resume Fix is ready.</b> Your rewritten resume, a job shortlist and referral messages are waiting.</div><a class="btn sm primary" href="#/fix">Open it</a></div>`,
-    me.pro && daysLeft <= 3 && `<div class="nudge pro"><div><b>Pro ends ${daysLeft <= 1 ? 'tomorrow' : `in ${daysLeft} days`}.</b> Extending adds to the days you have left, so nothing is lost.</div><button class="btn sm primary" data-buy="pro_season">Extend 90 days · ${planPrice('pro_season', '₹299')}</button></div>`,
-    !me.pro && me.pro_until > 0 && `<div class="nudge pro"><div><b>Your Pro has ended.</b> Alerts are paused and tailoring is back to the free limit.</div><button class="btn sm primary" data-buy="pro_week">Get 7 days · ${planPrice('pro_week', '₹99')}</button></div>`,
-    !me.grad_year &&`<div class="nudge"><div><b>Add your graduation year</b> to see which jobs are open to your batch.</div><a class="btn sm" href="#/settings">Add it</a></div>`,
-    me.features?.email && !me.verified && `<div class="nudge"><div><b>Confirm your email</b> to get job alerts and password resets.</div><button class="btn sm" id="resendVerify">Resend link</button></div>`,
-    !me.pro && d.strong < 10 && !hasFixOrder() && state.plans.resume_fix_open !== false && state.plans.mode !== 'disabled'
-      && `<div class="nudge pro"><div><b>${d.strong ? `Only ${d.strong} strong ${d.strong === 1 ? 'fit' : 'fits'} so far?` : 'No strong fits (70+) yet?'}</b> Resume Fix rewrites your resume for the role you want and emails it within 48 hours. ${planPrice('resume_fix', '₹199')}, with 30 days of Pro.</div><button class="btn sm primary" data-buy="resume_fix">Fix my resume</button></div>`,
-    !me.pro && !me.pro_until && `<div class="nudge pro"><div><b>Apply first, not fiftieth.</b> Pro emails you new 70+ matches and tailors your resume for each job. From ${planPrice('pro_week', '₹99')} for 7 days.</div><button class="btn sm primary" data-buy="pro_week">Get 7 days</button></div>`,
-  ].filter(Boolean);
-
+  const saved = store.get('oo.jobf', {});
+  const F = { fits: true, work: '', city: '', source: '', sort: 'score', q: '', ...saved, q: '' };
+  const cities = [...new Set(d.jobs.flatMap(j => j.cities))].sort();
+  const sources = Object.keys(d.by_source);
+  const works = [...new Set(d.jobs.map(j => j.work))];
+  const mins = Math.max(0, Math.round((Date.now() / 1000 - d.created) / 60));
+  const agoTxt = mins < 1 ? 'just now' : mins < 60 ? `${mins} min ago` : mins < 1440 ? `${Math.round(mins / 60)} h ago` : `${Math.round(mins / 1440)} d ago`;
+  const titleLine = p.titles.length > 2 ? `${p.titles[0]} and ${p.titles.length - 1} more` : listWords(p.titles);
   view.innerHTML = `<div class="app wrap page-in">
-    <div class="app-head">
-      <div><h1>${d.roles.length ? d.role_fits : d.total} ${d.roles.length === 1 ? esc(d.roles[0].label) + ' ' : ''}${(d.roles.length ? d.role_fits : d.total) === 1 ? 'job fits' : 'jobs fit'} you</h1>
-      <div class="sub">Scored against ${me.resume?.skills.length || 0} skills from <b>${esc(me.resume?.filename || 'your resume')}</b> · index updated ${ago(new Date(d.last_refresh * 1000).toISOString())}</div>
-      <div class="role-line">${d.roles.length ? `Your roles: ${d.roles.map(r => `<span class="role-chip">${esc(r.label)}</span>`).join('')} <button class="linkish" id="editRoles">Change</button>`
-        : `<button class="linkish" id="editRoles">Pick the roles you want</button> to see those jobs first`}</div></div>
-      <div class="right"><label class="btn sm" style="cursor:pointer" title="PDF, DOCX or TXT">↑ Replace resume<input type="file" accept=".pdf,.docx,.txt" hidden id="reup"></label>
-      <a class="btn sm" href="#/builder">Edit in builder</a></div>
-    </div>
-    <div class="kpis">
-      ${[[d.roles.length ? d.role_fits : d.total, `${d.roles.length ? 'in your roles, ' : ''}fit your ${me.yoe ? me.yoe + ' yrs' : 'fresher'} experience`], [d.strong, 'strong fits (70+)'], [fresh, 'new since last visit'], [d.pool_size, `live jobs from ${d.companies} companies`]]
-        .map(([v, l]) => `<div class="kpi"><b data-n="${v}">0</b><span>${l}</span></div>`).join('')}
-    </div>
-    ${nudges.slice(0, 1).join('')}
-    ${d.gaps.length ? `<div class="gaps-row">Skills your matches ask for that aren’t on your resume:
-      <div class="gap">${d.gaps.slice(0, 10).map(([s, n]) => `<button data-s="${esc(s)}" title="Show jobs asking for ${esc(s)}">${esc(s)}<i>${n}</i></button>`).join('')}</div></div>` : ''}
+    <div class="app-head"><div><h1 id="jobsH1">${fmtN(d.fits)} ${esc(titleLine)} ${d.fits === 1 ? 'job' : 'jobs'}</h1>
+      <div class="sub">${esc(placeLine(p))} · ${esc(expShort(p.yoe))} · scored against <b>${esc(d.resume.filename)}</b> · searched ${agoTxt}</div></div>
+      <div class="right"><a class="btn sm" href="#/start?step=role">Edit search</a><button class="btn sm" id="again">Search again</button>
+        <label class="btn sm" style="cursor:pointer" title="PDF, DOCX or TXT">Replace resume<input type="file" accept=".pdf,.docx,.txt" hidden id="reup"></label></div></div>
+    <p class="src-line">${Object.entries(d.by_source).map(([s, n]) => `<span><b>${fmtN(n)}</b> ${esc(s === 'Company site' ? 'from company career pages' : `from ${s}`)}</span>`).join('')}</p>
+    <p class="hint" id="upState" aria-live="polite"></p>
+    ${me ? '' : `<div class="nudge"><div><b>Your score shows how well your resume reads to each job.</b> A free account gets you ${cfg.limits?.free_ai ?? 3} AI resumes a day, each one rewritten for the job you pick.</div><button class="btn sm primary" data-auth="signup">Create a free account</button></div>`}
     <div class="jobs-layout">
-      <section class="jobs-list" aria-label="Job matches">
+      <section class="jobs-list" aria-label="Jobs">
         <div class="jl-bar">
-          <input type="search" class="input" id="q" placeholder="Search title, company, skill" aria-label="Search">
-          <select id="sort" class="input" aria-label="Sort"><option value="score">Best match</option><option value="posted">Newest</option><option value="company">Company A–Z</option></select>
+          <input type="search" class="input" id="q" placeholder="Search title, company or skill…" aria-label="Search jobs">
+          <select id="sort" class="input" aria-label="Sort"><option value="score">Best match</option><option value="gain">Most to gain from a rewrite</option><option value="posted">Newest</option></select>
           <div class="fchips" id="fchips">
-            ${d.roles.length ? `<button data-f="mine" aria-pressed="${F.mine}" title="Only jobs in the roles you picked">My roles</button>` : ''}
-            <button data-f="fits" aria-pressed="${F.fits}" title="Hide jobs whose description asks for more experience than you have">Fits my experience</button>
-            <button data-f="freshers" aria-pressed="${F.freshers}" title="Only postings that say 0 years, fresher, new grad, internship or a graduation batch">Says freshers OK</button>
-            <button data-f="batch" aria-pressed="${F.batch}" ${me.grad_year ? '' : 'title="Add your graduation year in Settings first"'}>My batch</button>
-            <button data-f="remote" aria-pressed="${F.remote}">Remote</button>
-            <button data-f="fresh" aria-pressed="${F.fresh}">New</button>
-            <select id="city" class="input chip-select" aria-label="City"><option value="">Any city</option>${cities.map(c => `<option ${F.city === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
+            <button data-f="fits" aria-pressed="${F.fits}" title="Hide jobs whose posting asks for more experience than you have">Fits my experience</button>
+            ${works.length > 1 ? `<select id="fwork" class="input chip-select" aria-label="Work type"><option value="">Any work type</option>${works.map(w => `<option value="${w}" ${F.work === w ? 'selected' : ''}>${WORK_SHORT[w]}</option>`).join('')}</select>` : ''}
+            ${cities.length > 1 ? `<select id="fcity" class="input chip-select" aria-label="City"><option value="">Any city</option>${cities.map(c => `<option ${F.city === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>` : ''}
+            ${sources.length > 1 ? `<select id="fsrc" class="input chip-select" aria-label="Source"><option value="">Every source</option>${sources.map(s => `<option ${F.source === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select>` : ''}
           </div>
         </div>
-        <div class="jl-count" id="count"></div>
+        <div class="jl-count" id="count" aria-live="polite"></div>
         <div id="rows" role="listbox" aria-label="Jobs"></div>
       </section>
       <aside class="job-detail" id="detail" aria-live="polite"></aside>
-    </div>
-  </div>`;
+    </div></div>`;
   $('#sort').value = F.sort;
-  $$('.kpi b').forEach(b => countUp(b, +b.dataset.n, 900));
-  $('#reup').onchange = e => uploadResume(e.target.files[0]);
-  $('#editRoles').onclick = () => openRoles(() => renderMatches());
-  $$('[data-buy]', view).forEach(b => b.onclick = () => checkout(b.dataset.buy));
-  $('#resendVerify')?.addEventListener('click', async e => { e.target.disabled = true; try { await api('/api/verify/send', { method: 'POST' }); toast('Sent. Check your inbox.'); } catch (err) { toast(err.message); } });
+  $('#again').onclick = () => { state.results = null; runSearch(true); };
+  wireUpload(null, $('#reup'), $('#upState'));
 
-  let list = [], sel = null, tab = 'about';
-  const jdc = {};
-  const ats = {}, tailor = {};
-  const save = () => store.set('oo.filters', F);
-  $('#fchips').addEventListener('click', e => {
-    const b = e.target.closest('button[data-f]'); if (!b) return;
-    const k = b.dataset.f;
-    if (k === 'batch' && !me.grad_year) { toast('Add your graduation year in Settings first'); return; }
-    F[k] = !F[k];
-    b.setAttribute('aria-pressed', F[k]); save(); draw();
-  });
-  $('#city').onchange = e => { F.city = e.target.value; save(); draw(); };
-  $('#sort').onchange = e => { F.sort = e.target.value; save(); draw(); };
+  let list = [], sel = q?.get('job') || null, tab = q?.get('tab') || 'score';
+  const jd = {}, ai = {}, busy = new Set();  // busy: jobs whose resume is being polished in this tab right now
+  const keep = () => store.set('oo.jobf', { fits: F.fits, work: F.work, city: F.city, source: F.source, sort: F.sort });
+  const syncUrl = () => history.replaceState(null, '', `#/jobs${sel ? `?job=${encodeURIComponent(sel)}&tab=${tab}` : ''}`);
+  $('#fchips').addEventListener('click', e => { const b = e.target.closest('button[data-f]'); if (!b) return; F[b.dataset.f] = !F[b.dataset.f]; b.setAttribute('aria-pressed', F[b.dataset.f]); keep(); draw(); });
+  $('#fwork')?.addEventListener('change', e => { F.work = e.target.value; keep(); draw(); });
+  $('#fcity')?.addEventListener('change', e => { F.city = e.target.value; keep(); draw(); });
+  $('#fsrc')?.addEventListener('change', e => { F.source = e.target.value; keep(); draw(); });
+  $('#sort').onchange = e => { F.sort = e.target.value; keep(); draw(); };
   $('#q').addEventListener('input', draw);
-  $('.gap')?.addEventListener('click', e => { const b = e.target.closest('button'); if (b) { $('#q').value = b.dataset.s; draw(); } });
 
   function draw() {
-    const q = $('#q').value.trim().toLowerCase();
-    list = d.jobs.filter(j =>
-      (!F.fits || j.exp_ok) && (!mine() || j.role_match) && (!F.freshers || j.level === 'intern' || j.level === 'fresher') &&
-      (!F.remote || isRemote(j.location)) && (!F.batch || j.eligible !== false) && (!F.fresh || j.new) &&
-      (!F.city || cityOf(j.location) === F.city) &&
-      (!q || [j.title, j.company, j.location, ...(j.matched || []), ...(j.missing || [])].join(' ').toLowerCase().includes(q)))
-      .sort(F.sort === 'posted' ? (a, b) => (b.posted || '').localeCompare(a.posted || '') : F.sort === 'company' ? (a, b) => a.company.localeCompare(b.company) : (a, b) => b.score - a.score);
-    // Locked (free plan) rows always sit after the ones they can open, behind one unlock bar.
-    list.sort((a, b) => !!a.locked - !!b.locked);
-    const hidden = d.jobs.length - list.length, overExp = F.fits ? d.jobs.filter(j => !j.exp_ok).length : 0;
-    $('#count').innerHTML = `${list.length} ${list.length === 1 ? 'job' : 'jobs'}${hidden && !q ? ` · ${hidden} hidden by filters` : ''}`
-      + (overExp ? ` · <button class="linkish" id="showOver">${overExp} ask for more experience than you have</button>` : '');
-    const firstLocked = list.findIndex(j => j.locked), nLocked = list.filter(j => j.locked).length;
-    const bar = `<div class="unlock-bar"><div><b>${nLocked} more ${nLocked === 1 ? 'match' : 'matches'} with Pro.</b> Free shows full details for your top ${d.free_limit}.</div>
-      <button class="btn sm primary" data-buyrow="pro_week">Unlock all · ${planPrice('pro_week', '₹99')}</button></div>`;
-    const rows = list.slice(0, 250).map(rowHTML);
-    if (firstLocked >= 0 && firstLocked < rows.length) rows.splice(firstLocked, 0, bar);
-    $('#rows').innerHTML = list.length ? rows.join('')
-      : `<div class="jd-empty">${mine() && !q ? `No open ${d.roles.length === 1 ? esc(d.roles[0].label) : 'jobs in your roles'} fit these filters right now. New jobs arrive every day.` : 'No jobs match these filters.'}<br>
-        <button class="btn sm" id="clearF" style="margin-top:12px">${mine() ? 'Show other roles too' : 'Clear filters'}</button></div>`;
-    $('#clearF')?.addEventListener('click', () => { Object.assign(F, { mine: false, freshers: false, remote: false, batch: false, fresh: false, city: '' }); save(); renderMatches(); });
-    $('#showOver')?.addEventListener('click', () => { F.fits = false; save(); $('[data-f=fits]').setAttribute('aria-pressed', false); draw(); });
-    if (!list.some(j => j.key === sel)) sel = list[0]?.key ?? null;
+    const qq = $('#q').value.trim().toLowerCase();
+    list = d.jobs.filter(j => (!F.fits || j.exp_ok) && (!F.work || j.work === F.work) && (!F.city || j.cities.includes(F.city) || (j.work === 'remote' && !j.cities.length))
+      && (!F.source || j.source === F.source)
+      && (!qq || [j.title, j.company, j.location, ...j.matched, ...j.missing].join(' ').toLowerCase().includes(qq)));
+    if (F.sort === 'posted') list.sort((a, b) => (b.posted || '').localeCompare(a.posted || ''));
+    else if (F.sort === 'gain') list.sort((a, b) => (b.potential - b.score) - (a.potential - a.score) || b.potential - a.potential);
+    else list.sort((a, b) => b.score - a.score || (b.posted || '').localeCompare(a.posted || ''));
+    const over = F.fits ? d.jobs.filter(j => !j.exp_ok).length : 0;
+    $('#count').innerHTML = `${fmtN(list.length)} ${list.length === 1 ? 'job' : 'jobs'}` + (over ? ` · <button class="linkish" id="showOver">${fmtN(over)} more ask for more experience than you have</button>` : '');
+    $('#showOver')?.addEventListener('click', () => { F.fits = false; keep(); $('[data-f=fits]').setAttribute('aria-pressed', false); draw(); });
+    $('#rows').innerHTML = list.length ? list.slice(0, 300).map(jobRowHTML).join('')
+      : `<div class="jd-empty">No jobs fit these filters.${d.total ? '' : ' Try more titles, more cities or another way of working.'}<br>
+        <div class="ob-actions" style="justify-content:center;margin-top:12px">${d.total ? '<button class="btn sm" id="clearF">Clear filters</button>' : ''}<a class="btn sm" href="#/start?step=role">Edit search</a></div></div>`;
+    $('#clearF')?.addEventListener('click', () => { Object.assign(F, { fits: false, work: '', city: '', source: '' }); keep(); renderJobs(); });
+    if (!list.some(j => j.key === sel) && !d.jobs.some(j => j.key === sel)) sel = list[0]?.key ?? null;
     select(sel, false);
   }
 
-  function select(key, open = true) {
-    if (key !== sel) tab = 'about';
+  function select(key, open = true, newTab) {
+    if (newTab) tab = newTab; else if (key !== sel) tab = 'score';
     sel = key;
     $$('.jrow').forEach(r => { const on = r.dataset.k === key; r.classList.toggle('on', on); r.setAttribute('aria-selected', on); });
     const j = d.jobs.find(x => x.key === key);
-    $('#detail').innerHTML = !j ? '<div class="jd-empty">Pick a job to see why it matches.</div>'
-      : j.locked ? lockedHTML(j, d) : detailHTML(j, tab, ats[key], tailor[key], jdc[key]);
-    if (j?.locked) { if (open && innerWidth <= 900) $('#detail').classList.add('open'); return; }
-    if (j && tab === 'fit') requestAnimationFrame(() => { const v = $('#detail .big-ring .val'); if (v) v.style.strokeDashoffset = v.dataset.off; $$('#detail .fill').forEach(f => f.style.width = f.dataset.w); });
-    if (open && innerWidth <= 900 && j) $('#detail').classList.add('open');
-    if (j && tab === 'about' && !jdc[key]) {
-      jdc[key] = { loading: true };
-      api('/api/jobs/detail?key=' + encodeURIComponent(key)).then(r => jdc[key] = r, e => jdc[key] = { error: e.message })
-        .then(() => { if (sel === key && tab === 'about') select(key, false); });
+    if (!j) { $('#detail').innerHTML = '<div class="jd-empty">Pick a job to see your score.</div>'; return; }
+    syncUrl();
+    if (tab === 'about' && !jd[key]) {
+      jd[key] = { loading: true };
+      api('/api/jobs/detail?key=' + encodeURIComponent(key)).then(r => jd[key] = r, e => jd[key] = { error: e.message })
+        .then(() => { if (sel === key && tab === 'about') select(key, false, 'about'); });
     }
+    if (tab === 'ai' && aiByJob[key] && !ai[key]) {  // the one written for this job before: fetch it in full
+      ai[key] = { loading: true };
+      api(`/api/ai-resume/${aiByJob[key].id}`).then(r => ai[key] = r, e => ai[key] = { error: e.message })
+        .then(() => {
+          if (sel === key && tab === 'ai') select(key, false, 'ai');
+          const r = ai[key];  // made before page fitting existed, or the fit was cut short: fit it now
+          if (r?.status === 'done' && r.resume && !r.resume.fit && !busy.has(key)) {
+            const j = d.jobs.find(x => x.key === key); busy.add(key);
+            fitResume(r).then(f => { ai[key] = f; aiByJob[key] = f; }, () => {}).finally(() => { busy.delete(key); if (sel === key && tab === 'ai') select(key, false, 'ai'); });
+          }
+        });
+    }
+    $('#detail').innerHTML = jobPanelHTML(j, tab, { jd: jd[key], ai: ai[key] || aiByJob[key], me: state.me, cfg, profile: state.profile, busy: busy.has(key) });
+    if (open && innerWidth <= 900) $('#detail').classList.add('open');
+    if (tab === 'ai') requestAnimationFrame(fitMini);
   }
 
-  async function runTool(kind) {
-    const j = d.jobs.find(x => x.key === sel); if (!j) return;
-    const cache = kind === 'ats' ? ats : tailor, key = sel;
-    cache[key] = { loading: true }; select(key, false);
-    try {
-      cache[key] = await api(kind === 'ats' ? '/api/jobs/ats' : '/api/jobs/tailor', { method: 'POST', json: { job_key: key } });
-      loadMe();
-    } catch (e) { cache[key] = { error: e.message, upgrade: e.status === 402 }; }
-    if (sel === key) select(key, false);
+  async function write(j) {
+    if (!state.me) return openAuth('signup', false, { why: 'ai', next: `#/jobs?job=${encodeURIComponent(j.key)}&tab=ai&write=1`, after: () => { state.results = null; renderJobs(new URLSearchParams(`job=${encodeURIComponent(j.key)}&tab=ai&write=1`)); } });
+    const pasted = ($('#jdPaste')?.value || '').trim();
+    ai[j.key] = { starting: true }; select(j.key, false, 'ai');
+    let r;
+    try { r = await api('/api/ai-resume', { method: 'POST', json: { job_key: j.key, jd: pasted } }); }
+    catch (e) { ai[j.key] = { error: e.message, upgrade: e.status === 402, start: true }; if (sel === j.key) select(j.key, false, 'ai'); return; }
+    await polish(j, r);
+  }
+  async function polish(j, r, finish = false) {
+    if (busy.has(j.key)) return;
+    busy.add(j.key);
+    if (r.usage) d.ai = r.usage;
+    ai[j.key] = r; aiByJob[j.key] = r; if (sel === j.key) select(j.key, false, 'ai');
+    while (r.status !== 'done') {
+      try { r = await api(`/api/ai-resume/${r.id}/next`, { method: 'POST', json: { finish } }); }
+      catch (e) {
+        if (e.status === 409) { await new Promise(ok => setTimeout(ok, 4000)); r = await api(`/api/ai-resume/${r.id}`).catch(() => r); if (r.status === 'busy') { r.status = 'running'; } continue; }
+        r = { ...r, error: e.message };
+      }
+      if (r.usage) d.ai = r.usage;
+      ai[j.key] = r; aiByJob[j.key] = r;
+      if (r.error) break;
+      if (sel === j.key && tab === 'ai') select(j.key, false, 'ai');
+    }
+    if (r.status === 'done' && !r.resume?.fit) {
+      if (sel === j.key && tab === 'ai') select(j.key, false, 'ai');
+      try { r = await fitResume(r); } catch (e) { toast(e.message); }
+      ai[j.key] = r; aiByJob[j.key] = r;
+    }
+    busy.delete(j.key);
+    if (sel === j.key && tab === 'ai') select(j.key, false, 'ai');
+    if (r.status === 'done') toast(`Your resume for ${j.title} is ready`);
   }
 
-  $('#rows').addEventListener('click', e => {
-    const b = e.target.closest('[data-buyrow]'); if (b) return checkout(b.dataset.buyrow);
-    const r = e.target.closest('.jrow'); if (r) select(r.dataset.k);
-  });
+  $('#rows').addEventListener('click', e => { const r = e.target.closest('.jrow'); if (r) select(r.dataset.k); });
   $('#detail').addEventListener('click', async e => {
     const t = e.target.closest('[data-act]'); if (!t) return;
-    const act = t.dataset.act;
+    const j = d.jobs.find(x => x.key === sel); if (!j) return;
+    const act = t.dataset.act, cur = ai[sel] || aiByJob[sel];
     if (act === 'close') return $('#detail').classList.remove('open');
-    if (act === 'tab') { tab = t.dataset.tab; return select(sel, false); }
-    if (act === 'ats' || act === 'tailor') return runTool(act);
+    if (act === 'tab') return select(sel, false, t.dataset.tab);
+    if (act === 'write') { if (tab !== 'ai') select(sel, false, 'ai'); return write(j); }
+    if (act === 'go-ai') return select(sel, false, 'ai');
+    if (act === 'continue' && cur?.id) return polish(j, { ...cur, error: '' });
+    if (act === 'finish' && cur?.id) return polish(j, { ...cur, error: '' }, true);
+    if (act === 'signup' || act === 'login') return openAuth(act, false, { why: 'ai', next: `#/jobs?job=${encodeURIComponent(j.key)}&tab=ai&write=1`, after: () => { state.results = null; renderJobs(new URLSearchParams(`job=${encodeURIComponent(j.key)}&tab=ai&write=1`)); } });
     if (act === 'buy') return checkout(t.dataset.plan);
-    if (act === 'copy') { navigator.clipboard?.writeText($(t.dataset.src).innerText).then(() => toast('Copied'), () => toast('Copy failed, select the text instead')); }
+    if (act === 'pdf' && cur?.resume) return printResume(cur.resume);
+    if (act === 'tex' && cur?.resume) return downloadTeX(cur.resume);
+    if (act === 'builder' && cur?.resume) return toBuilder(cur.resume);
+    if (act === 'copy') navigator.clipboard?.writeText($(t.dataset.src).innerText).then(() => toast('Copied'), () => toast('Copy failed, select the text instead'));
     if (act === 'applied') {
-      const j = d.jobs.find(x => x.key === sel);
-      try { await setStatus(j, 'applied'); $(`.jrow[data-k="${CSS.escape(sel)}"]`)?.replaceWith(htmlEl(rowHTML(j, 0))); select(sel, false); } catch (err) { toast(err.message); }
+      try { await setStatus(j, 'applied'); $(`.jrow[data-k="${CSS.escape(sel)}"]`)?.replaceWith(htmlEl(jobRowHTML(j))); select(sel, false); } catch (err) { toast(err.message); }
     }
   });
   $('#detail').addEventListener('change', async e => {
     if (e.target.dataset.act !== 'status') return;
     const j = d.jobs.find(x => x.key === sel);
-    try { await setStatus(j, e.target.value); $(`.jrow[data-k="${CSS.escape(sel)}"]`)?.replaceWith(htmlEl(rowHTML(j, 0))); select(sel, false); }
+    try { await setStatus(j, e.target.value); $(`.jrow[data-k="${CSS.escape(sel)}"]`)?.replaceWith(htmlEl(jobRowHTML(j))); select(sel, false); }
     catch (err) { toast(err.message); }
   });
   view.onkeydown = e => {
@@ -709,172 +889,252 @@ async function renderMatches() {
     row?.focus({ preventScroll: true }); row?.scrollIntoView({ block: 'nearest' });
   };
   draw();
+  const go = q?.get('write') === '1' && state.me && sel && d.jobs.find(x => x.key === sel);
+  if (go) {
+    history.replaceState(null, '', `#/jobs?job=${encodeURIComponent(sel)}&tab=ai`);
+    if (!aiByJob[sel]) write(go); else select(sel, false, 'ai');
+  }
+  if ((go || q?.get('job')) && sel && innerWidth <= 900) $('#detail').classList.add('open');  // phones: the job's sheet
 }
 
-const htmlEl = h => { const t = document.createElement('template'); t.innerHTML = h.trim(); return t.content.firstChild; };
-
-function rowHTML(j, i) {
-  const lv = LEVEL[j.level], lvTag = lv && lv[0] && ['intern', 'fresher', 'entry'].includes(j.level) ? `<span class="tagx ${lv[1]}">${lv[0]}</span>` : '';
-  if (j.locked) return `<button class="jrow locked" data-k="${esc(j.key)}" role="option" aria-label="${esc(j.title)}, locked: Pro">
-    ${logoHTML(j.company)}
-    <span style="min-width:0"><span class="jtitle">${esc(j.title)}</span>
-      <span class="jsub">${esc(j.company)}${j.location ? ' · ' + esc(j.location) : ''}${j.posted ? ' · ' + ago(j.posted) : ''}</span>
-      <span class="jtags">${lvTag}${expTag(j)}</span></span>
-    <span class="jscore"><span class="pill lock" title="Unlock with Pro">Pro</span></span></button>`;
-  return `<button class="jrow" data-k="${esc(j.key)}" style="--d:${Math.min(i, 12) * .03}s" role="option">
+function jobRowHTML(j) {
+  const gain = j.potential - j.score;
+  return `<button class="jrow" data-k="${esc(j.key)}" role="option" aria-label="${esc(`${j.title} at ${j.company}, score ${j.score}`)}">
     ${logoHTML(j.company)}
     <span style="min-width:0">
       <span class="jtitle">${esc(j.title)}</span>
       <span class="jsub">${esc(j.company)}${j.location ? ' · ' + esc(j.location) : ''}${j.posted ? ' · ' + ago(j.posted) : ''}</span>
-      <span class="jtags">${lvTag}${expTag(j)}${batchBadge(j)}${j.matched.slice(0, 2).map(s => `<span class="chip">${esc(s)}</span>`).join('')}${j.missing.length ? `<span class="chip miss">+${j.missing.length} to learn</span>` : ''}</span>
+      <span class="jtags">${workTag(j.work)}${jobExpTag(j)}<span class="tagx src">${esc(j.source)}</span>${j.salary ? `<span class="tagx">${esc(j.salary)}</span>` : ''}</span>
     </span>
-    <span class="jscore"><span class="pill" style="--t:${tierColor(j.score)}">${j.score}</span>${j.status ? `<span class="st-dot st-${j.status}">${esc(statusLabel(j.status))}</span>` : j.new ? '<span class="newdot">New</span>' : ''}</span>
+    <span class="jscore"><span class="pill" style="--t:${tierColor(j.score)}">${j.score}</span>${gain > 0 ? `<span class="gain" title="Up to ${j.potential} rewritten for this job">→ ${j.potential}</span>` : ''}${j.status ? `<span class="st-dot st-${j.status}">${esc(statusLabel(j.status))}</span>` : ''}</span>
   </button>`;
 }
 
-function detailHTML(j, tab, atsR, tailorR, jdR) {
-  const tabs = [['about', 'About the role'], ['fit', 'Why it fits'], ['ats', 'ATS check'], ['tailor', 'Tailor it']];
+function jobPanelHTML(j, tab, ctx) {
+  const tabs = [['score', 'Your score'], ['about', 'About the job'], ['ai', 'AI resume']];
   return `<div class="jd-in">
     <button class="icon-btn sheet-close" data-act="close" aria-label="Close">✕</button>
     <div class="jd-head">${logoHTML(j.company, true)}<div style="min-width:0"><h2>${esc(j.title)}</h2><div class="co">${esc(j.company)}</div></div></div>
-    <div class="jd-meta">${j.location ? `<span>${esc(j.location)}</span>` : ''}${j.posted ? `<span>Posted ${ago(j.posted)}</span>` : ''}<span class="${j.exp_ok === false ? 'm-bad' : ''}">${esc(expLabel(j))}</span>${j.batches?.length ? `<span>${esc(j.batches.join(', '))} batch${j.eligible === true ? ' ✓' : ''}</span>` : ''}<span>via ${esc(j.source)}</span></div>
-    ${j.exp_ok === false ? `<div class="warn">This posting asks for <b>${j.min_years}+ years</b> of experience. Your profile says ${state.me.yoe || 0}. You can still apply, but expect it to be filtered.</div>` : ''}
-    ${j.eligible === false ? `<div class="warn">This posting is limited to the ${esc(j.batches.join('/'))} batch, and your graduation year is ${esc(state.me.grad_year)}.</div>` : ''}
+    <div class="jd-meta">${j.location ? `<span>${esc(j.location)}</span>` : ''}<span>${esc(WORK_SHORT[j.work] || 'On-site')}</span>${j.posted ? `<span>Posted ${ago(j.posted)}</span>` : ''}<span class="${j.exp_ok ? '' : 'm-bad'}">${esc(j.min_years == null ? 'Experience not stated' : j.min_years === 0 ? 'Freshers OK' : `${j.min_years}+ years`)}</span>${j.salary ? `<span>${esc(j.salary)}</span>` : ''}<span>via ${esc(j.source)}</span></div>
+    ${j.exp_ok ? '' : `<div class="warn">This posting asks for <b>${j.min_years}+ years</b> of experience, more than the ${esc(expShort(state.results?.prefs?.yoe ?? 0).toLowerCase())} you told us. You can still apply, but expect it to be filtered.</div>`}
     <div class="jd-actions">
-      <a class="btn primary" href="${esc(j.url)}" target="_blank" rel="noopener">Apply on company site ↗</a>
-      ${j.status ? '' : `<button class="btn" data-act="applied">✓ I applied</button>`}
-      <select class="input status-sel" data-act="status" aria-label="Tracker status"><option value="">${j.status ? 'Remove from tracker' : '+ Track this job'}</option>${STATUSES.map(([v, t]) => `<option value="${v}" ${j.status === v ? 'selected' : ''}>${t}</option>`).join('')}</select>
+      <a class="btn primary" href="${esc(j.url)}" target="_blank" rel="noopener">Apply on ${esc(j.source === 'Company site' ? 'the company site' : j.source)} ↗</a>
+      ${ctx.me ? `${j.status ? '' : '<button class="btn" data-act="applied">I applied</button>'}
+        <select class="input status-sel" data-act="status" aria-label="Tracker status"><option value="">${j.status ? 'Remove from tracker' : 'Track this job…'}</option>${STATUSES.map(([v, t]) => `<option value="${v}" ${j.status === v ? 'selected' : ''}>${t}</option>`).join('')}</select>` : ''}
     </div>
     <div class="dtabs" role="tablist">${tabs.map(([k, t]) => `<button role="tab" data-act="tab" data-tab="${k}" aria-selected="${tab === k}">${t}</button>`).join('')}</div>
-    ${tab === 'about' ? aboutHTML(j, jdR) : tab === 'fit' ? fitHTML(j) : tab === 'ats' ? atsHTML(atsR) : tailorHTML(tailorR)}
+    ${tab === 'about' ? jobAboutHTML(j, ctx.jd) : tab === 'ai' ? aiTabHTML(j, ctx) : scoreTabHTML(j, ctx)}
   </div>`;
 }
 
-function lockedHTML(j, d) {
-  const rank = d.jobs.filter(x => x.exp_ok || x.locked).findIndex(x => x.key === j.key) + 1;
-  return `<div class="jd-in">
-    <button class="icon-btn sheet-close" data-act="close" aria-label="Close">✕</button>
-    <div class="jd-head">${logoHTML(j.company, true)}<div style="min-width:0"><h2>${esc(j.title)}</h2><div class="co">${esc(j.company)}</div></div></div>
-    <div class="jd-meta">${j.location ? `<span>${esc(j.location)}</span>` : ''}${j.posted ? `<span>Posted ${ago(j.posted)}</span>` : ''}<span>${esc(expLabel(j))}</span></div>
-    <div class="tool-empty locked-panel">
-      <h4>${rank > 0 ? `Your match #${rank}` : 'A Pro match'}</h4>
-      <p>Free shows the full description, fit score, ATS check and apply link for your top ${d.free_limit} matches.
-        Pro unlocks all ${d.total} that fit your experience, plus unlimited tailoring and instant alerts.</p>
-      <button class="btn primary" data-act="buy" data-plan="pro_week">Unlock for 7 days · ${planPrice('pro_week', '₹99')}</button>
-      <p class="hint"><a href="#/billing" style="color:var(--c)">See all plans</a> · one-time payment</p></div>
-  </div>`;
+function duoHTML(now, after, afterLabel) {
+  return `<div class="score-duo">
+    <div><b style="color:${tierColor(now)}">${now}</b><span>Your resume now</span></div>
+    <span class="duo-arrow" aria-hidden="true">→</span>
+    <div><b style="color:${tierColor(after)}">${after}</b><span>${esc(afterLabel)}</span></div></div>`;
+}
+function partsHTML(now, after) {
+  return `<div class="parts" role="table" aria-label="What makes up the score">
+    <div class="parts-row head" role="row"><span role="columnheader">Part</span><span role="columnheader">Now</span><span role="columnheader">${after ? 'After' : ''}</span></div>
+    ${PARTS.map(([k, label, max]) => `<div class="parts-row" role="row"><span role="cell">${label}</span>
+      <span role="cell" class="pv"><i style="--w:${Math.max(0, (now?.[k] || 0) / max * 100)}%"></i><b>${now?.[k] ?? 0}</b>/${max}</span>
+      ${after ? `<span role="cell" class="pv after"><i style="--w:${Math.max(0, (after[k] || 0) / max * 100)}%"></i><b>${after[k] ?? 0}</b>/${max}</span>` : '<span></span>'}</div>`).join('')}</div>`;
+}
+const chipsHTML = (xs, cls = '') => xs.map(s => `<span class="chip ${cls}">${esc(s)}</span>`).join('');
+
+function aiAllowance(ctx) {
+  const u = ctx.ai?.usage || ctx.profile?.ai || state.results?.ai;
+  if (!ctx.me || !u) return `Free accounts get ${ctx.cfg?.limits?.free_ai ?? 3} a day.`;
+  const t = new Date(u.resets_at * 1000).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
+  return u.left ? `${u.left} of ${u.limit} left today · resets at midnight (${t})` : `All ${u.limit} used today · more at midnight (${t})`;
 }
 
-function aboutHTML(j, r) {
+function scoreTabHTML(j, ctx) {
+  const gain = j.potential - j.score;
+  return `<div class="jd-sec">${duoHTML(j.score, j.potential, gain > 0 ? 'Up to, rewritten for this job' : 'Already about as high as a rewrite can go')}
+      <p class="hint" style="margin:10px 0 0">How well your resume reads to this posting, the way an applicant tracking system and a recruiter read it.${j.partial ? ' This site lists only the job’s skills, so the score uses those.' : ''}</p></div>
+    <div class="jd-sec">${partsHTML(j.parts, j.potential_parts)}
+      <p class="hint" style="margin:10px 0 0">A rewrite puts the job title in your headline, names skills your resume already shows, and fixes the basics it can. It can’t add skills or experience you don’t have, so those stay as they are.</p></div>
+    <div class="jd-sec"><h4>Keywords you have · ${j.matched.length}</h4><div class="chips">${chipsHTML(j.matched) || '<span class="hint">None detected yet.</span>'}</div></div>
+    ${j.can_add.length ? `<div class="jd-sec"><h4>Your resume shows these but doesn’t name them · ${j.can_add.length}</h4><div class="chips">${chipsHTML(j.can_add, 'add')}</div><p class="hint" style="margin:8px 0 0">The rewrite names them, because your work already shows them.</p></div>` : ''}
+    <div class="jd-sec"><h4>Keywords you don’t have · ${j.missing.filter(m => !j.can_add.includes(m)).length}</h4><div class="chips">${chipsHTML(j.missing.filter(m => !j.can_add.includes(m)), 'miss') || '<span class="hint">None. Your resume covers every skill this posting names.</span>'}</div>
+      ${j.missing.length ? '<p class="hint" style="margin:8px 0 0">We never add these. If you do know one, add it to your resume first.</p>' : ''}</div>
+    <div class="jd-sec ai-cta">${ctx.ai?.status === 'done' ? `<button class="btn primary" data-act="go-ai">See your resume for this job</button>`
+      : `<button class="btn primary" data-act="write">Write my resume for this job</button>`}
+      <p class="hint">${esc(aiAllowance(ctx))}</p></div>`;
+}
+
+function jobAboutHTML(j, r) {
   if (!r || r.loading) return `<div class="jd-sec"><div class="spinner"></div></div>`;
   if (r.error) return `<div class="jd-sec"><p class="hint">${esc(r.error)}</p></div>`;
-  const skills = (r.skills || []).map(s => `<span class="chip ${j.matched.includes(s) ? '' : 'miss'}">${esc(s)}</span>`).join('');
   const lines = String(r.description || '').split(/\n+/).map(x => x.trim()).filter(Boolean);
-  const body = lines.length ? lines.map(l => /^[-•*·]\s+/.test(l) ? `<li>${esc(l.replace(/^[-•*·]\s+/, ''))}</li>` : `<p>${esc(l)}</p>`).join('')
-    : `<p class="hint">The company hasn't published the full description on its board yet. Open the posting to read it.</p>`;
-  return `<div class="jd-sec exp-box ${j.exp_ok === false ? 'bad' : r.min_years == null ? '' : 'ok'}"><h4>Experience required</h4>
-      <p class="exp-big">${esc(expLabel(j))}${j.exp_ok === false ? ` <small>· you have ${state.me.yoe || 0}</small>` : r.min_years != null ? ' <small>· fits you</small>' : ''}</p>
-      ${r.experience_line ? `<blockquote>“${esc(r.experience_line)}”<cite>From ${esc(j.company)}’s job description</cite></blockquote>`
-        : `<p class="hint" style="margin:0">The description doesn’t mention years of experience${['intern', 'fresher'].includes(j.level) ? ', and it says it’s open to freshers or students' : ''}.</p>`}</div>
-    <div class="jd-sec"><h4>At a glance</h4>
-      <div class="jd-meta" style="margin:0">${j.location ? `<span>${esc(j.location)}</span>` : ''}${LEVEL[j.level]?.[0] ? `<span>${LEVEL[j.level][0]}</span>` : ''}${j.posted ? `<span>Posted ${ago(j.posted)}</span>` : ''}<span>via ${esc(j.source)}</span></div>
-      ${skills ? `<div class="chips" style="margin-top:12px">${skills}</div><p class="hint" style="margin:8px 0 0">Green: on your resume. Orange: asked for but missing.</p>` : ''}</div>
-    <div class="jd-sec"><h4>Job description · ${esc(j.company)}</h4><div class="jd-text">${body}</div>
-      <p class="hint" style="margin-top:14px">Text comes from the company’s own posting. <a href="${esc(j.url)}" target="_blank" rel="noopener" style="color:var(--c)">Open the original ↗</a></p></div>`;
+  const body = lines.length ? lines.map(l => /^[-•*·]\s*/.test(l) ? `<li>${esc(l.replace(/^[-•*·]\s*/, ''))}</li>` : `<p>${esc(l)}</p>`).join('') : '';
+  return `<div class="jd-sec exp-box ${j.exp_ok ? (r.min_years == null ? '' : 'ok') : 'bad'}"><h4>Experience required</h4>
+      <p class="exp-big">${esc(j.min_years == null ? 'Not stated in the posting' : j.min_years === 0 ? 'Freshers OK' : `${j.min_years}+ years`)}</p>
+      ${r.experience_line ? `<blockquote>“${esc(r.experience_line)}”<cite>From the posting</cite></blockquote>` : ''}</div>
+    <div class="jd-sec"><h4>Job description · ${esc(j.company)}</h4>
+      ${r.partial ? `<p class="hint">${esc(j.source)} shows the full description only on its own site. Here are the skills it lists. <a href="${esc(j.url)}" target="_blank" rel="noopener" class="linkish">Read the full posting ↗</a></p>` : ''}
+      <div class="jd-text">${body || '<p class="hint">The company hasn’t published a description here. Open the posting to read it.</p>'}</div>
+      <p class="hint" style="margin-top:14px">From the original posting. <a class="linkish" href="${esc(j.url)}" target="_blank" rel="noopener">Open it ↗</a></p></div>`;
 }
 
-function fitHTML(j) {
-  const C = 2 * Math.PI * 44, p = j.parts || {};
-  const bars = [['Skills', p.skills, 55], ['Role fit', p.title, 20], ['Experience', p.experience, 20], ['Freshness', p.recency, 5]];
-  const why = [
-    j.matched.length && `You have ${j.matched.length} of the skills this posting mentions.`,
-    ...j.reasons.map(r => ({ 'title match': 'The title matches the roles you’re targeting.', 'entry-level title': 'It’s an entry-level role.', 'senior title': 'It’s a more senior role, so it ranks lower for you.', '0-1 yrs ok': 'It accepts 0–1 years of experience.', 'experience fits': 'Your experience meets what it asks for.', 'title only, no description': 'Scored from the title only; the full description wasn’t available.' }[r] || (r.startsWith('needs') ? `It asks for ${r.slice(6)} of experience.` : r))),
-  ].filter(Boolean);
-  return `<div class="jd-sec"><div class="breakdown">
-      <div class="big-ring" style="--t:${tierColor(j.score)}"><svg width="104" height="104"><circle class="track" cx="52" cy="52" r="44"/>
-        <circle class="val" cx="52" cy="52" r="44" stroke-dasharray="${C}" stroke-dashoffset="${C}" data-off="${C * (1 - j.score / 100)}"/></svg><b>${j.score}</b><small>match</small></div>
-      <div class="bars">${bars.map(([l, v = 0, max]) => `<div class="barrow"><span>${l}</span><div class="track"><div class="fill ${v < 0 ? 'neg' : ''}" style="width:0" data-w="${Math.min(100, Math.abs(v) / max * 100)}%"></div></div><b>${v > 0 && l === 'Experience' ? '+' : ''}${v}</b></div>`).join('')}</div>
-    </div></div>
-    ${why.length ? `<div class="jd-sec"><h4>Why it’s here</h4><ul class="why-list">${why.map(w => `<li>${esc(w)}</li>`).join('')}</ul></div>` : ''}
-    <div class="jd-sec"><h4>Skills you have · ${j.matched.length}</h4><div class="chips">${j.matched.map(s => `<span class="chip">${esc(s)}</span>`).join('') || '<span class="hint">None detected in the posting.</span>'}</div></div>
-    <div class="jd-sec"><h4>Skills to add · ${j.missing.length}</h4><div class="chips">${j.missing.map(s => `<span class="chip miss">${esc(s)}</span>`).join('') || '<span class="hint">Nothing missing. Apply with confidence.</span>'}</div>
-      ${j.missing.length ? `<p class="hint" style="margin:12px 0 0">Know some of these? Run the <b>ATS check</b> tab to see how much they matter for this job.</p>` : ''}</div>`;
-}
-
-// Shown right when a free limit is hit: the moment someone most wants Pro, so checkout is one tap away.
-const upsell = msg => `<div class="tool-empty"><p>${esc(msg)}</p>
-  <button class="btn primary" data-act="buy" data-plan="pro_week">Unlock for 7 days · ${planPrice('pro_week', '₹99')}</button>
-  <p class="hint"><a href="#/billing" style="color:var(--c)">See all plans</a> · one-time payment, nothing auto-renews</p></div>`;
-const fixOffer = () => hasFixOrder() || state.plans?.resume_fix_open === false || state.plans?.mode === 'disabled' ? '' : `<div class="jd-sec fix-mini">
-  <h4>Want it done for you?</h4><p class="hint">Resume Fix: we rewrite your resume for the role you’re applying to and email it within 48 hours. ${planPrice('resume_fix', '₹199')}, with 30 days of Pro.</p>
-  <button class="btn sm primary" data-act="buy" data-plan="resume_fix">Fix my resume</button></div>`;
-
-function atsHTML(r) {
-  const me = state.me, left = Math.max(0, (me.limits?.ats_per_day ?? 3) - (me.usage?.ats_today ?? 0));
-  if (!r) return `<div class="tool-empty"><h4>How will an applicant filter read your resume for this job?</h4>
-    <p>We compare your resume with this posting’s keywords and check the basics recruiters’ software looks for.</p>
-    <button class="btn primary" data-act="ats">Run ATS check</button>
-    <p class="hint">${me.pro ? 'Unlimited with Pro.' : `${left} of ${me.limits?.ats_per_day ?? 3} free checks left today.`}</p></div>`;
+function aiTabHTML(j, ctx) {
+  const r = ctx.ai;
+  if (!ctx.me) return `<div class="tool-empty">
+      <h4>Create a free account to get this resume</h4>
+      <p>We rewrite your resume for <b>${esc(j.title)}</b> at ${esc(j.company)}, check it three more times, and give you a PDF to send. Free accounts get ${ctx.cfg?.limits?.free_ai ?? 3} a day. Your resume and this search come with you.</p>
+      <div class="auth-stack">${ctx.cfg?.google ? googleBtn('Continue with Google', `#/jobs?job=${encodeURIComponent(j.key)}&tab=ai&write=1`) : ''}
+        <button class="btn ${ctx.cfg?.google ? '' : 'primary'} lg" data-act="signup">Sign up with email</button></div>
+      <p class="hint">Have an account? <button class="linkish" data-act="login">Log in</button></p></div>`;
+  if (!r || r.start || r.starting) {
+    if (r?.error) return r.upgrade ? aiUpsell(r.error) : `<div class="tool-empty"><p>${esc(r.error)}</p><button class="btn primary" data-act="write">Try again</button></div>`;
+    if (r?.starting) return aiProgressHTML({ stage: 0, of: ctx.cfg?.writer ? 4 : 1, stages: ctx.cfg?.writer ? AI_STAGES : ['Tailoring your resume'] }, true);
+    const u = ctx.ai?.usage || state.results?.ai;
+    if (u && !u.left) return aiUpsell(u.pro ? `That’s all ${u.limit} AI resumes for today. More at midnight.` : `You’ve used today’s ${u.limit} free AI resumes.`, u.pro);
+    return `<div class="tool-empty ai-start">
+      <h4>Your resume, rewritten for this job</h4>
+      <ol class="ai-plan">${(ctx.cfg?.writer ? AI_STAGES : ['Tailored to this job']).map(s => `<li>${esc(s)}</li>`).join('')}</ol>
+      <p>${ctx.cfg?.writer ? 'We write a draft, then review it as a recruiter would, check every keyword and format rule, and check every line against your original.' : 'The AI writer is off right now, so this version reorders and re-headlines your resume for the job. It rewords nothing.'} Your employers, dates, education and contact details stay exactly as they are, and nothing you haven’t done is added.</p>
+      <details class="jd-paste" ${j.partial ? 'open' : ''}><summary>${j.partial ? 'This site shows only the skills. Paste the full description for a closer fit' : 'Paste the full job description (optional)'}</summary>
+        <label for="jdPaste" class="sr-only">Job description</label><textarea class="input" id="jdPaste" rows="6" placeholder="Copy the description from the job’s page and paste it here…"></textarea></details>
+      <button class="btn primary lg" data-act="write">Write my resume for this job</button>
+      <p class="hint">${esc(aiAllowance(ctx))}</p></div>`;
+  }
   if (r.loading) return '<div class="spinner" style="margin:40px auto"></div>';
-  if (r.error) return r.upgrade ? upsell(r.error) : `<div class="tool-empty"><p>${esc(r.error)}</p><button class="btn" data-act="ats">Try again</button></div>`;
-  return `<div class="jd-sec"><div class="ats-score"><b style="color:${tierColor(r.score)}">${r.score}</b><div><div class="meter"><i style="width:${r.score}%"></i></div>
-      <span class="hint">ATS score · ${r.keyword_match}% of this job’s skill keywords are on your resume</span></div></div></div>
-    <div class="jd-sec"><h4>Keywords found · ${r.matched.length}</h4><div class="chips">${r.matched.map(s => `<span class="chip">${esc(s)}</span>`).join('') || '<span class="hint">None yet.</span>'}</div></div>
-    <div class="jd-sec"><h4>Keywords missing · ${r.missing.length}</h4><div class="chips">${r.missing.map(s => `<span class="chip miss">${esc(s)}</span>`).join('') || '<span class="hint">None. Nice.</span>'}</div></div>
-    <div class="jd-sec"><h4>Checks</h4><ul class="checklist">${r.checks.map(c => `<li class="${c.ok ? 'ok' : 'no'}">${esc(c.text)}</li>`).join('')}</ul></div>
-    ${r.fixes.length ? `<div class="jd-sec"><h4>What to fix first</h4><ol class="fixes">${r.fixes.map(f => `<li>${esc(f.replace(/^Fix: /, ''))}</li>`).join('')}</ol>
-      <a class="btn sm" href="#/builder">Open the resume builder</a></div>` : ''}
-    ${r.score < 60 ? fixOffer() : ''}`;
+  if (r.error && !r.resume) return `<div class="tool-empty"><p>${esc(r.error)}</p><button class="btn" data-act="tab" data-tab="ai">Reload</button></div>`;
+  if (r.status !== 'done') return aiProgressHTML(r, ctx.busy) + (r.error ? `<div class="tool-empty"><p>${esc(r.error)}</p>
+      <div class="ob-actions" style="justify-content:center"><button class="btn primary" data-act="continue">Try this step again</button><button class="btn" data-act="finish">Keep the version I have</button></div></div>`
+    : ctx.busy ? '' : `<div class="tool-empty"><p>This one stopped before it was finished.</p>
+      <div class="ob-actions" style="justify-content:center"><button class="btn primary" data-act="continue">Finish polishing it</button><button class="btn" data-act="finish">Keep the version I have</button></div></div>`);
+  return aiDoneHTML(r, j);
+}
+const AI_STAGES = ['Draft written for this job', 'Recruiter review', 'Keyword and format check', 'Fact check and proofread'];
+
+function aiProgressHTML(r, busy) {
+  const stages = r.stages || AI_STAGES;
+  return `<div class="jd-sec ai-progress" role="status" aria-live="polite">
+    <h4>Writing your resume for this job</h4>
+    <ol class="ai-steps">${stages.map((s, i) => {
+      const st = i < r.stage ? 'done' : i === r.stage && busy ? 'now' : 'wait';
+      return `<li class="${st}"><span class="dot" aria-hidden="true"></span>${esc(s)}<span class="sr-only">${st === 'done' ? ', done' : st === 'now' ? ', in progress' : ''}</span></li>`; }).join('')}</ol>
+    ${r.score_after != null && r.stage ? `<p class="hint">Score so far: <b>${r.score_before}</b> → <b>${r.score_after}</b></p>` : '<p class="hint">Each step takes a few seconds. You can keep browsing other jobs.</p>'}</div>`;
 }
 
-function tailorHTML(r) {
-  const me = state.me, trialLeft = Math.max(0, (me.limits?.free_tailors ?? 1) - (me.usage?.tailor_total ?? 0));
-  if (!r) return `<div class="tool-empty"><h4>Make your application specific to this job</h4>
-    <p>Get your resume points rewritten for this posting, a headline and summary, plus a referral request and cold email you can send today.</p>
-    <button class="btn primary" data-act="tailor">${me.pro ? 'Tailor for this job' : trialLeft ? 'Try it free (1 left)' : 'Tailor for this job'}</button>
-    <p class="hint">${me.pro ? `Up to ${me.limits?.pro_tailors_per_day ?? 25} a day with Pro.` : trialLeft ? 'Your free trial. After that it’s part of Pro.' : 'Part of Pro.'}</p></div>`;
-  if (r.loading) return `<div class="tool-empty"><div class="spinner" style="margin:10px auto 16px"></div><p>Reading the posting and your resume…</p></div>`;
-  if (r.error) return r.upgrade ? upsell(r.error) : `<div class="tool-empty"><p>${esc(r.error)}</p><button class="btn" data-act="tailor">Try again</button></div>`;
+function aiUpsell(msg, pro) {
+  return `<div class="tool-empty"><p>${esc(msg)}</p>
+    ${pro ? '' : `<button class="btn primary" data-act="buy" data-plan="pro_week">Get ${state.config?.limits?.pro_ai ?? 25} a day with Pro · ${planPrice('pro_week', '₹99')} for 7 days</button>
+    <p class="hint">Or come back after midnight for 3 more. <a href="#/billing" class="linkish">See all plans</a></p>`}</div>`;
+}
+
+function aiDoneHTML(r, j) {
+  const pairs = changedLines(r);
   const block = (id, title, text) => `<div class="jd-sec"><div class="sec-head"><h4>${title}</h4><button class="btn sm ghost" data-act="copy" data-src="#${id}">Copy</button></div><div class="copybox" id="${id}">${esc(text)}</div></div>`;
-  return `${r.note ? `<div class="warn">${esc(r.note)}</div>` : ''}
-    ${!r.ai ? '<p class="hint" style="margin:14px 0 0">Template suggestions. Fill in the [brackets] with your own details.</p>' : ''}
-    ${block('tHead', 'Headline', r.headline)}
-    ${block('tSum', 'Summary', r.summary)}
-    <div class="jd-sec"><h4>${r.ai ? 'Rewritten points' : 'Points to sharpen'}</h4><div class="bullets">${r.bullets.map(b => `<div class="bl">
-      <div class="was">${esc(b.original)}</div>${b.rewritten ? `<div class="now">${esc(b.rewritten)}</div>` : ''}<div class="hint">${esc(b.why)}</div></div>`).join('') || '<span class="hint">Add more detail to your resume and try again.</span>'}</div></div>
-    ${r.keywords_to_add?.length ? `<div class="jd-sec"><h4>Add if you genuinely know them</h4><div class="chips">${r.keywords_to_add.map(s => `<span class="chip miss">${esc(s)}</span>`).join('')}</div></div>` : ''}
-    ${block('tRef', 'Referral request (LinkedIn)', r.referral_message)}
-    ${block('tMail', 'Cold email', `Subject: ${r.cold_email_subject}\n\n${r.cold_email}`)}
-    ${me.pro ? '' : `<div class="jd-sec fix-mini"><h4>That was your free one</h4><p class="hint">Pro tailors your resume and writes the referral message for every job you apply to.</p>
-      <button class="btn sm primary" data-act="buy" data-plan="pro_week">Unlock for 7 days · ${planPrice('pro_week', '₹99')}</button></div>`}`;
+  return `<div class="jd-sec">${duoHTML(r.score_before, r.score_after, 'Your resume for this job')}
+      <p class="hint" style="margin:10px 0 0">${r.ai ? `Drafted, then checked three times: recruiter review, keywords and format, and a fact check against your original.` : 'Tailored without the AI writer: reordered and re-headlined, nothing reworded.'}${r.used_jd ? ' Written from the description you pasted.' : ''}</p></div>
+    ${r.flags?.length ? `<div class="jd-sec warn-list"><h4>Check before you send it</h4><ul>${r.flags.map(f => `<li>${esc(f)}</li>`).join('')}</ul></div>` : ''}
+    <div class="jd-sec"><div class="ai-mini" role="img" aria-label="Preview of your resume for this job"><div class="ai-mini-in">${TeX.page(resumeTeX(r.resume), r.resume.fit)}</div></div>
+      ${r.resume.fit ? '' : '<p class="hint" role="status">Fitting it to exactly one page…</p>'}
+      <div class="ai-actions"><button class="btn primary" data-act="pdf">Download PDF</button><button class="btn" data-act="tex">Download .tex</button>
+        <a class="btn" href="#/resume?id=${r.id}">Open full page</a><button class="btn ghost" data-act="builder">Edit in the builder</button></div></div>
+    ${r.to_fill_in?.length ? `<div class="jd-sec"><h4>Add these yourself</h4><ul class="plain">${r.to_fill_in.map(f => `<li>${esc(f)}</li>`).join('')}</ul></div>` : ''}
+    ${r.changes?.length ? `<div class="jd-sec"><h4>What changed</h4><ul class="plain">${r.changes.map(f => `<li>${esc(f)}</li>`).join('')}</ul>
+      ${pairs.length ? `<details class="diff"><summary>Line by line · ${pairs.length}</summary>${pairs.map(([a, b]) => `<div class="dl">${a ? `<del>${esc(a)}</del>` : ''}<ins>${esc(b)}</ins></div>`).join('')}</details>` : ''}</div>` : ''}
+    ${r.referral ? block('aiRef', 'Referral request (LinkedIn)', r.referral) + block('aiMail', 'Cold email', r.email) : state.me?.pro ? '' : `<div class="jd-sec fix-mini"><h4>Referral message and cold email</h4>
+      <p class="hint">Pro writes both with every AI resume, for the same job, from the same facts.</p><button class="btn sm primary" data-act="buy" data-plan="pro_week">Get Pro · ${planPrice('pro_week', '₹99')} for 7 days</button></div>`}`;
 }
 
-/* ------------------------------------------------------------------ upload */
-function renderUpload(d) {
-  view.innerHTML = `<div class="app wrap page-in" style="max-width:820px">
-    <div class="drop" id="drop" data-spot>
-      <h2>Drop your resume to see your matches</h2>
-      <p>PDF, DOCX or TXT, up to 4 MB. We read the text to find your skills, then score ${d?.pool_size ? `<b>${d.pool_size.toLocaleString('en-IN')} live jobs</b>` : 'every live job'} for you.</p>
-      <label class="btn primary lg" style="cursor:pointer">Choose a file<input type="file" accept=".pdf,.docx,.txt" hidden id="file"></label>
-      <div style="margin-top:16px" class="hint">No resume yet? <a href="#/builder" style="color:var(--c)">Build one in 5 minutes →</a></div>
-    </div></div>`;
-  tiltify();
-  const drop = $('#drop');
-  $('#file').onchange = e => uploadResume(e.target.files[0]);
-  ['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
-  ['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
-  drop.addEventListener('drop', e => uploadResume(e.dataTransfer.files[0]));
+/* Which bullets were rewritten: each new bullet next to the original it's closest to. */
+function changedLines(r) {
+  const base = r.base, R = r.resume; if (!R) return [];
+  const words = s => new Set(String(s).toLowerCase().replace(/\*\*/g, '').match(/[a-z0-9.+#]+/g) || []);
+  const bl = X => [...(X?.experience || []), ...(X?.projects || [])].flatMap(e => String(e.bullets || '').split('\n').map(s => s.trim()).filter(Boolean));
+  const old = bl(base), out = [];
+  for (const b of bl(R)) {
+    if (old.includes(b)) continue;
+    const w = words(b); let best = '', score = 0;
+    for (const o of old) { const ow = words(o); const inter = [...w].filter(x => ow.has(x)).length; const s = inter / (w.size + ow.size - inter || 1); if (s > score) { score = s; best = o; } }
+    out.push([score >= 0.2 ? best : '', b]);
+  }
+  if ((base?.basics?.role || '') !== (R.basics?.role || '') && R.basics?.role) out.unshift([base?.basics?.role || '', R.basics.role]);
+  if ((base?.summary || '') !== (R.summary || '') && R.summary) out.unshift([base?.summary || '', R.summary]);
+  return out.slice(0, 30);
 }
 
-async function uploadResume(file) {
-  if (!file) return;
-  const fd = new FormData(); fd.append('file', file);
-  toast('Reading your resume…');
-  try {
-    const r = await api('/api/resume', { method: 'POST', body: fd });
-    toast(`Found ${r.skills.length} skills. Matching…`);
-    await loadMe(); renderMatches();
-  } catch (e) { toast(e.message); }
+function fitMini() {
+  $$('.ai-mini').forEach(box => {
+    const inner = box.firstElementChild; if (!inner) return;
+    const k = box.clientWidth / 794; inner.style.transform = `scale(${k})`;
+    if (box.classList.contains('big')) box.style.height = Math.max(1122.5, inner.offsetHeight) * k + 'px';  // the whole resume, every page
+  });
+}
+addEventListener('resize', () => requestAnimationFrame(fitMini));
+
+/* ------------------------------------------------------------------ the AI resumes someone has */
+async function renderResumes() {
+  Scene.setMode('app');
+  view.innerHTML = `<div class="app wrap page-in"><div class="spinner"></div></div>`;
+  let d; try { d = await api('/api/ai-resumes'); } catch (e) { return authFail(e); }
+  const u = d.usage;
+  view.innerHTML = `<div class="app wrap page-in" style="max-width:920px">
+    <div class="app-head"><div><h1>AI resumes</h1><div class="sub">${u.left ? `${u.left} of ${u.limit} left today` : `All ${u.limit} used today`}, resets at midnight. ${u.pro ? '' : `Pro writes ${state.config?.limits?.pro_ai ?? 25} a day.`}</div></div>
+      <div class="right"><a class="btn sm primary" href="#/jobs">Find a job to write one for</a></div></div>
+    ${d.items.length ? `<div class="panel res-list">${d.items.map(x => `<a class="res-row" href="#/resume?id=${x.id}">
+        ${logoHTML(x.company)}<span style="min-width:0"><span class="jtitle">${esc(x.title)}</span><span class="jsub">${esc(x.company)} · ${new Date(x.created * 1000).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}${x.status === 'done' ? '' : ' · not finished'}</span></span>
+        <span class="res-score"><b style="color:${tierColor(x.score_before)}">${x.score_before}</b> → <b style="color:${tierColor(x.score_after ?? x.score_before)}">${x.score_after ?? '–'}</b></span></a>`).join('')}</div>`
+      : `<div class="empty-card"><h2>No AI resumes yet</h2><p>Open any job in your results and choose <b>Write my resume for this job</b>. It appears here with its PDF.</p><a class="btn primary" href="#/jobs">See my jobs</a></div>`}
+  </div>`;
+}
+
+async function renderResume(q) {
+  Scene.setMode('app');
+  view.innerHTML = `<div class="app wrap page-in"><div class="spinner"></div></div>`;
+  let r; try { r = await api(`/api/ai-resume/${encodeURIComponent(q?.get('id') || '')}`); } catch (e) { return e.status === 401 ? authFail(e) : (view.innerHTML = `<div class="app wrap"><div class="empty-card"><h2>That resume isn’t here</h2><p>${esc(e.message)}</p><a class="btn" href="#/resumes">All AI resumes</a></div></div>`); }
+  if (r.status === 'done' && r.resume && !r.resume.fit) { try { r = await fitResume(r); } catch {} }
+  if (!r.resume) { view.innerHTML = `<div class="app wrap"><div class="empty-card"><h2>Still being written</h2><p>Open the job to finish it.</p><a class="btn primary" href="#/jobs?job=${encodeURIComponent(r.job_key)}&tab=ai">Open the job</a></div></div>`; return; }
+  view.innerHTML = `<div class="app wrap page-in res-page">
+    <div class="app-head"><div><h1>${esc(r.title)}</h1><div class="sub">${esc(r.company)}${r.location ? ' · ' + esc(r.location) : ''} · score <b>${r.score_before}</b> → <b>${r.score_after}</b>${r.status === 'done' ? '' : ' · not finished'}</div></div>
+      <div class="right"><button class="btn sm primary" id="pdf">Download PDF</button><button class="btn sm" id="tex">Download .tex</button><button class="btn sm" id="bld">Edit in the builder</button>
+        ${r.url ? `<a class="btn sm" href="${esc(r.url)}" target="_blank" rel="noopener">Apply ↗</a>` : ''}</div></div>
+    <div class="res-grid">
+      <div class="res-sheet"><div class="ai-mini big"><div class="ai-mini-in">${TeX.page(resumeTeX(r.resume), r.resume.fit)}</div></div></div>
+      <div class="res-side">
+        ${r.flags?.length ? `<div class="panel warn-list"><h3>Check before you send it</h3><ul>${r.flags.map(f => `<li>${esc(f)}</li>`).join('')}</ul></div>` : ''}
+        ${r.to_fill_in?.length ? `<div class="panel"><h3>Add these yourself</h3><ul class="plain">${r.to_fill_in.map(f => `<li>${esc(f)}</li>`).join('')}</ul></div>` : ''}
+        ${r.changes?.length ? `<div class="panel"><h3>What changed</h3><ul class="plain">${r.changes.map(f => `<li>${esc(f)}</li>`).join('')}</ul></div>` : ''}
+        ${r.referral ? `<div class="panel"><h3>Referral request</h3><div class="copybox" id="rRef">${esc(r.referral)}</div><button class="btn sm ghost" data-copy="#rRef">Copy</button></div>
+          <div class="panel"><h3>Cold email</h3><div class="copybox" id="rMail">${esc(r.email)}</div><button class="btn sm ghost" data-copy="#rMail">Copy</button></div>` : ''}
+        <a class="linkish" href="#/jobs?job=${encodeURIComponent(r.job_key)}&tab=ai">Back to the job</a>
+      </div></div></div>`;
+  $('#pdf').onclick = () => printResume(r.resume);
+  $('#tex').onclick = () => downloadTeX(r.resume);
+  $('#bld').onclick = () => toBuilder(r.resume);
+  $$('[data-copy]').forEach(b => b.onclick = () => navigator.clipboard?.writeText($(b.dataset.copy).innerText).then(() => toast('Copied')));
+  requestAnimationFrame(fitMini);
+}
+
+/* PDF, .tex and the builder, shared by the builder, the job panel and the resume page */
+function printResume(R) {
+  const w = open('', '_blank');
+  if (!w) return toast('Allow pop-ups to download the PDF');
+  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(fileBase(R))}</title>
+    <link rel="stylesheet" href="${location.origin}/static/latex.css">
+    <style>@page{size:A4;margin:0}html,body{margin:0;background:#fff}.tex-page{min-height:0;-webkit-box-decoration-break:clone;box-decoration-break:clone}.tex-page-break{border:0;margin:0}</style></head>
+    <body><div class="tex-page" style="${TeX.fitStyle(R.fit)}">${TeX.render(resumeTeX(R)).html}</div>
+    <script>document.fonts.ready.then(()=>setTimeout(()=>{print()},250))<\/script></body></html>`);
+  w.document.close();
+}
+function downloadTeX(R) {
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([resumeTeX(R)], { type: 'application/x-tex' })), download: fileBase(R) + '.tex' });
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+function toBuilder(R) {
+  openModal(`<h2>Edit this version in the builder?</h2>
+    <p class="m">It replaces what’s in your LaTeX builder now. Your job scores keep using your main resume.</p>
+    <div class="ob-actions"><button class="btn primary" id="tbGo">Replace and open the builder</button><button class="btn" data-close>Cancel</button></div>`, false);
+  $('#tbGo').onclick = async () => {
+    try { await api('/api/builder', { method: 'PUT', json: { data: R, use_for_matching: false } }); closeModal(); location.hash = '#/builder'; }
+    catch (e) { toast(e.message); }
+  };
 }
 
 function authFail(e) {
@@ -906,6 +1166,7 @@ function blankResume(me) {
     projects: [{ name: '', stack: '', link: '', bullets: '' }],
     education: [{ school: '', degree: '', start: '', end: '', score: '' }],
     skills: [{ group: 'Languages', items: '' }, { group: 'Frameworks', items: '' }, { group: 'Tools', items: '' }],
+    extras: [{ title: '', items: '' }],
   };
 }
 const resumeTeX = R => R.tex || TeX.fromResume(R);
@@ -919,7 +1180,7 @@ async function renderBuilder() {
     const blank = blankResume(state.me), saved = (await api('/api/builder')).data || {};
     // Merge with defaults so drafts saved by older versions (or partial API writes) still load.
     R = { ...blank, ...saved, basics: { ...blank.basics, ...(saved.basics || {}) } };
-    for (const k of ['experience', 'projects', 'education', 'skills']) if (!Array.isArray(R[k]) || !R[k].length) R[k] = blank[k];
+    for (const k of ['experience', 'projects', 'education', 'skills', 'extras']) if (!Array.isArray(R[k]) || !R[k].length) R[k] = blank[k];
     delete R.template;
   } catch (e) { return authFail(e); }
   let mode = store.get('oo.texMode', 'form'), editor = null, lastOut = null;
@@ -931,7 +1192,7 @@ async function renderBuilder() {
         <button class="btn sm" id="texDl" title="Download the LaTeX source">⬇ .tex</button>
         <button class="btn sm" id="overleaf" title="Open this LaTeX as a new Overleaf project">Open in Overleaf</button>
         <button class="btn sm" id="pdf">Download PDF</button>
-        <button class="btn sm primary" id="useIt">Save & find matches →</button></div></div>
+        <button class="btn sm primary" id="useIt">Use this for my job search</button></div></div>
     <div class="builder tex-builder">
       <div class="editor-col">
         <div class="seg" role="tablist" aria-label="Edit with">
@@ -941,7 +1202,9 @@ async function renderBuilder() {
           <div class="tex-editor"><textarea id="texArea" spellcheck="false" autocapitalize="off" aria-label="LaTeX source"></textarea></div></div>
       </div>
       <div class="preview-col">
-        <button class="tex-status" id="texStatus" type="button"></button>
+        <div class="fit-row"><button class="tex-status" id="texStatus" type="button"></button>
+          <label class="switch inline" title="Tunes line spacing and gaps so the text ends exactly at the bottom of one page">
+            <input type="checkbox" id="fitOn"><span></span><div>Fill exactly one page</div></label></div>
         <div class="tex-log" id="texLog" hidden></div>
         <div class="preview-stage flat" id="stage"><div class="sheet tex-sheet" id="sheet"><div class="sheet-inner" id="sheetInner"></div></div></div>
         <div class="panel ats" id="ats"></div>
@@ -980,6 +1243,8 @@ async function renderBuilder() {
         ${fld(`projects.${i}.link`, 'Link', it.link, { ph: 'github.com/you/project' })}
         ${fld(`projects.${i}.bullets`, 'What it does and what you did, one per line. **Bold** works.', it.bullets, { area: true, rows: 3 })}`, 'Add project') +
       listSec('skills', 'Technical skills', (it, i) => `<div class="two">${fld(`skills.${i}.group`, 'Group', it.group)}${fld(`skills.${i}.items`, 'Skills (comma separated)', it.items)}</div>`, 'Add skill group') +
+      listSec('extras', 'Other sections: certifications, achievements, positions…', (it, i) => `${fld(`extras.${i}.title`, 'Section title', it.title, { ph: 'Achievements' })}
+        ${fld(`extras.${i}.items`, 'One item per line. **Bold** works.', it.items, { area: true, rows: 3, ph: 'Winner, Smart India Hackathon 2025…' })}`, 'Add a section') +
       '</fieldset>';
   }
 
@@ -1064,14 +1329,20 @@ async function renderBuilder() {
   }
   function draw() {
     lastOut = TeX.render(resumeTeX(R));
-    $('#sheetInner').innerHTML = `<div class="tex-page">${lastOut.html}</div>`;
+    const m = R.fitOn !== false ? TeX.fit(resumeTeX(R)) : null;  // on unless they turned it off
+    R.fit = m ? { t: m.t, lh: m.lh, gap: m.gap, z: m.z } : null;
+    $('#sheetInner').innerHTML = `<div class="tex-page" style="${TeX.fitStyle(R.fit)}">${lastOut.html}</div>`;
     const pg = $('#sheetInner .tex-page'), pages = Math.max(1, Math.ceil((pg.scrollHeight - 2) / A4_PX));
     for (let p = 1; p < pages; p++) pg.insertAdjacentHTML('beforeend', `<div class="tex-pageline" style="top:${p * A4_PX}px"><span>Page ${p + 1}</span></div>`);
     fit();
     const w = lastOut.warnings;
     $('#texStatus').className = 'tex-status ' + (w.length ? 'warn' : pages > 1 ? 'warn' : 'ok');
+    const fitNote = !m ? '' : m.status === 'ok' || m.status === 'tight' ? ` <span>· fills the page${m.status === 'tight' ? ', tightly: cutting a line or two would read better' : ''}</span>`
+      : m.status === 'long' ? ` <span>(about ${m.lines} ${m.lines === 1 ? 'line' : 'lines'} too long even at the tightest spacing: trim a bullet or two)</span>`
+      : ` <span>(about ${m.lines} ${m.lines === 1 ? 'line' : 'lines'} short of a full page: add a project or more detail)</span>`;
     $('#texStatus').innerHTML = `${w.length ? `⚠ ${w.length} ${w.length === 1 ? 'warning' : 'warnings'}` : '✓ Typeset'} · ${pages} ${pages === 1 ? 'page' : 'pages'}`
-      + `${pages > 1 ? ' <span>(recruiters expect one; trim bullets or projects)</span>' : ''}${w.length ? ' <span>Show log</span>' : ''}`;
+      + `${pages > 1 && !m ? ' <span>(recruiters expect one; trim bullets or projects)</span>' : fitNote}${w.length ? ' <span>Show log</span>' : ''}`;
+    if (m && (m.status === 'long' || m.status === 'short')) $('#texStatus').className = 'tex-status warn';
     $('#texLog').innerHTML = w.map(x => `<button type="button" data-line="${x.line}">${esc(x.msg)}</button>`).join('');
     if (!w.length) $('#texLog').hidden = true;
     drawATS(pg, pages);
@@ -1111,20 +1382,8 @@ async function renderBuilder() {
       ${gaps.length ? `<p class="hint" style="margin:10px 0 0">Employers matching you also ask for: ${gaps.map(g => `<span class="chip miss">${esc(g)}</span>`).join(' ')}. Add them if you genuinely know them.</p>` : ''}`;
   }
 
-  $('#pdf').onclick = () => {
-    const w = open('', '_blank');
-    if (!w) return toast('Allow pop-ups to download the PDF');
-    w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(fileBase(R))}</title>
-      <link rel="stylesheet" href="${location.origin}/static/latex.css">
-      <style>@page{size:A4;margin:0}html,body{margin:0;background:#fff}.tex-page{min-height:0;-webkit-box-decoration-break:clone;box-decoration-break:clone}.tex-page-break{border:0;margin:0}</style></head>
-      <body><div class="tex-page">${TeX.render(resumeTeX(R)).html}</div>
-      <script>document.fonts.ready.then(()=>setTimeout(()=>{print()},250))<\/script></body></html>`);
-    w.document.close();
-  };
-  $('#texDl').onclick = () => {
-    const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([resumeTeX(R)], { type: 'application/x-tex' })), download: fileBase(R) + '.tex' });
-    document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-  };
+  $('#pdf').onclick = () => printResume(R);
+  $('#texDl').onclick = () => downloadTeX(R);
   $('#overleaf').onclick = () => {
     // Overleaf's "open in Overleaf" API: POST the source, it creates a project in the user's own Overleaf account.
     const f = Object.assign(document.createElement('form'), { method: 'POST', action: 'https://www.overleaf.com/docs', target: '_blank' });
@@ -1136,14 +1395,35 @@ async function renderBuilder() {
     try {
       const r = await api('/api/builder', { method: 'PUT', json: { data: R, use_for_matching: true, text: $('#sheetInner .tex-body')?.innerText || '' } });
       toast(`Using your LaTeX resume: ${r.skills.length} skills found`);
-      await loadMe(); location.hash = '#/matches';
+      await loadMe(); state.results = null; state.profile = null; location.hash = '#/jobs';
     } catch (e) { toast(e.message); }
   };
 
+  $('#fitOn').checked = R.fitOn !== false;
+  $('#fitOn').onchange = e => { R.fitOn = e.target.checked; update(); };
   drawForm(); drawNotes(); setMode(mode); draw();
+  texFonts().then(() => { if ($('#sheetInner')) draw(); });  // measure again with the real fonts
 }
 
-function resumeHTML(R) { return TeX.page(resumeTeX(R)); }
+function resumeHTML(R) { return TeX.page(resumeTeX(R), R.fit); }
+
+/* The CMU Serif faces must be loaded before a page is measured, or the fallback font's widths are measured. */
+let texFontsReady = null;
+const texFonts = () => texFontsReady ||= Promise.all(['400', '700'].flatMap(w => ['normal', 'italic'].map(st =>
+  document.fonts.load(`${st} ${w} 11pt "CMU Serif"`)))).catch(() => {}).then(() => document.fonts.ready);
+
+/* Make a finished AI resume fill exactly one page: measure it, let the server trim or fill it when the spacing dial
+   alone can't, and save the spacing that fills the page so the preview and the PDF match. */
+async function fitResume(r) {
+  await texFonts();
+  for (let k = 0; k < 4 && r?.resume && !r.resume.fit; k++) {
+    const m = TeX.fit(resumeTeX(r.resume));
+    // "tight" (fits only at the tightest spacing): trim once or twice for a cleaner page, then accept it
+    const status = m.status === 'tight' ? ((r.fit_passes || 0) < 2 ? 'long' : 'ok') : m.status;
+    r = await api(`/api/ai-resume/${r.id}/fit`, { method: 'POST', json: { status, lines: m.lines, t: m.t, lh: m.lh, gap: m.gap, z: m.z } });
+  }
+  return r;
+}
 
 /* ------------------------------------------------------------------ tracker */
 async function renderTracker() {
@@ -1156,10 +1436,10 @@ async function renderTracker() {
   view.innerHTML = `<div class="app wrap page-in">
     <div class="app-head"><div><h1>Application <span class="grad-text">tracker</span></h1>
       <div class="sub">${items.length ? `${items.length} ${items.length === 1 ? 'job' : 'jobs'} tracked · ${week} moved forward this week` : 'Track jobs from your matches with “I applied” or the status menu.'}</div></div>
-      <div class="right"><a class="btn sm primary" href="#/matches">Find more jobs</a></div></div>
+      <div class="right"><a class="btn sm primary" href="#/jobs">Find more jobs</a></div></div>
     ${items.length ? `<div class="board">${STATUSES.map(([s, t]) => `<section class="col col-${s}"><h3>${t}<i>${by[s].length}</i></h3>
       ${by[s].map(cardHTML).join('') || '<p class="col-empty">Nothing here yet.</p>'}</section>`).join('')}</div>`
-      : `<div class="empty-card"><h2>No applications yet</h2><p>When you apply to a job from your matches, tap <b>“I applied”</b>. It shows up here so you can follow up, prepare for interviews and see your progress.</p><a class="btn primary" href="#/matches">Go to my matches</a></div>`}
+      : `<div class="empty-card"><h2>No applications yet</h2><p>When you apply to a job from your results, tap <b>“I applied”</b>. It shows up here so you can follow up, prepare for interviews and see your progress.</p><a class="btn primary" href="#/jobs">Go to my jobs</a></div>`}
   </div>`;
   function cardHTML(i) {
     return `<article class="tcard" data-k="${esc(i.job_key)}">
@@ -1217,7 +1497,7 @@ async function renderDrives() {
         <div class="tc-foot"><a class="btn sm primary" href="${esc(d.url)}" target="_blank" rel="noopener">Official link ↗</a>
           ${me?.admin ? `<button class="btn sm ghost" data-del="${d.id}">Delete</button>` : ''}</div>
       </article>`; }).join('')}</div>`
-      : `<div class="empty-card"><h2>No open drives listed right now</h2><p>New drives are added as companies announce them. Meanwhile, your matches have fresh openings from company career pages every day.</p>${me ? '<a class="btn primary" href="#/matches">See my matches</a>' : '<button class="btn primary" data-auth="signup">Get my matches, free</button>'}</div>`}
+      : `<div class="empty-card"><h2>No open drives listed right now</h2><p>New drives are added as companies announce them. Meanwhile, search for openings that fit your resume.</p>${me ? '<a class="btn primary" href="#/jobs">See my jobs</a>' : '<a class="btn primary" href="#/start">Start with my resume</a>'}</div>`}
   </div>`;
   tiltify();
   $('#driveForm')?.addEventListener('submit', async e => {
@@ -1277,51 +1557,93 @@ async function renderFix() {
 }
 
 /* ------------------------------------------------------------------ companies */
-const CITY_LIST = ['Bengaluru', 'Hyderabad', 'Pune', 'Chennai', 'Mumbai', 'Gurugram', 'Noida', 'Delhi', 'Kolkata', 'Ahmedabad',
-                   'Kochi', 'Thiruvananthapuram', 'Coimbatore', 'Jaipur', 'Indore', 'Chandigarh', 'Remote'];
+/* Companies: one search bar (company + where, the Airbnb pattern from design.hagicode.com), category chips under
+   it, and cards ranked by open jobs. "Where" is a combobox: type to narrow, arrows to move, Enter to pick. */
+const SEARCH_ICON = '<svg viewBox="0 0 16 16" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="7" cy="7" r="5"/><path d="m11 11 3.5 3.5"/></svg>';
 
 async function renderCompanies(qs) {
   Scene.setMode('app');
-  const S = { q: qs?.get('q') || '', loc: qs?.get('loc') || store.get('oo.coLoc', '') };
+  const S = { q: qs?.get('q') || '', loc: qs?.get('loc') ?? store.get('oo.coLoc', ''), cat: qs?.get('cat') || '' };
+  const placeLabel = l => l || 'All of India';
   view.innerHTML = `<div class="app wrap page-in companies-page">
-    <div class="app-head"><div><h1>Search <span class="grad-text">companies</span></h1>
-      <div class="sub">Live openings straight from the companies we track, with the experience each asks for. For everyone else, their official careers site.</div></div></div>
-    <form class="co-bar" id="coForm" role="search">
-      <input class="input" id="coQ" type="search" placeholder="Any company: Google, TCS, Razorpay, Cisco…" value="${esc(S.q)}" aria-label="Company name" autocomplete="off">
-      <select class="input" id="coLoc" aria-label="Location"><option value="">All of India</option>${CITY_LIST.map(c => `<option ${S.loc === c ? 'selected' : ''}>${c}</option>`).join('')}</select>
+    <div class="app-head"><div><h1>Companies</h1>
+      <div class="sub" id="coSub">Open jobs straight from the companies’ own career sites, Google, Amazon and Microsoft included, with the experience each asks for.</div></div></div>
+    <form class="co-search" id="coForm" role="search" aria-label="Search companies">
+      <div class="co-seg co-seg-q"><label for="coQ">Company</label>
+        <input id="coQ" type="search" placeholder="Google, Razorpay, TCS…" value="${esc(S.q)}" autocomplete="off" spellcheck="false"></div>
+      <div class="co-seg co-seg-loc"><label for="coLocIn" id="coLocLbl">Where</label>
+        <input id="coLocIn" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="coLocList" autocomplete="off"
+          spellcheck="false" placeholder="All of India" value="${esc(S.loc)}">
+        <ul class="co-pop" id="coLocList" role="listbox" aria-labelledby="coLocLbl" hidden></ul></div>
+      <button class="co-go" type="submit" aria-label="Search">${SEARCH_ICON}<span>Search</span></button>
     </form>
-    <div class="co-count" id="coCount"></div>
+    <div class="co-cats" id="coCats" role="group" aria-label="Category"></div>
+    <div class="co-count" id="coCount" aria-live="polite"></div>
     <div class="co-grid" id="coGrid"><div class="spinner"></div></div>
   </div>`;
-  let t, seq = 0;
+
+  let places = [], seq = 0, t, opts = [], at = -1;
+  const sync = () => history.replaceState(null, '', `#/companies?q=${encodeURIComponent(S.q)}&loc=${encodeURIComponent(S.loc)}&cat=${encodeURIComponent(S.cat)}`);
   const load = async () => {
     const my = ++seq;
-    const r = await api(`/api/companies?q=${encodeURIComponent(S.q)}&loc=${encodeURIComponent(S.loc)}`).catch(() => null);
-    if (my !== seq || !r) return;
-    const where = S.loc || 'India';
-    const live = r.companies.filter(c => c.tracked).length;
-    $('#coCount').innerHTML = S.q ? `${r.matched} ${r.matched === 1 ? 'company' : 'companies'} match “${esc(S.q)}”`
-      : `${live} companies tracked live · ${r.companies.length - live} more top employers with official careers links`;
-    const card = c => `<article class="co-card">
-      <div class="tc-top">${logoHTML(c.name, true)}<div style="min-width:0"><h3>${esc(c.name)}</h3>
-        <div class="co-kind">${c.tracked ? '<span class="tagx ok">Tracked live</span>' : `<span class="tagx">${esc(c.kind)}</span>`}</div></div></div>
-      <p class="co-line">${c.tracked ? (c.jobs ? `<b>${c.jobs}</b> open software ${c.jobs === 1 ? 'job' : 'jobs'} in ${esc(where)}${c.fresher_jobs ? ` · <b>${c.fresher_jobs}</b> say freshers OK` : ''}`
-        : `No open software jobs in ${esc(where)} right now${c.jobs_all ? ` (${c.jobs_all} elsewhere in India)` : ''}`)
-        : 'Openings are on their own careers site, which has no public feed we can read.'}</p>
-      <div class="tc-foot">${c.tracked && c.jobs ? `<button class="btn sm primary" data-co="${esc(c.name)}">See ${c.jobs} ${c.jobs === 1 ? 'job' : 'jobs'}</button>` : ''}
-        ${c.careers ? `<a class="btn sm ${c.tracked && c.jobs ? 'ghost' : ''}" href="${esc(c.careers)}" target="_blank" rel="noopener">Careers site ↗</a>` : ''}
-        ${!c.tracked ? `<a class="btn sm ghost" href="https://www.linkedin.com/jobs/search/?keywords=${encodeURIComponent(c.name + ' software engineer')}&location=${encodeURIComponent(S.loc && S.loc !== 'Remote' ? S.loc + ', India' : 'India')}" target="_blank" rel="noopener">LinkedIn jobs ↗</a>` : ''}</div>
-    </article>`;
+    $('#coGrid').classList.add('loading');
+    const r = await api(`/api/companies?q=${encodeURIComponent(S.q)}&loc=${encodeURIComponent(S.loc)}&cat=${encodeURIComponent(S.cat)}`).catch(() => null);
+    if (my !== seq) return;
+    $('#coGrid').classList.remove('loading');
+    if (!r) { $('#coGrid').innerHTML = '<p class="hint">Couldn’t load companies. Check your connection and try again.</p>'; return; }
+    places = r.places;
+    const where = S.loc === 'Remote' ? 'remote' : `in ${S.loc || 'India'}`;
+    const open = r.companies.filter(c => c.jobs).length;
+    $('#coCount').innerHTML = S.q ? `${fmtN(r.matched)} ${r.matched === 1 ? 'company matches' : 'companies match'} “${esc(S.q)}”`
+      : `${fmtN(open)} ${open === 1 ? 'company has' : 'companies have'} open jobs ${esc(where)} · ${fmtN(r.tracked)} tracked live`;
+    $('#coCats').innerHTML = [{ name: '', companies: 0 }, ...r.categories].map(c =>
+      `<button type="button" class="co-cat" data-cat="${esc(c.name)}" aria-pressed="${S.cat === c.name}">${esc(c.name || 'All')}</button>`).join('');
+    const card = c => {
+      const jobsLine = c.tracked ? (c.jobs ? `<b>${fmtN(c.jobs)}</b> open ${c.jobs === 1 ? 'job' : 'jobs'} ${esc(where)}${c.fresher_jobs ? ` · <b>${fmtN(c.fresher_jobs)}</b> say freshers OK` : ''}`
+        : `No openings ${esc(where)} right now${c.jobs_all ? ` · ${fmtN(c.jobs_all)} elsewhere in India` : ''}`)
+        : 'Its jobs are on its own careers site, which has no public feed we can read.';
+      return `<article class="co-card ${c.tracked && c.jobs ? '' : 'quiet'}">
+        <div class="tc-top">${logoHTML(c.name, true)}<div style="min-width:0"><h3>${esc(c.name)}</h3><span class="co-kind">${esc(c.category)}</span></div></div>
+        <p class="co-line">${jobsLine}</p>
+        <div class="tc-foot">${c.tracked && c.jobs ? `<button class="btn sm primary" data-co="${esc(c.name)}">See ${fmtN(c.jobs)} ${c.jobs === 1 ? 'job' : 'jobs'}</button>` : ''}
+          ${c.careers ? `<a class="btn sm ${c.tracked && c.jobs ? 'ghost' : ''}" href="${esc(c.careers)}" target="_blank" rel="noopener">Careers site ↗</a>` : ''}</div>
+      </article>`;
+    };
     const none = S.q && !r.matched ? `<article class="co-card co-none"><h3>We don’t track “${esc(S.q)}” yet</h3>
-      <p class="co-line">We’ve noted the search, and the most searched companies get added first. Meanwhile:</p>
-      <div class="tc-foot"><a class="btn sm" href="https://www.google.com/search?q=${encodeURIComponent(`${S.q} careers software engineer ${S.loc || 'India'}`)}" target="_blank" rel="noopener">Find their careers page ↗</a>
-        <a class="btn sm ghost" href="https://www.linkedin.com/jobs/search/?keywords=${encodeURIComponent(S.q)}&location=${encodeURIComponent(S.loc && S.loc !== 'Remote' ? S.loc + ', India' : 'India')}" target="_blank" rel="noopener">LinkedIn jobs ↗</a></div></article>` : '';
-    $('#coGrid').innerHTML = none + r.companies.map(card).join('');
+      <p class="co-line">The most searched companies get added first, and we’ve noted this one.</p>
+      <div class="tc-foot"><a class="btn sm" href="https://www.google.com/search?q=${encodeURIComponent(`${S.q} careers India`)}" target="_blank" rel="noopener">Find their careers page ↗</a></div></article>` : '';
+    $('#coGrid').innerHTML = none + r.companies.map(card).join('') || '<p class="hint">No companies in this category yet.</p>';
   };
-  const sync = () => { history.replaceState(null, '', `#/companies?q=${encodeURIComponent(S.q)}&loc=${encodeURIComponent(S.loc)}`); };
+
+  // "Where": a combobox over the places, each with its open-job count
+  const inp = $('#coLocIn'), list = $('#coLocList');
+  const drawOpts = () => {
+    const q = inp.value.trim().toLowerCase();
+    opts = [{ name: '', jobs: places.reduce((a, p) => a + (p.name === 'Remote' ? 0 : p.jobs), 0) }, ...places]
+      .filter(p => !q || placeLabel(p.name).toLowerCase().includes(q) || (p.name === S.loc && q === S.loc.toLowerCase()));
+    at = Math.min(Math.max(at, 0), opts.length - 1);
+    list.innerHTML = opts.map((p, i) => `<li role="option" id="coOpt${i}" data-i="${i}" aria-selected="${i === at}">
+      <span>${esc(placeLabel(p.name))}</span>${p.name !== '' && p.jobs ? `<small>${fmtN(p.jobs)} jobs</small>` : ''}</li>`).join('')
+      || '<li class="none">No place matches. Try another city.</li>';
+    inp.setAttribute('aria-activedescendant', opts.length ? `coOpt${at}` : '');
+    list.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest' });
+  };
+  const openList = () => { list.hidden = false; inp.setAttribute('aria-expanded', 'true'); at = Math.max(0, opts.findIndex(p => p.name === S.loc)); drawOpts(); };
+  const closeList = () => { list.hidden = true; inp.setAttribute('aria-expanded', 'false'); };
+  const pick = p => { S.loc = p.name; inp.value = p.name; store.set('oo.coLoc', S.loc); closeList(); sync(); load(); };
+  inp.addEventListener('focus', () => { inp.select(); openList(); });
+  inp.addEventListener('input', () => { at = 0; if (list.hidden) openList(); else drawOpts(); });
+  inp.addEventListener('keydown', e => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (list.hidden) return openList(); at = (at + (e.key === 'ArrowDown' ? 1 : -1) + opts.length) % (opts.length || 1); drawOpts(); }
+    else if (e.key === 'Enter') { e.preventDefault(); if (!list.hidden && opts[at]) pick(opts[at]); else load(); }
+    else if (e.key === 'Escape') { inp.value = S.loc; closeList(); }
+  });
+  inp.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== inp) { inp.value = S.loc; closeList(); } }, 150));
+  list.addEventListener('mousedown', e => { const li = e.target.closest('[data-i]'); if (li) { e.preventDefault(); pick(opts[+li.dataset.i]); } });
+
   $('#coQ').addEventListener('input', e => { S.q = e.target.value.trim(); clearTimeout(t); t = setTimeout(() => { sync(); load(); }, 250); });
-  $('#coLoc').onchange = e => { S.loc = e.target.value; store.set('oo.coLoc', S.loc); sync(); load(); };
-  $('#coForm').onsubmit = e => { e.preventDefault(); load(); };
+  $('#coForm').onsubmit = e => { e.preventDefault(); S.q = $('#coQ').value.trim(); sync(); load(); };
+  $('#coCats').onclick = e => { const b = e.target.closest('[data-cat]'); if (!b) return; S.cat = b.dataset.cat; sync(); load(); };
   $('#coGrid').onclick = e => { const b = e.target.closest('[data-co]'); if (b) openCompany(b.dataset.co, S.loc); };
   load();
 }
@@ -1337,7 +1659,7 @@ async function openCompany(name, loc) {
     const ok = j => j.fits !== false;
     const rows = r.jobs.filter(j => !fitsOnly || ok(j));
     $('#modalCard').innerHTML = `<button class="icon-btn x" data-close aria-label="Close">✕</button>
-      <h2>${esc(name)} <small class="hint">· ${r.jobs.length} open in ${esc(loc || 'India')}</small></h2>
+      <h2>${esc(name)} <small class="hint">· ${r.jobs.length} open ${loc === 'Remote' ? 'remote' : `in ${esc(loc || 'India')}`}</small></h2>
       ${yoe != null ? `<label class="switch inline"><input type="checkbox" id="coFits" ${fitsOnly ? 'checked' : ''}><span></span><div>Only jobs that fit my experience (${yoe} yrs) · ${r.jobs.filter(ok).length}</div></label>`
         : '<p class="hint">Sign in and add your resume to see your fit score for each job.</p>'}
       <div class="co-jobs">${rows.map(j => `<div class="co-job">
@@ -1352,17 +1674,17 @@ async function openCompany(name, loc) {
 
 /* ------------------------------------------------------------------ login page (email or Google) */
 async function loadConfig() { if (!state.config) state.config = await api('/api/config').catch(() => ({ google: false })); return state.config; }
-const googleBtn = label => `<a class="btn lg google-btn" href="/api/auth/google"><svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.6 5.4 2.7 13.3l7.9 6.1C12.5 13.6 17.8 9.5 24 9.5z"/><path fill="#4285F4" d="M46.1 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.4c-.5 2.9-2.2 5.3-4.6 6.9l7.4 5.8c4.3-4 6.9-9.9 6.9-17.2z"/><path fill="#FBBC05" d="M10.6 28.6c-.5-1.4-.8-3-.8-4.6s.3-3.2.8-4.6l-7.9-6.1C1 16.6 0 20.2 0 24s1 7.4 2.7 10.7l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.4-5.8c-2.1 1.4-4.8 2.3-8.5 2.3-6.2 0-11.5-4.1-13.4-9.9l-7.9 6.1C6.6 42.6 14.6 48 24 48z"/></svg>${label}</a>`;
+const googleBtn = (label, next = '') => `<a class="btn lg google-btn" href="/api/auth/google${next ? '?next=' + encodeURIComponent('/' + next) : ''}"><svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.6 5.4 2.7 13.3l7.9 6.1C12.5 13.6 17.8 9.5 24 9.5z"/><path fill="#4285F4" d="M46.1 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.4c-.5 2.9-2.2 5.3-4.6 6.9l7.4 5.8c4.3-4 6.9-9.9 6.9-17.2z"/><path fill="#FBBC05" d="M10.6 28.6c-.5-1.4-.8-3-.8-4.6s.3-3.2.8-4.6l-7.9-6.1C1 16.6 0 20.2 0 24s1 7.4 2.7 10.7l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.4-5.8c-2.1 1.4-4.8 2.3-8.5 2.3-6.2 0-11.5-4.1-13.4-9.9l-7.9 6.1C6.6 42.6 14.6 48 24 48z"/></svg>${label}</a>`;
 
 async function renderLogin(q, kind) {
   Scene.setMode('app');
-  if (state.me) { location.hash = '#/matches'; return; }
+  if (state.me) { location.hash = '#/jobs'; return; }
   const cfg = await loadConfig(), signup = kind === 'signup';
   view.innerHTML = `<div class="app wrap page-in" style="max-width:460px"><div class="panel narrow login-card">
     <h1 class="h-sm">${signup ? 'Create your free account' : 'Log in to OfferOrbit'}</h1>
     <p class="m">${signup ? 'Upload your resume and see jobs that fit your experience.' : 'Your matches, tracker and resume are waiting.'}</p>
     ${q?.get('error') === 'google' ? '<div class="warn" style="margin:0 0 14px">Google sign-in didn’t complete. Try again, or use your email below.</div>' : ''}
-    ${cfg.google ? `${googleBtn('Continue with Google')}<div class="or"><span>or with email</span></div>` : ''}
+    ${cfg.google ? `${googleBtn('Continue with Google', '#/jobs')}<div class="or"><span>or with email</span></div>` : ''}
     <form id="lpForm" class="stack-form">
       ${signup ? '<input class="input" name="name" placeholder="Your name" autocomplete="name">' : ''}
       <input class="input" name="email" type="email" placeholder="Email" required autocomplete="email">
@@ -1375,7 +1697,7 @@ async function renderLogin(q, kind) {
   </div></div>`;
   $('#lpForm').onsubmit = async e => {
     e.preventDefault(); const btn = $('button[type=submit]', e.target); btn.disabled = true; $('#lpErr').textContent = '';
-    try { await api(signup ? '/api/signup' : '/api/login', { method: 'POST', json: Object.fromEntries(new FormData(e.target)) }); await loadMe(); location.hash = '#/matches'; }
+    try { await api(signup ? '/api/signup' : '/api/login', { method: 'POST', json: Object.fromEntries(new FormData(e.target)) }); await loadMe(); state.profile = null; location.hash = '#/jobs'; }
     catch (err) { $('#lpErr').textContent = err.message; btn.disabled = false; }
   };
 }
@@ -1390,7 +1712,7 @@ function renderReset(q) {
   $('#rsForm').onsubmit = async e => {
     e.preventDefault(); const btn = $('button', e.target); btn.disabled = true;
     try { await api('/api/password/reset', { method: 'POST', json: { token: q.get('t') || '', password: e.target.password.value } });
-      await loadMe(); toast('Password updated. You’re logged in.'); location.hash = '#/matches'; }
+      await loadMe(); toast('Password updated. You’re logged in.'); location.hash = '#/jobs'; }
     catch (err) { $('#rsErr').textContent = err.message; btn.disabled = false; }
   };
 }
@@ -1399,7 +1721,7 @@ async function renderVerify(q) {
   Scene.setMode('app');
   view.innerHTML = `<div class="app wrap page-in" style="max-width:460px"><div class="panel narrow" id="vf"><div class="spinner" style="margin:20px auto"></div></div></div>`;
   try { await api('/api/verify', { method: 'POST', json: { token: q.get('t') || '' } }); await loadMe();
-    $('#vf').innerHTML = `<h1 class="h-sm">Email confirmed ✓</h1><p class="m">You’ll now get job alerts (with Pro) and can reset your password by email.</p><a class="btn primary" href="#/matches">Go to my matches</a>`; }
+    $('#vf').innerHTML = `<h1 class="h-sm">Email confirmed ✓</h1><p class="m">You’ll now get job alerts (with Pro) and can reset your password by email.</p><a class="btn primary" href="#/jobs">Go to my jobs</a>`; }
   catch (err) { $('#vf').innerHTML = `<h1 class="h-sm">That link didn’t work</h1><p class="m">${esc(err.message)}</p>${state.me ? '<a class="btn" href="#/settings">Send a new link from Settings</a>' : ''}`; }
 }
 
@@ -1476,7 +1798,7 @@ function loadQr() {
 function openFixIntake() {
   if (!state.me.resume) {
     openModal(`<h2>Add your resume first</h2><p class="m">Resume Fix rewrites the resume you have now, so upload it (or build one) and come back.</p>
-      <a class="btn primary lg" href="#/matches" data-close>Upload my resume</a>`);
+      <a class="btn primary lg" href="#/start" data-close>Upload my resume</a>`);
     return;
   }
   openModal(`<h2>Resume Fix</h2><p class="m">${planPrice('resume_fix', '₹199')} · rewritten for your target role and emailed to <b>${esc(state.me.email)}</b> within 48 hours. Includes 30 days of Pro.</p>
@@ -1550,8 +1872,8 @@ async function afterPayment(plan) {
     <p class="m">Pro is active until <b>${fmtDate(me.pro_until)}</b>: ${days} days${stacked ? ', added to the days you already had' : ''}. It doesn’t renew by itself.</p>
     ${service ? `<p class="m">Your rewritten resume arrives by email by <b>${new Date(Date.now() + 172800e3).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}</b>, and shows up under Resume Fix here.</p>` : ''}
     <h3 class="perk-h">Unlocked now</h3>
-    <ul class="perk-list">${PLAN_FEATURES(state.plans?.limits).map(f => `<li>${esc(f)}</li>`).join('')}</ul>
-    <div class="ob-actions"><a class="btn primary" href="#/matches" data-close>See all my matches</a><a class="btn" href="#/billing" data-close>Receipt</a></div>`, false);
+    <ul class="perk-list">${PLAN_FEATURES().map(f => `<li>${esc(f)}</li>`).join('')}</ul>
+    <div class="ob-actions"><a class="btn primary" href="#/jobs" data-close>See my jobs</a><a class="btn" href="#/billing" data-close>Receipt</a></div>`, false);
   if (window.confetti) confetti({ particleCount: 140, spread: 75, origin: { y: .65 } });
 }
 
@@ -1635,8 +1957,10 @@ function renderSettings() {
           <div><b>Email me new 70+ matches</b><div class="hint">${!me.pro ? 'Job alerts are part of Pro.' : me.features?.email && !me.verified ? 'Confirm your email to start receiving them.' : 'Sent after each refresh, at most twice a day.'}</div></div></label>
         <button class="btn primary" type="submit">Save</button>
       </form>
-      <div class="panel"><h3>Roles you want</h3><p class="m" id="myRoles">${(me.prefs?.roles || []).length ? 'Loading…' : 'Every role. Pick some to see those jobs first.'}</p>
-        <button class="btn sm" id="setRoles" type="button">Change roles</button></div>
+      <div class="panel"><h3>Your job search</h3><p class="m">${me.prefs?.titles?.length
+          ? `${esc(listWords(me.prefs.titles))} · ${esc(placeLine({ titles: me.prefs.titles, cities: me.prefs.cities || [], work: me.prefs.work?.length ? me.prefs.work : ['remote', 'hybrid', 'onsite'] }))}`
+          : 'You haven’t searched yet.'}</p>
+        <a class="btn sm" href="#/start?step=role">${me.prefs?.titles?.length ? 'Change the search' : 'Set up my search'}</a></div>
       <div class="panel plan-panel ${me.pro ? 'is-pro' : ''}"><h3>Your plan · ${me.pro ? '<span class="pro-pill">PRO</span>' : 'Free'}</h3>
         <p class="m">${me.pro ? `Pro until ${new Date(me.pro_until * 1000).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' })} · ${Math.ceil((me.pro_until - Date.now() / 1000) / 86400)} days left.` : me.pro_until ? `Your Pro ended on ${fmtDate(me.pro_until)}. You’re on the free plan.` : 'You’re on the free plan.'}</p>
         <ul class="entitle">${COMPARE({ ...me.limits, free_matches: state.plans?.limits?.free_matches }).map(([f, a, b]) => {
@@ -1658,10 +1982,6 @@ function renderSettings() {
       await loadMe(); toast('Saved');
     } catch (err) { toast(err.message); }
   };
-  const showRoles = () => loadRoles().then(all => { const mine = state.me.prefs?.roles || [], el = $('#myRoles'); if (!el) return;
-    el.innerHTML = mine.length ? all.filter(r => mine.includes(r.id)).map(r => `<span class="role-chip">${esc(r.label)}</span>`).join(' ') : 'Every role. Pick some to see those jobs first.'; });
-  showRoles();
-  $('#setRoles').onclick = () => openRoles(showRoles);
   $('#pwForm').onsubmit = async e => {
     e.preventDefault(); $('#pwErr').textContent = '';
     try { await api('/api/password/change', { method: 'POST', json: Object.fromEntries(new FormData(e.target)) }); e.target.reset(); toast('Password updated. Other devices were logged out.'); }
@@ -1678,7 +1998,7 @@ const pct = (a, b) => b ? Math.round(a / b * 1000) / 10 + '%' : '–';
 
 async function renderAdmin(days = 30) {
   Scene.setMode('app');
-  if (!state.me?.admin) { location.hash = '#/matches'; return; }
+  if (!state.me?.admin) { location.hash = '#/jobs'; return; }
   view.innerHTML = `<div class="app wrap page-in"><div class="spinner"></div></div>`;
   let d, q;
   try { [d, q] = await Promise.all([api('/api/admin/stats?days=' + days), api('/api/admin/orders')]); } catch (e) { return authFail(e); }
@@ -1905,10 +2225,11 @@ function barChart(el, series, key, fmt) {
 }
 
 /* ------------------------------------------------------------------ router */
-const PRIVATE = { '#/matches': renderMatches, '#/tracker': renderTracker, '#/builder': renderBuilder, '#/billing': renderBilling,
-                  '#/settings': renderSettings, '#/admin': () => renderAdmin(), '#/fix': renderFix };
+const PRIVATE = { '#/tracker': renderTracker, '#/builder': renderBuilder, '#/billing': renderBilling, '#/settings': renderSettings,
+                  '#/admin': () => renderAdmin(), '#/fix': renderFix, '#/resumes': renderResumes, '#/resume': renderResume };
 const PUBLIC = { '#/drives': renderDrives, '#/reset': renderReset, '#/verify': renderVerify, '#/companies': renderCompanies,
-                 '#/login': q => renderLogin(q, 'login'), '#/signup': q => renderLogin(q, 'signup') };
+                 '#/login': q => renderLogin(q, 'login'), '#/signup': q => renderLogin(q, 'signup'),
+                 '#/start': renderStart, '#/jobs': renderJobs };
 async function route() {
   const h = location.hash || '#/';
   const [path, qs = ''] = h.split('?');
@@ -1917,12 +2238,13 @@ async function route() {
   trackView();
   view.onkeydown = view.onchange = view.onfocusout = view.onclick = null;  // page-level handlers belong to the page being left
   $('#detail')?.classList.remove('open');
+  if (base === '#/matches') { location.replace('#/jobs'); return; }  // the old results page
   if (PUBLIC[base]) { scrollTo(0, 0); return PUBLIC[base](new URLSearchParams(qs)); }
   if (PRIVATE[base]) {
-    if (!state.me) { location.hash = '#/'; openAuth('login'); return; }
-    scrollTo(0, 0); return PRIVATE[base]();
+    if (!state.me) { location.hash = '#/'; openAuth('login', false, { next: h }); return; }
+    scrollTo(0, 0); return PRIVATE[base](new URLSearchParams(qs));
   }
-  if (!$('.hero')) await renderLanding();
+  if (!$('.lp-hero')) await renderLanding();
   const anchor = path.slice(2).startsWith('#') ? path.slice(3) : '';
   if (anchor) $('#' + anchor)?.scrollIntoView({ behavior: 'smooth' }); else if (h === '#/') scrollTo({ top: 0, behavior: 'smooth' });
 }
@@ -1931,7 +2253,7 @@ addEventListener('hashchange', route);
 (async () => {
   await Promise.all([loadMe(), loadConfig()]);
   if ((state.me?.orders || []).some(o => o.status === 'claimed')) watchPayments();
-  if (state.me && (!location.hash || location.hash === '#/')) location.hash = '#/matches';
+  if (state.me && (!location.hash || location.hash === '#/')) location.hash = '#/jobs';
   route();
 })();
 })();

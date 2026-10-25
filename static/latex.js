@@ -462,7 +462,7 @@
   const BUILTIN = {
     documentclass(t, r) { const o = r.opt(); r.arg(); const m = /(10|11|12)pt/.exec(o ? plain(o) : ''); this.base = m ? +m[1] : 10; },
     usepackage: skipArgs(1, 1), RequirePackage: skipArgs(1, 1), input: skipArgs(1), include: skipArgs(1),
-    pagestyle: skipArgs(1), thispagestyle: skipArgs(1), fancyhf: skipArgs(1), fancyfoot: skipArgs(1, 1), fancyhead: skipArgs(1, 1),
+    pagestyle: skipArgs(1), thispagestyle: skipArgs(1), linespread: skipArgs(1),  // spacing comes from TeX.fit() in the preview fancyhf: skipArgs(1), fancyfoot: skipArgs(1, 1), fancyhead: skipArgs(1, 1),
     addtolength: skipArgs(2), setlength: skipArgs(2), urlstyle: skipArgs(1), titleformat(t, r) { r.arg(); r.opt(); for (let k = 0; k < 4; k++) r.arg(); r.opt(); },
     titlespacing(t, r) { if (r.peek()?.t === 'cs' && r.peek().v === '*') r.next(); for (let k = 0; k < 4; k++) r.arg(); r.opt(); },
     setlist: skipArgs(1, 1), geometry: skipArgs(1), hypersetup: skipArgs(1), pdfgentounicode() { const s = this.reader; s.skipSpace(); if (s.peek()?.t === 'txt' && s.peek().v.startsWith('=')) s.next(); },
@@ -717,6 +717,8 @@
   function fromResume(R) {
     R = R || {};
     const b = R.basics || {}, out = [PREAMBLE, '\\begin{document}', ''];
+    // Spacing chosen by TeX.fit() so the page is exactly full (the preview's dial, as near as LaTeX allows)
+    if (R.fit && R.fit.lh && Math.abs(R.fit.lh - 1.22) > 0.005) out.splice(1, 0, `\\linespread{${(R.fit.lh / 1.22).toFixed(3)}}`);
     const contact = [b.phone, b.email, ...(b.links || '').split(/\s*[·|,]\s*|\s{2,}/), b.location].map(x => (x || '').trim()).filter(Boolean);
     out.push('%----------HEADING----------',
       '\\begin{center}',
@@ -726,7 +728,9 @@
     out.push('\\end{center}', '');
 
     const has = (arr, ...ks) => (arr || []).filter(x => ks.some(k => (x[k] || '').trim()));
-    const items = s => { const l = lines(s); return l.length ? ['      \\resumeItemListStart', ...l.map(x => `        \\resumeItem{${esc(x)}}`), '      \\resumeItemListEnd'] : []; };
+    // A line that starts in **bold** is a sub-heading (a project inside a job): a list item with no bullet.
+    const items = s => { const l = lines(s); return l.length ? ['      \\resumeItemListStart', ...l.map(x => /^\*\*/.test(x)
+      ? `        \\item[]\\small{${esc(x)}\\vspace{-2pt}}` : `        \\resumeItem{${esc(x)}}`), '      \\resumeItemListEnd'] : []; };
 
     if ((R.summary || '').trim()) {
       out.push('%-----------SUMMARY-----------', '\\section{Summary}', ' \\begin{itemize}[leftmargin=0.15in, label={}]',
@@ -759,11 +763,56 @@
       sk.forEach((s, k) => out.push(`     \\textbf{${esc(s.group || 'Skills')}}{: ${esc(s.items)}}${k < sk.length - 1 ? ' \\\\' : ''}`));
       out.push('    }}', ' \\end{itemize}', '');
     }
+    // Other sections (certifications, achievements, positions of responsibility...): a heading and its items
+    for (const x of (R.extras || []).filter(x => (x.title || '').trim() && lines(x.items).length)) {
+      out.push(`%-----------${esc(x.title).toUpperCase()}-----------`, `\\section{${esc(x.title)}}`, '  \\resumeItemListStart',
+        ...lines(x.items).map(i => `    \\resumeItem{${esc(i)}}`), '  \\resumeItemListEnd', '');
+    }
     out.push('%-------------------------------------------', '\\end{document}', '');
     return out.join('\n');
   }
 
-  const page = src => `<div class="tex-page">${render(src).html}</div>`;
+  /* ---------------------------------------------------------------- one full page
+     A resume should fill exactly one A4 page: no spill onto a second, no empty band at the bottom. fit() typesets
+     the page off screen and searches one dial, t from -1 (tightest) to +1 (loosest), that moves line height,
+     the space around sections and lists, and (a little) the type size together, for the setting where the text
+     ends at the bottom margin. Beyond the dial's range it reports how many lines too long or too short the
+     content is, so the writer can trim or add, and the dial finishes the job. */
+  // Tightest still reads comfortably (past it, the writer trims instead); loosest still looks set, not padded.
+  const FIT = { lh: [1.15, 1.22, 1.45], gap: [0.7, 1, 2.1], z: [0.96, 1, 1.05] };
+  const at = (r, t) => t < 0 ? r[1] + (r[1] - r[0]) * t : r[1] + (r[2] - r[1]) * t;
+  const dial = t => ({ t: +t.toFixed(3), lh: +at(FIT.lh, t).toFixed(3), gap: +at(FIT.gap, t).toFixed(3), z: +at(FIT.z, t).toFixed(3) });
+  const fitStyle = f => f ? `--fit-lh:${f.lh};--fit-gap:${f.gap};--fit-z:${f.z}` : '';
+  const PAGE_H = 1122.52, MARGIN = 96;  // A4 at 96 dpi; 0.5in top and bottom
+  const LINE = 10.95 * 1.22 * 96 / 72;  // one line of body text, in px
 
-  window.TeX = { render, fromResume, page, tokenize };
+  function fit(src) {
+    const box = document.createElement('div');
+    box.setAttribute('aria-hidden', 'true');
+    box.style.cssText = 'position:absolute;left:-10000px;top:0;visibility:hidden;pointer-events:none';
+    box.innerHTML = `<div class="tex-page">${render(src).html}</div>`;
+    document.body.append(box);
+    const pg = box.firstElementChild, body = pg.querySelector('.tex-body');
+    const need = PAGE_H - MARGIN;  // the height the text may use
+    const h = t => { const f = dial(t); pg.style.cssText = fitStyle(f); return body.getBoundingClientRect().height; };
+    let out;
+    const lo = h(-1), hi = h(1), base = h(0);
+    if (lo > need + 1) out = { ...dial(-1), status: 'long', lines: Math.ceil((lo - need) / LINE), over: lo - need };
+    else if (hi < need - LINE * 0.6) out = { ...dial(1), status: 'short', lines: Math.floor((need - hi) / LINE), over: hi - need };
+    else {
+      let a = -1, b = 1;  // height grows with t: find the largest t whose text still fits
+      for (let k = 0; k < 18; k++) { const m = (a + b) / 2; if (h(m) <= need) a = m; else b = m; }
+      out = { ...dial(a), status: 'ok', lines: 0, over: h(a) - need };
+      // Fits, but only near the tightest spacing: a cleaner page cuts a line or two instead ("tight", with how many
+      // lines to lose to fit at comfortable spacing). Callers may trim or accept it.
+      if (a < -0.55) out = { ...out, status: 'tight', lines: Math.max(1, Math.ceil((h(-0.3) - need) / LINE)) };
+    }
+    out.natural = Math.round((base - need) / LINE);  // lines over (+) or under (-) one page at the default spacing
+    box.remove();
+    return out;
+  }
+
+  const page = (src, f) => `<div class="tex-page"${f ? ` style="${fitStyle(f)}"` : ''}>${render(src).html}</div>`;
+
+  window.TeX = { render, fromResume, page, tokenize, fit, fitStyle };
 })();
