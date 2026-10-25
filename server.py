@@ -673,6 +673,44 @@ def role_catalog():
     return {"roles": _role_cache["roles"]}
 
 
+@app.get("/api/roles/{rid}/jobs")
+def role_jobs(rid: str):
+    """The landing page's live picker: how many openings a role has right now, and the newest few that don't ask
+    for experience, each with the sentence from its own description that says so."""
+    if rid not in roles.ROLES:
+        raise HTTPException(404, "Unknown role")
+    pool = jobstore.pool()
+    cache = _role_cache.setdefault("by_role", {})
+    if (hit := cache.get(rid)) and hit[0] is pool:
+        return hit[1]
+    from scorer import FRESHER_WORDS
+    mine = [j for j in pool if roles.matches(j.title, [rid])]
+    open_ = [j for j in mine if (j.extra.get("min_years") or 0) == 0 and j.extra.get("level") != "experienced"]
+    rank_level = {"intern": 0, "fresher": 0, "entry": 1, "unstated": 2, "junior": 2}
+    open_.sort(key=lambda j: j.posted or "", reverse=True)
+    open_.sort(key=lambda j: rank_level.get(j.extra.get("level"), 3))
+    out, seen = [], set()
+    for j in open_:
+        if j.company in seen:
+            continue
+        seen.add(j.company)
+        quote = _experience_line(j.description or "")
+        if not quote and (m := FRESHER_WORDS.search(j.description or "")):
+            d = j.description
+            start = max(d.rfind(". ", 0, m.start()) + 2, d.rfind("\n", 0, m.start()) + 1, 0)
+            ends = [i for i in (d.find(". ", m.end()), d.find("\n", m.end())) if i != -1]
+            quote = d[start: min(ends) if ends else len(d)].strip(" •-*.\t\xa0")[:200]
+        out.append({"title": j.title[:80], "company": j.company[:40], "city": (_city(j.location) or [j.location[:30]])[0],
+                    "posted": (j.posted or "")[:10], "level": j.extra.get("level", ""), "quote": quote[:200]})
+        if len(out) == 3:
+            break
+    res = {"role": rid, "label": roles.ROLES[rid][0], "jobs": len(mine),
+           "fresher": sum(1 for j in mine if j.extra.get("level") in ("intern", "fresher")),
+           "open": len(open_), "sample": out}
+    cache[rid] = (pool, res)
+    return res
+
+
 class RolesIn(BaseModel):
     roles: list[str] = Field(default_factory=list, max_length=20)
     yoe: float | None = Field(default=None, ge=0, le=40)

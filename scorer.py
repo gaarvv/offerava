@@ -8,7 +8,7 @@ from skills import LOW_SIGNAL, extract_skills
 from sources import Job
 
 SENIOR_TITLE = re.compile(
-    r"\b(senior|sr\.?|lead|staff|principal|manager|director|head|architect|vp|chief|"
+    r"\b(senior|sr\.?|lead|staff|principal|manager|director|head|architect|vp|chief|experienced|"
     r"distinguished|expert|intermediate|specialist ii|(?:engineer|developer|sde)[\s-]*(?:ii|iii|iv|2|3|4))\b"
     r"|\bsde[\s-]*(?:ii|iii|2|3)\b|\b(?:ii|iii|iv)\b|\bl[4-7]\b", re.I)
 JUNIOR_TITLE = re.compile(

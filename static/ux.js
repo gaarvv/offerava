@@ -17,8 +17,8 @@ const dialog = (html, opts = {}) => {
 };
 
 /* ------------------------------------------------ command palette */
-const PAGES = [['#/matches', 'My matches', '🎯'], ['#/tracker', 'Application tracker', '📋'], ['#/drives', 'Campus drives', '🏢'],
-  ['#/builder', 'Resume builder', '📄'], ['#/billing', 'Pricing & billing', '💳'], ['#/settings', 'Settings', '⚙️']];
+const PAGES = [['#/matches', 'My matches'], ['#/tracker', 'Application tracker'], ['#/drives', 'Campus drives'],
+  ['#/builder', 'Resume builder'], ['#/billing', 'Pricing & billing'], ['#/settings', 'Settings']];
 let jobsCache = null;
 async function loadJobs() {
   if (jobsCache) return jobsCache;
@@ -28,7 +28,7 @@ async function loadJobs() {
 }
 async function openPalette() {
   if ($('#cmdk')) return;
-  const d = dialog(`<div class="cmdk-in"><span aria-hidden="true">🔍</span><input id="cmdkq" placeholder="Jump to a page or search jobs…" autocomplete="off" aria-label="Command palette"><kbd>esc</kbd></div>
+  const d = dialog(`<div class="cmdk-in"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="cmdkq" placeholder="Jump to a page or search jobs…" autocomplete="off" aria-label="Command palette"><kbd>esc</kbd></div>
     <div class="cmdk-list" id="cmdkList" role="listbox"></div>
     <div class="cmdk-foot"><span class="cmdk-hint"><kbd>↑↓</kbd> move</span><span class="cmdk-hint"><kbd>↵</kbd> open</span></div>`, { id: 'cmdk', light: true });
   d.style.setProperty('--width', '620px');
@@ -40,15 +40,15 @@ async function openPalette() {
   };
   const draw = () => {
     const q = ($('#cmdkq')?.value || '').trim().toLowerCase();
-    const pages = PAGES.filter(p => !q || p[1].toLowerCase().includes(q)).map(p => ({ href: p[0], t: p[1], i: p[2], g: 'Go to' }));
+    const pages = PAGES.filter(p => !q || p[1].toLowerCase().includes(q)).map(p => ({ href: p[0], t: p[1], g: 'Go to' }));
     const js = q.length < 2 ? [] : jobs.filter(j => `${j.title} ${j.company} ${j.location}`.toLowerCase().includes(q)).slice(0, 8)
-      .map(j => ({ href: '#/matches', q: j.title, t: j.title, i: '💼', g: 'Jobs', s: `${j.company} · ${j.score}` }));
+      .map(j => ({ href: '#/matches', q: j.title, t: j.title, g: 'Jobs', s: `${j.company} · ${j.score}` }));
     const skills = q.length < 2 ? [] : [...new Set(jobs.flatMap(j => [...j.matched, ...j.missing]))].filter(s => s.toLowerCase().includes(q)).slice(0, 4)
-      .map(s => ({ href: '#/matches', q: s, t: `Jobs asking for ${s}`, i: '🧩', g: 'Skills' }));
+      .map(s => ({ href: '#/matches', q: s, t: `Jobs asking for ${s}`, g: 'Skills' }));
     items = [...pages, ...js, ...skills]; at = Math.min(at, Math.max(0, items.length - 1));
     let last = '';
     $('#cmdkList').innerHTML = items.map((it, n) => (it.g !== last ? `<h4>${last = it.g}</h4>` : '') +
-      `<button class="cmdk-item" role="option" data-n="${n}" aria-selected="${n === at}"><span>${it.i}</span>${esc(it.t)}${it.s ? `<small>${esc(it.s)}</small>` : ''}</button>`).join('')
+      `<button class="cmdk-item" role="option" data-n="${n}" aria-selected="${n === at}">${esc(it.t)}${it.s ? `<small>${esc(it.s)}</small>` : ''}</button>`).join('')
       || '<p style="padding:20px;color:var(--mute)">Nothing found.</p>';
     $('.cmdk-item[aria-selected=true]')?.scrollIntoView({ block: 'nearest' });
   };
@@ -98,9 +98,9 @@ function enhanceBoard() {
     let g = 10; try { g = +localStorage.getItem(GOAL_KEY) || 10; } catch {}
     const done = ['applied', 'interview', 'offer'].reduce((a, s) => a + $$(`.col-${s} .tcard`, board).length, 0);
     let el = $('.goal'); if (!el) { el = document.createElement('div'); el.className = 'goal'; board.before(el); }
-    el.innerHTML = `<b>🎯 Application goal</b><wa-progress-bar value="${Math.min(100, done / g * 100)}"></wa-progress-bar><b>${done}/${g}</b><button>Change</button>`;
+    el.innerHTML = `<b>Application goal</b><wa-progress-bar value="${Math.min(100, done / g * 100)}"></wa-progress-bar><b>${done}/${g}</b><button>Change</button>`;
     $('button', el).onclick = () => { const v = +prompt('How many applications is your goal?', g); if (v > 0) { try { localStorage.setItem(GOAL_KEY, v); } catch {} goal(); } };
-    try { if (done >= g && sessionStorage.getItem('oo.goalHit') !== String(g)) { sessionStorage.setItem('oo.goalHit', g); celebrate(); toast('Goal reached! 🎉'); } } catch {}
+    try { if (done >= g && sessionStorage.getItem('oo.goalHit') !== String(g)) { sessionStorage.setItem('oo.goalHit', g); celebrate(); toast('Goal reached. Nice work.'); } } catch {}
   };
   const recount = () => {
     $$('.col', board).forEach(c => {

@@ -60,8 +60,8 @@ function toast(msg) {
 }
 
 /* ------------------------------------------------------------------ nav */
-const APP_LINKS = [['#/matches', 'Matches', '🎯'], ['#/companies', 'Companies', '🏢'], ['#/tracker', 'Tracker', '📋'],
-                   ['#/builder', 'Resume', '📄'], ['#/billing', 'Pricing', '💳'], ['#/settings', 'Account', '⚙️']];
+const APP_LINKS = [['#/matches', 'Matches'], ['#/companies', 'Companies'], ['#/tracker', 'Tracker'],
+                   ['#/builder', 'Resume'], ['#/billing', 'Pricing'], ['#/settings', 'Account']];
 function renderNav() {
   const me = state.me, route = (location.hash || '#/').split('?')[0];
   const links = me
@@ -76,7 +76,7 @@ function renderNav() {
   // Phones: the top links don't fit, so signed-in users get a bottom tab bar instead.
   const bar = $('#tabbar');
   bar.hidden = !me;
-  bar.innerHTML = me ? APP_LINKS.map(([h, t, i]) => `<a href="${h}" class="${route === h ? 'on' : ''}"><span aria-hidden="true">${i}</span>${t}</a>`).join('') : '';
+  bar.innerHTML = me ? APP_LINKS.map(([h, t]) => `<a href="${h}" class="${route === h ? 'on' : ''}"${route === h ? ' aria-current="page"' : ''}>${t}</a>`).join('') : '';
   document.body.classList.toggle('has-tabbar', !!me);
 }
 document.addEventListener('click', e => {
@@ -172,14 +172,14 @@ function openForgot(swap) {
 
 /* ------------------------------------------------------------------ landing */
 const FEATURES = [
-  ['🛰️', 'Straight from career pages', 'New openings every day from the career pages of companies like NVIDIA, Intel, Visa, Bosch, Swiggy, Razorpay and Meesho. No reposted spam.'],
-  ['🎯', 'Scored on real fit', 'Every job gets a 0–100 score from your skills, the role, the experience it asks for and how fresh it is, with the reasons spelled out.'],
-  ['🎓', 'Built for freshers', 'Senior roles are filtered out. See internships and 0–1 year roles first, and whether a posting is open to your graduation batch.'],
-  ['📄', 'Resume typeset in LaTeX', 'Fill in a form or write LaTeX yourself and watch it typeset live in Jake’s Resume format, the one recruiters know. Download the PDF, the .tex, or open it in Overleaf. Free.'],
-  ['🧪', 'ATS check for each job', 'See the exact keywords one job’s filter looks for, which ones your resume is missing, and what to fix.'],
-  ['✍️', 'Tailor in one click', 'Rewrite your resume points for one job and get a ready-to-send referral request and cold email.', 'Pro'],
-  ['🔔', 'Instant job alerts', 'An email when a new job scores 70+ against your resume. Early applicants hear back more often.', 'Pro'],
-  ['📋', 'Application tracker', 'Saved, applied, interview, offer: every application in one board, with notes.'],
+  ['Scored on real fit', 'Every job gets a 0–100 score from your skills, the role, the experience it asks for and how fresh it is, with the reasons spelled out.'],
+  ['Batch eligibility', 'When a posting names graduation years, like “2025/2026 batch”, we check it against yours so you don’t waste an application.'],
+  ['ATS check for each job', 'See the exact keywords one job’s filter looks for, which ones your resume is missing, and what to fix.'],
+  ['Tailor in one click', 'Rewrite your resume points for one job and get a ready-to-send referral request and cold email.', 'Pro'],
+  ['Instant job alerts', 'An email when a new job scores 70+ against your resume. Early applicants hear back more often.', 'Pro'],
+  ['Application tracker', 'Saved, applied, interview, offer: every application on one board, with notes.'],
+  ['Company search', 'Every company we track plus the big employers’ career pages, filtered by city.'],
+  ['Off-campus drives', 'Mass-hiring drives in one list, with eligible batches, CTC and deadlines.'],
 ];
 const FAQ = [
   ['Where do the jobs come from?', 'Straight from companies’ own career pages (Greenhouse, Lever, Ashby, Workday, SmartRecruiters and Workable job boards), plus two public remote-job boards. Every listing links to the original posting and you apply on the company’s site. Postings that close drop off within a day and a half.'],
@@ -258,95 +258,153 @@ function resumeFixHTML() {
 const planPrice = (id, fallback) => { const p = state.plans?.plans.find(x => x.id === id); return p ? inr(priceOf(p)) : fallback; };
 const hasFixOrder = () => (state.me?.orders || []).some(o => o.service && o.status !== 'rejected');
 
+/* The landing page
+   The argument, one section each:
+   1. Fresher jobs that fit you, from real career pages (hero + live picker over today's index).
+   2. We read the experience line in every description, so you skip the 3-year jobs (a real quote, real counts).
+   3. Your resume, typeset in LaTeX, free (a real typeset page).
+   4. The rest of the toolkit (plain list).
+   5. What it costs, 6. questions, 7. close. */
+const LP_ROLES = ['sde', 'frontend', 'backend', 'data_an', 'devops', 'qa'];
+const LP_RESUME = {  // sample content for the LaTeX showcase; marked as a sample on the page
+  basics: { name: 'Priya Nair', email: 'priya.nair@gmail.com', phone: '+91 98450 12345', location: 'Kochi', links: 'github.com/priyanair · linkedin.com/in/priyanair' },
+  summary: 'Final-year IT student who builds web apps end to end. Shipped a hostel-booking app used by 600 students and interned on a payments team.',
+  education: [{ school: 'Model Engineering College, Kochi', degree: 'B.Tech in Information Technology', start: '2022', end: '2026', score: 'CGPA 8.6' }],
+  experience: [{ role: 'Software Engineering Intern', company: 'Fintech startup', start: 'May 2025', end: 'Jul 2025', location: 'Bengaluru',
+    bullets: 'Built a refunds dashboard in React that cut support lookups from 4 minutes to 40 seconds\nWrote 90 integration tests for the payouts API, catching 3 bugs before release' }],
+  projects: [{ name: 'HostelHub', stack: 'Next.js, FastAPI, PostgreSQL', link: 'github.com/priyanair/hostelhub',
+    bullets: 'Room booking for 600 students across 4 hostels, with waitlists and UPI payment links\nCut the warden’s weekly allocation work from 6 hours to 30 minutes' }],
+  skills: [{ group: 'Languages', items: 'Python, JavaScript, TypeScript, SQL, Java' }, { group: 'Frameworks', items: 'React, Next.js, FastAPI, Node.js' },
+    { group: 'Tools', items: 'PostgreSQL, Docker, Git, AWS, Linux' }],
+};
+const LEVEL_WORDS = { intern: 'Internship', fresher: 'Says freshers OK', entry: 'Entry-level title', unstated: 'No experience asked', junior: 'Junior title' };
+
 async function renderLanding() {
   Scene.setMode('landing');
   await loadPlans();
   view.innerHTML = `
-  <section class="hero"><div class="wrap hero-grid">
-    <div class="hero-copy">
-      <span class="kicker"><span class="live-dot"></span><span id="liveCount">Live job index</span><b>NEW</b></span>
-      <h1><span class="line"><span>Your resume,</span></span><span class="line"><span>in orbit around</span></span><span class="line"><span class="grad-text">jobs that fit.</span></span></h1>
-      <p class="lead">OfferOrbit pulls fresh openings from company career pages every day, scores each one against your resume, tells you which ones your batch can apply to, and helps you tailor your resume for the ones worth it. Built for freshers and early-career engineers in India.</p>
-      <div class="ctas">
-        <button class="btn primary lg" data-auth="signup">Match my resume, free →</button>
-        <a class="btn lg" href="#/#how">How it works</a>
-      </div>
-      <div class="proof">
-        <div><b id="pJobs">—</b><span>Live jobs</span></div>
-        <div><b id="pFresh">—</b><span>Ask for no experience</span></div>
-        <div><b id="pCos">—</b><span>Companies</span></div>
-      </div>
+  <section class="lp-hero"><div class="wrap lp-hero-grid">
+    <div class="lp-copy">
+      <h1>Fresher jobs that fit your resume</h1>
+      <p class="lp-lead">Every day OfferOrbit reads the openings on <span id="pCos">90+</span> company career pages, checks the experience each one really asks for, and ranks the ones that fit you.</p>
+      <div class="lp-ctas"><button class="btn primary lg" data-auth="signup">Match my resume, free</button><a class="btn lg ghost" href="#/companies">Browse companies</a></div>
+      <p class="lp-note"><b id="pJobs">Hundreds of</b> live jobs today · <b id="pFresh">many</b> don’t ask for experience · free, no card</p>
     </div>
-    <div class="stack" id="heroStack" aria-hidden="true">${Scene.ok ? '' : heroStackHTML()}</div>
-  </div></section>
-
-  <section class="logos-band" id="logosBand" hidden><div class="wrap"><p>Fresh openings today from</p><div class="marquee"><div class="marquee-in" id="logos"></div></div></div></section>
-
-  <section class="block" id="how"><div class="wrap">
-    <div class="eyebrow reveal">How it works</div>
-    <h2 class="reveal" style="--d:.05s">Three steps. <span class="grad-text">No more job-board doom-scrolling.</span></h2>
-    <p class="section-lead reveal" style="--d:.1s">You bring the resume. We do the searching, reading and ranking, then help you apply well.</p>
-    <div class="steps">
-      ${[['Add your resume', 'Upload a PDF or DOCX, or build one here in 5 minutes. We pick out your skills automatically.'],
-         ['Get your matches', 'Every fresh opening scored 0–100 for you, with fresher filters and batch eligibility. New jobs are flagged each visit.'],
-         ['Apply with an edge', 'Run an ATS check, tailor your resume for the job, send a referral request, and track it all in one place.']]
-        .map(([t, d], i) => `<div class="step reveal" data-spot style="--d:${i * .12}s"><div class="num">0${i + 1}</div><h3>${t}</h3><p>${d}</p></div>`).join('')}
+    <div class="lp-live" data-ui>
+      <div class="lp-live-head"><h2 class="lp-live-title">Open right now</h2><span class="lp-live-src">from today’s index</span></div>
+      <div class="lp-roles" role="radiogroup" aria-label="Pick a role">${LP_ROLES.map((r, i) =>
+        `<button type="button" role="radio" aria-checked="${i === 0}" data-lp-role="${r}">${esc(roleShort(r))}</button>`).join('')}</div>
+      <div id="lpLive" aria-live="polite"><p class="lp-live-count">Loading today’s openings…</p></div>
     </div>
   </div></section>
 
-  <section class="block"><div class="wrap">
-    <div class="eyebrow reveal">Live from the index</div>
-    <h2 class="reveal">Entry-level roles, <span class="grad-text">posted this week.</span></h2>
-    <div class="carousel-stage reveal"><div class="carousel" id="carousel"></div></div>
+  <section class="lp-band" id="logosBand" hidden><div class="wrap"><p id="logos"></p></div></section>
+
+  <section class="lp-sec" id="how"><div class="wrap lp-split">
+    <div class="lp-text reveal">
+      <h2>We read the experience line</h2>
+      <p>Plenty of “fresher” listings ask for two or three years somewhere in the description. OfferOrbit finds that sentence in every posting, quotes it, and hides the jobs that ask for more than you have, so you don’t apply blind.</p>
+      <p class="lp-figure" id="lpExpStat"></p>
+    </div>
+    <figure class="lp-frag reveal" id="lpQuote" data-ui aria-label="How a job looks in your matches"></figure>
   </div></section>
 
-  <section class="block"><div class="wrap">
-    <div class="eyebrow reveal">Features</div>
-    <h2 class="reveal">Everything between “I need a job” <span class="grad-text">and the offer.</span></h2>
-    <p class="section-lead reveal">The free plan is genuinely useful. Pro is for when you’re applying every day.</p>
-    <div class="features">${FEATURES.map(([i, t, d, tag], k) => `<div class="feature reveal" data-spot style="--d:${(k % 4) * .08}s"><div class="ico">${i}</div><h3>${t}${tag ? ' <small class="pro-tag">PRO</small>' : ''}</h3><p>${d}</p></div>`).join('')}</div>
+  <section class="lp-sec lp-tex-sec" id="latex"><div class="wrap lp-split lp-split-rev">
+    <figure class="lp-texpage reveal" aria-label="A sample resume typeset by the builder">
+      <div class="lp-texclip"><div class="lp-texscale">${TeX.page(TeX.fromResume(LP_RESUME))}</div></div>
+      <figcaption>A sample resume, made in the builder. Every line is real, selectable text.</figcaption>
+    </figure>
+    <div class="lp-text reveal">
+      <h2>Your resume, typeset in LaTeX</h2>
+      <p>The one-page format recruiters at product companies know, without installing anything. Fill in a form, or write LaTeX if you know it, and watch it typeset as you type.</p>
+      <ul class="lp-facts">
+        <li><b>PDF that ATS software can read.</b> Real text, not an image.</li>
+        <li><b>Your .tex file, or open it in Overleaf</b> with one click.</li>
+        <li><b>Free.</b> No watermark, no trial.</li>
+      </ul>
+      <a class="btn lg" href="#/builder" data-lp-builder>Open the builder</a>
+    </div>
   </div></section>
 
-  <section class="block" id="pricing"><div class="wrap">
-    <div class="eyebrow reveal">Pricing</div>
-    <h2 class="reveal">Priced for students, <span class="grad-text">not for HR budgets.</span></h2>
-    <p class="section-lead reveal">Start free. Go Pro for the weeks you’re applying hard. One-time UPI payment, nothing auto-renews.</p>
+  <section class="lp-sec"><div class="wrap">
+    <h2 class="lp-h2 reveal">Everything else you get</h2>
+    <dl class="lp-kit reveal">${FEATURES.map(([t, d, tag]) => `<div><dt>${esc(t)}${tag ? ' <span class="lp-pro">Pro</span>' : ''}</dt><dd>${esc(d)}</dd></div>`).join('')}</dl>
+  </div></section>
+
+  <section class="lp-sec" id="pricing"><div class="wrap">
+    <div class="lp-head reveal"><h2>Free to start. ₹99 when you’re applying hard.</h2>
+      <p>One-time UPI payment. Pro runs for the days you buy and stops by itself.</p></div>
     ${pricingHTML()}
   </div></section>
 
-  <section class="block" id="faq"><div class="wrap">
-    <div class="eyebrow reveal" style="text-align:center">FAQ</div>
-    <h2 class="reveal" style="text-align:center">Questions, answered.</h2>
+  <section class="lp-sec" id="faq"><div class="wrap lp-faq-grid">
+    <h2 class="lp-h2 reveal">Questions</h2>
     <div class="faq reveal">${FAQ.map(([q, a]) => `<wa-details summary="${esc(q)}"><p>${state.plans.mode === 'upi' && q.startsWith('Which payment') ? UPI_FAQ : a}</p></wa-details>`).join('')}</div>
-    <div class="cta-band reveal" data-spot>
-      <h2>Your next offer is <span class="grad-text">already posted.</span></h2>
-      <p class="section-lead" style="margin:0 auto 24px">Find it in under a minute.</p>
-      <button class="btn primary lg" data-auth="signup">Get my matches →</button>
-    </div>
+  </div></section>
+
+  <section class="lp-close"><div class="wrap">
+    <h2>Your next offer is already posted</h2>
+    <p>Upload your resume and see which of today’s openings fit, in under a minute.</p>
+    <button class="btn primary lg" data-auth="signup">Match my resume, free</button>
   </div></section>`;
 
   $$('[data-plan]').forEach(b => b.onclick = () => state.me ? checkout(b.dataset.plan) : openAuth('signup'));
-  reveals(); tiltify();
+  $('[data-lp-builder]').onclick = e => { if (!state.me) { e.preventDefault(); openAuth('signup'); } };
+  reveals();
+  const clip = $('.lp-texclip'), texScale = $('.lp-texscale');  // the A4 page, scaled to its column
+  const fitTex = () => { if (clip.isConnected) texScale.style.transform = `scale(${clip.clientWidth / 794})`; };
+  new ResizeObserver(fitTex).observe(clip); fitTex();
 
-  const [stats, sample] = await Promise.all([api('/api/stats').catch(() => null), api('/api/sample').catch(() => ({ jobs: [] }))]);
-  if (stats) {
-    countUp($('#pJobs'), stats.jobs); countUp($('#pCos'), stats.companies); countUp($('#pFresh'), stats.fresher + (stats.no_experience_stated || 0));
-    $('#liveCount').textContent = `${stats.jobs.toLocaleString('en-IN')} live jobs · updated ${ago(new Date(stats.last_refresh * 1000).toISOString())}`;
+  // the live picker: one role at a time, from today's pool
+  const cache = {};
+  const pick = async r => {
+    $$('[data-lp-role]').forEach(b => b.setAttribute('aria-checked', b.dataset.lpRole === r));
+    const box = $('#lpLive');
+    if (!box) return;
+    const d = cache[r] ||= await api(`/api/roles/${r}/jobs`).catch(() => null);
+    if (!d || !$('#lpLive')) return;
+    box.innerHTML = `<p class="lp-live-count"><b>${fmtN(d.jobs)}</b> ${esc(d.label)} openings · <b>${fmtN(d.open)}</b> don’t ask for experience</p>
+      ${d.sample.length ? `<ul class="lp-jobs">${d.sample.map(j => `<li>
+        <div class="lp-job-top"><b>${esc(j.title)}</b><span>${esc(j.company)} · ${esc(j.city)}</span></div>
+        <div class="lp-job-exp ${j.level === 'intern' || j.level === 'fresher' ? 'ok' : ''}">${esc(LEVEL_WORDS[j.level] || '')}</div>
+        ${j.quote ? `<q>${esc(j.quote.length > 120 ? j.quote.slice(0, 118).replace(/\s+\S*$/, '') + '…' : j.quote)}</q>` : ''}</li>`).join('')}</ul>`
+        : '<p class="lp-empty">No openings without an experience bar in this role today. New jobs arrive every morning.</p>'}
+      <button type="button" class="linkish lp-more" data-auth="signup">See which of these fit your resume</button>`;
+    if (!$('#lpQuote').innerHTML) quoteFrag(d);
+  };
+  $('.lp-roles').onclick = e => { const b = e.target.closest('[data-lp-role]'); if (b) pick(b.dataset.lpRole); };
+  $('.lp-roles').onkeydown = e => {  // radio group: arrows move the choice
+    const bs = $$('[data-lp-role]'), i = bs.findIndex(b => b.getAttribute('aria-checked') === 'true');
+    const n = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+    if (!n) return;
+    e.preventDefault(); const b = bs[(i + n + bs.length) % bs.length]; b.focus(); pick(b.dataset.lpRole);
+  };
+  pick(LP_ROLES[0]);
+
+  // section 2: a real quoted requirement, as it appears in someone's matches
+  function quoteFrag(d) {
+    const j = d.sample.find(x => x.quote && /\d|fresh|graduate/i.test(x.quote));
+    if (!j) { $('#lpQuote').remove(); return; }
+    $('#lpQuote').innerHTML = `<div class="lp-frag-job"><span class="logo" style="--h:${hue(j.company)}" aria-hidden="true">${esc(initials(j.company))}</span>
+        <div><b>${esc(j.title)}</b><span>${esc(j.company)} · ${esc(j.city)}</span></div></div>
+      <div class="exp-box ok"><h3>Experience required</h3><div class="exp-line"><b>${esc(LEVEL_WORDS[j.level] || 'Experience not stated')}</b> · fits you</div>
+        <blockquote>“${esc(j.quote)}”<cite>From ${esc(j.company)}’s job description</cite></blockquote></div>`;
+  }
+
+  const stats = await api('/api/stats').catch(() => null);
+  if (stats && $('#pJobs')) {
+    $('#pJobs').textContent = fmtN(stats.jobs); $('#pCos').textContent = fmtN(stats.companies);
+    const free = stats.fresher + (stats.no_experience_stated || 0);
+    $('#pFresh').textContent = fmtN(free);
+    $('#lpExpStat').innerHTML = `<b>${fmtN(stats.jobs - free)}</b> of today’s ${fmtN(stats.jobs)} openings ask for a year or more. You see which ones before you apply.`;
     if (stats.top_companies?.length) {
-      const names = stats.top_companies.map(c => `<span>${esc(c)}</span>`).join('');
-      $('#logos').innerHTML = names + names;  // doubled for a seamless loop
+      const top = stats.top_companies.slice(0, 14);
+      $('#logos').innerHTML = `Openings come straight from the career pages of ${top.map(c => `<b>${esc(c)}</b>`).join(', ')} and ${fmtN(Math.max(0, stats.companies - top.length))} more companies.`;
       $('#logosBand').hidden = false;
     }
   }
-  const jobs = sample.jobs.length ? sample.jobs : [];
-  if (jobs.length) {
-    Scene.setCards(jobs.map((j, i) => ({ ...j, score: 96 - i * 3 })));
-    const n = jobs.length, R = Math.round(150 / Math.tan(Math.PI / n));
-    $('#carousel').innerHTML = jobs.map((j, i) => `<div class="cell" style="transform:rotateY(${i * 360 / n}deg) translateZ(${R}px)">
-      <span class="badge">NEW</span><div class="t">${esc(j.title)}</div><div class="c">${esc(j.company)}</div><div class="loc">📍 ${esc(j.location)}</div>
-      <div class="chips">${j.skills.map(s => `<span class="chip">${esc(s)}</span>`).join('')}</div></div>`).join('');
-  } else $('#carousel').closest('section').remove();
 }
+const roleShort = r => ({ sde: 'Software engineer', frontend: 'Frontend', backend: 'Backend', data_an: 'Data analyst', devops: 'DevOps & cloud', qa: 'QA & testing' })[r] || r;
 
 function planCard(p, yes, no = [], tag = '', sub = '') {
   const free = !p.amount, amt = free ? 0 : priceOf(p), c = !free && couponFor(p.id);
@@ -363,14 +421,6 @@ function planCard(p, yes, no = [], tag = '', sub = '') {
     ${free ? (state.me ? `<a class="btn" href="#/matches">Your matches</a>` : `<button class="btn" data-auth="signup">Start free</button>`)
            : `<button class="btn ${tag ? 'primary' : ''}" data-plan="${p.id}">${label}</button>`}
   </div>`;
-}
-
-function heroStackHTML() {
-  const c = [['Full Stack Engineer · SDE-1', 'Fintech · Bengaluru', 94, ['React', 'Node.js', 'MongoDB']],
-             ['Backend Developer', 'SaaS · Remote', 86, ['TypeScript', 'Express.js']],
-             ['GenAI Engineer', 'AI startup · Pune', 79, ['Python', 'LLM', 'RAG']]];
-  return `<div class="float">${c.map(([t, co, s, sk], i) => `<div class="mcard m${i + 1}"><div class="row"><div class="mini-ring" style="--s:${s}"><span>${s}</span></div>
-    <div><div class="t">${t}</div><div class="c">${co}</div></div></div><div class="chips">${sk.map(x => `<span class="chip">${x}</span>`).join('')}</div></div>`).join('')}</div>`;
 }
 
 function footerHTML() {
@@ -390,7 +440,7 @@ const LEVEL = { intern: ['Internship', 'lv-intern'], fresher: ['Open to freshers
 // What the posting itself says about experience. Never guessed: no statement reads "Experience not stated".
 const expLabel = j => j.min_years == null ? (j.level === 'experienced' ? 'Senior title · years not stated' : 'Experience not stated') : j.min_years === 0 ? '0 yrs · freshers OK' : `${j.min_years}+ yrs required`;
 const expTag = j => `<span class="tagx exp ${j.min_years == null ? '' : j.exp_ok === false ? 'bad' : 'ok'}" title="From the job description">${esc(expLabel(j))}</span>`;
-const STATUSES = [['saved', 'Saved'], ['applied', 'Applied'], ['interview', 'Interview'], ['offer', 'Offer 🎉'], ['rejected', 'Rejected']];
+const STATUSES = [['saved', 'Saved'], ['applied', 'Applied'], ['interview', 'Interview'], ['offer', 'Offer'], ['rejected', 'Rejected']];
 const statusLabel = s => (STATUSES.find(x => x[0] === s) || ['', ''])[1];
 const cityOf = loc => { const m = /(bengaluru|bangalore|hyderabad|pune|chennai|mumbai|gurugram|gurgaon|noida|delhi|kolkata|ahmedabad|kochi|coimbatore|jaipur|indore|chandigarh|mohali)/i.exec(loc || ''); return m ? ({ bangalore: 'Bengaluru', gurgaon: 'Gurugram' }[m[1].toLowerCase()] || m[1][0].toUpperCase() + m[1].slice(1).toLowerCase()) : ''; };
 const isRemote = loc => /remote/i.test(loc || '');
@@ -418,7 +468,7 @@ const MAX_ROLES = 5;
 
 function rolesGridHTML(all, picked) {
   return `<div class="role-grid" role="group" aria-label="Roles">${all.map(r => `<button type="button" class="role-card" data-role="${r.id}" aria-pressed="${picked.includes(r.id)}">
-      <span class="ri" aria-hidden="true">${r.emoji}</span><b>${esc(r.label)}</b>
+      <b>${esc(r.label)}</b>
       <small>${r.jobs ? `${r.jobs} live ${r.jobs === 1 ? 'job' : 'jobs'}${r.fresher ? ` · ${r.fresher} say freshers OK` : ''}` : 'Few openings right now'}</small></button>`).join('')}</div>`;
 }
 function wireRoleGrid(root, picked, onChange = () => {}) {
@@ -438,9 +488,8 @@ async function renderOnboarding() {
   const years = Array.from({ length: 9 }, (_, i) => yr - 3 + i);
   const yoe = EXP_CHOICES.reduce((a, c) => Math.abs(c[0] - (me.yoe || 0)) < Math.abs(a[0] - (me.yoe || 0)) ? c : a)[0];
   view.innerHTML = `<div class="app wrap page-in onboard">
-    <div class="ob-step">${me.resume ? 'One quick question' : 'Step 1 of 2 · next, your resume'}</div>
     <h1>Which roles do you <span class="grad-text">want?</span></h1>
-    <p class="sub">We’ll show these jobs first and score them on fit. Counts are live openings in India right now. You can change this any time.</p>
+    <p class="sub">We’ll show these jobs first and score them on fit. The counts are live openings in India right now.${me.resume ? '' : ' Next, you’ll add your resume.'}</p>
     <form id="obForm">
       ${rolesGridHTML(all, picked)}
       <div class="two ob-more">
@@ -449,11 +498,12 @@ async function renderOnboarding() {
         <div class="field"><label for="obGrad">Graduation year (batch)</label><select class="input" id="obGrad" name="grad"><option value="">Skip for now</option>${years.map(y => `<option ${me.grad_year === y ? 'selected' : ''}>${y}</option>`).join('')}</select>
           <span class="hint">Some fresher roles are only open to certain batches.</span></div>
       </div>
-      <div class="ob-actions"><button class="btn primary lg" type="submit" id="obGo" disabled>Pick a role to continue</button>
+      <div class="ob-actions"><button class="btn primary lg" type="submit" id="obGo">Show my jobs</button>
         <button type="button" class="linkish" id="obSkip">Skip: show every role</button></div>
+      <p class="err" id="obErr" role="alert"></p>
     </form></div>`;
-  const label = () => { const n = picked.length; $('#obGo').disabled = !n;
-    $('#obGo').textContent = n === 1 ? `Show ${all.find(r => r.id === picked[0])?.label} jobs →` : n ? `Show jobs in my ${n} roles →` : 'Pick a role to continue'; };
+  const label = () => { const n = picked.length; $('#obErr').textContent = '';
+    $('#obGo').textContent = n === 1 ? `Show ${all.find(r => r.id === picked[0])?.label} jobs` : n ? `Show jobs in my ${n} roles` : 'Show my jobs'; };
   wireRoleGrid(view, picked, label);
   const save = async roles => {
     const f = new FormData($('#obForm'));
@@ -462,7 +512,12 @@ async function renderOnboarding() {
       await loadMe(); state.matches = null; renderMatches();
     } catch (e) { toast(e.message); }
   };
-  $('#obForm').onsubmit = e => { e.preventDefault(); if (picked.length) save(picked); };
+  $('#obForm').onsubmit = e => {
+    e.preventDefault();
+    if (picked.length) return save(picked);
+    $('#obErr').textContent = 'Pick at least one role above, or skip to see every role.';
+    $('.role-card')?.focus();
+  };
   $('#obSkip').onclick = () => save([]);
 }
 
@@ -495,22 +550,22 @@ async function renderMatches() {
   const daysLeft = me.pro_until ? Math.ceil((me.pro_until * 1000 - Date.now()) / 864e5) : null;
   const fixReady = (me.orders || []).some(o => o.has_kit);
   const nudges = [
-    fixReady && !store.get('oo.fixSeen', false) && `<div class="nudge pro"><span>🎉</span><div><b>Your Resume Fix is ready.</b> Your rewritten resume, a job shortlist and referral messages are waiting.</div><a class="btn sm primary" href="#/fix">Open it</a></div>`,
-    me.pro && daysLeft <= 3 && `<div class="nudge pro"><span>⏳</span><div><b>Pro ends ${daysLeft <= 1 ? 'tomorrow' : `in ${daysLeft} days`}.</b> Extending adds to the days you have left, so nothing is lost.</div><button class="btn sm primary" data-buy="pro_season">Extend 90 days · ${planPrice('pro_season', '₹299')}</button></div>`,
-    !me.pro && me.pro_until > 0 && `<div class="nudge pro"><span>🔁</span><div><b>Your Pro has ended.</b> Alerts are paused and tailoring is back to the free limit.</div><button class="btn sm primary" data-buy="pro_week">Get 7 days · ${planPrice('pro_week', '₹99')}</button></div>`,
-    !me.grad_year &&`<div class="nudge"><span>🎓</span><div><b>Add your graduation year</b> to see which jobs are open to your batch.</div><a class="btn sm" href="#/settings">Add it</a></div>`,
-    me.features?.email && !me.verified && `<div class="nudge"><span>✉️</span><div><b>Confirm your email</b> to get job alerts and password resets.</div><button class="btn sm" id="resendVerify">Resend link</button></div>`,
+    fixReady && !store.get('oo.fixSeen', false) && `<div class="nudge pro"><div><b>Your Resume Fix is ready.</b> Your rewritten resume, a job shortlist and referral messages are waiting.</div><a class="btn sm primary" href="#/fix">Open it</a></div>`,
+    me.pro && daysLeft <= 3 && `<div class="nudge pro"><div><b>Pro ends ${daysLeft <= 1 ? 'tomorrow' : `in ${daysLeft} days`}.</b> Extending adds to the days you have left, so nothing is lost.</div><button class="btn sm primary" data-buy="pro_season">Extend 90 days · ${planPrice('pro_season', '₹299')}</button></div>`,
+    !me.pro && me.pro_until > 0 && `<div class="nudge pro"><div><b>Your Pro has ended.</b> Alerts are paused and tailoring is back to the free limit.</div><button class="btn sm primary" data-buy="pro_week">Get 7 days · ${planPrice('pro_week', '₹99')}</button></div>`,
+    !me.grad_year &&`<div class="nudge"><div><b>Add your graduation year</b> to see which jobs are open to your batch.</div><a class="btn sm" href="#/settings">Add it</a></div>`,
+    me.features?.email && !me.verified && `<div class="nudge"><div><b>Confirm your email</b> to get job alerts and password resets.</div><button class="btn sm" id="resendVerify">Resend link</button></div>`,
     !me.pro && d.strong < 10 && !hasFixOrder() && state.plans.resume_fix_open !== false && state.plans.mode !== 'disabled'
-      && `<div class="nudge pro"><span>🛠️</span><div><b>${d.strong ? `Only ${d.strong} strong ${d.strong === 1 ? 'fit' : 'fits'} so far?` : 'No strong fits (70+) yet?'}</b> Resume Fix rewrites your resume for the role you want and emails it within 48 hours. ${planPrice('resume_fix', '₹199')}, with 30 days of Pro.</div><button class="btn sm primary" data-buy="resume_fix">Fix my resume</button></div>`,
-    !me.pro && !me.pro_until && `<div class="nudge pro"><span>⚡</span><div><b>Apply first, not fiftieth.</b> Pro emails you new 70+ matches and tailors your resume for each job. From ${planPrice('pro_week', '₹99')} for 7 days.</div><button class="btn sm primary" data-buy="pro_week">Get 7 days</button></div>`,
+      && `<div class="nudge pro"><div><b>${d.strong ? `Only ${d.strong} strong ${d.strong === 1 ? 'fit' : 'fits'} so far?` : 'No strong fits (70+) yet?'}</b> Resume Fix rewrites your resume for the role you want and emails it within 48 hours. ${planPrice('resume_fix', '₹199')}, with 30 days of Pro.</div><button class="btn sm primary" data-buy="resume_fix">Fix my resume</button></div>`,
+    !me.pro && !me.pro_until && `<div class="nudge pro"><div><b>Apply first, not fiftieth.</b> Pro emails you new 70+ matches and tailors your resume for each job. From ${planPrice('pro_week', '₹99')} for 7 days.</div><button class="btn sm primary" data-buy="pro_week">Get 7 days</button></div>`,
   ].filter(Boolean);
 
   view.innerHTML = `<div class="app wrap page-in">
     <div class="app-head">
-      <div><h1>Hi${me.name ? ', ' + esc(me.name.split(' ')[0]) : ''}. <span class="grad-text">${d.roles.length ? d.role_fits : d.total} ${d.roles.length === 1 ? esc(d.roles[0].label) + ' ' : ''}jobs fit you.</span></h1>
+      <div><h1>${d.roles.length ? d.role_fits : d.total} ${d.roles.length === 1 ? esc(d.roles[0].label) + ' ' : ''}${(d.roles.length ? d.role_fits : d.total) === 1 ? 'job fits' : 'jobs fit'} you</h1>
       <div class="sub">Scored against ${me.resume?.skills.length || 0} skills from <b>${esc(me.resume?.filename || 'your resume')}</b> · index updated ${ago(new Date(d.last_refresh * 1000).toISOString())}</div>
-      <div class="role-line">${d.roles.length ? `Your roles: ${d.roles.map(r => `<span class="role-chip">${r.emoji} ${esc(r.label)}</span>`).join('')} <button class="linkish" id="editRoles">Change</button>`
-        : `<button class="linkish" id="editRoles">🎯 Pick the roles you want</button> to see those jobs first`}</div></div>
+      <div class="role-line">${d.roles.length ? `Your roles: ${d.roles.map(r => `<span class="role-chip">${esc(r.label)}</span>`).join('')} <button class="linkish" id="editRoles">Change</button>`
+        : `<button class="linkish" id="editRoles">Pick the roles you want</button> to see those jobs first`}</div></div>
       <div class="right"><label class="btn sm" style="cursor:pointer" title="PDF, DOCX or TXT">↑ Replace resume<input type="file" accept=".pdf,.docx,.txt" hidden id="reup"></label>
       <a class="btn sm" href="#/builder">Edit in builder</a></div>
     </div>
@@ -518,7 +573,7 @@ async function renderMatches() {
       ${[[d.roles.length ? d.role_fits : d.total, `${d.roles.length ? 'in your roles, ' : ''}fit your ${me.yoe ? me.yoe + ' yrs' : 'fresher'} experience`], [d.strong, 'strong fits (70+)'], [fresh, 'new since last visit'], [d.pool_size, `live jobs from ${d.companies} companies`]]
         .map(([v, l]) => `<div class="kpi"><b data-n="${v}">0</b><span>${l}</span></div>`).join('')}
     </div>
-    ${nudges.slice(0, 2).join('')}
+    ${nudges.slice(0, 1).join('')}
     ${d.gaps.length ? `<div class="gaps-row">Skills your matches ask for that aren’t on your resume:
       <div class="gap">${d.gaps.slice(0, 10).map(([s, n]) => `<button data-s="${esc(s)}" title="Show jobs asking for ${esc(s)}">${esc(s)}<i>${n}</i></button>`).join('')}</div></div>` : ''}
     <div class="jobs-layout">
@@ -527,12 +582,12 @@ async function renderMatches() {
           <input type="search" class="input" id="q" placeholder="Search title, company, skill" aria-label="Search">
           <select id="sort" class="input" aria-label="Sort"><option value="score">Best match</option><option value="posted">Newest</option><option value="company">Company A–Z</option></select>
           <div class="fchips" id="fchips">
-            ${d.roles.length ? `<button data-f="mine" aria-pressed="${F.mine}" title="Only jobs in the roles you picked">🎯 My roles</button>` : ''}
-            <button data-f="fits" aria-pressed="${F.fits}" title="Hide jobs whose description asks for more experience than you have">✓ Fits my experience</button>
-            <button data-f="freshers" aria-pressed="${F.freshers}" title="Only postings that say 0 years, fresher, new grad, internship or a graduation batch">🎓 Says freshers OK</button>
-            <button data-f="batch" aria-pressed="${F.batch}" ${me.grad_year ? '' : 'title="Add your graduation year in Settings first"'}>✓ My batch</button>
-            <button data-f="remote" aria-pressed="${F.remote}">🏠 Remote</button>
-            <button data-f="fresh" aria-pressed="${F.fresh}">✨ New</button>
+            ${d.roles.length ? `<button data-f="mine" aria-pressed="${F.mine}" title="Only jobs in the roles you picked">My roles</button>` : ''}
+            <button data-f="fits" aria-pressed="${F.fits}" title="Hide jobs whose description asks for more experience than you have">Fits my experience</button>
+            <button data-f="freshers" aria-pressed="${F.freshers}" title="Only postings that say 0 years, fresher, new grad, internship or a graduation batch">Says freshers OK</button>
+            <button data-f="batch" aria-pressed="${F.batch}" ${me.grad_year ? '' : 'title="Add your graduation year in Settings first"'}>My batch</button>
+            <button data-f="remote" aria-pressed="${F.remote}">Remote</button>
+            <button data-f="fresh" aria-pressed="${F.fresh}">New</button>
             <select id="city" class="input chip-select" aria-label="City"><option value="">Any city</option>${cities.map(c => `<option ${F.city === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
           </div>
         </div>
@@ -579,7 +634,7 @@ async function renderMatches() {
     $('#count').innerHTML = `${list.length} ${list.length === 1 ? 'job' : 'jobs'}${hidden && !q ? ` · ${hidden} hidden by filters` : ''}`
       + (overExp ? ` · <button class="linkish" id="showOver">${overExp} ask for more experience than you have</button>` : '');
     const firstLocked = list.findIndex(j => j.locked), nLocked = list.filter(j => j.locked).length;
-    const bar = `<div class="unlock-bar"><div><b>🔒 ${nLocked} more ${nLocked === 1 ? 'match' : 'matches'} with Pro.</b> Free shows full details for your top ${d.free_limit}.</div>
+    const bar = `<div class="unlock-bar"><div><b>${nLocked} more ${nLocked === 1 ? 'match' : 'matches'} with Pro.</b> Free shows full details for your top ${d.free_limit}.</div>
       <button class="btn sm primary" data-buyrow="pro_week">Unlock all · ${planPrice('pro_week', '₹99')}</button></div>`;
     const rows = list.slice(0, 250).map(rowHTML);
     if (firstLocked >= 0 && firstLocked < rows.length) rows.splice(firstLocked, 0, bar);
@@ -665,7 +720,7 @@ function rowHTML(j, i) {
     <span style="min-width:0"><span class="jtitle">${esc(j.title)}</span>
       <span class="jsub">${esc(j.company)}${j.location ? ' · ' + esc(j.location) : ''}${j.posted ? ' · ' + ago(j.posted) : ''}</span>
       <span class="jtags">${lvTag}${expTag(j)}</span></span>
-    <span class="jscore"><span class="pill lock" title="Pro">🔒</span></span></button>`;
+    <span class="jscore"><span class="pill lock" title="Unlock with Pro">Pro</span></span></button>`;
   return `<button class="jrow" data-k="${esc(j.key)}" style="--d:${Math.min(i, 12) * .03}s" role="option">
     ${logoHTML(j.company)}
     <span style="min-width:0">
@@ -673,7 +728,7 @@ function rowHTML(j, i) {
       <span class="jsub">${esc(j.company)}${j.location ? ' · ' + esc(j.location) : ''}${j.posted ? ' · ' + ago(j.posted) : ''}</span>
       <span class="jtags">${lvTag}${expTag(j)}${batchBadge(j)}${j.matched.slice(0, 2).map(s => `<span class="chip">${esc(s)}</span>`).join('')}${j.missing.length ? `<span class="chip miss">+${j.missing.length} to learn</span>` : ''}</span>
     </span>
-    <span class="jscore"><span class="pill" style="--t:${tierColor(j.score)}">${j.score}</span>${j.status ? `<span class="st-dot st-${j.status}">${esc(statusLabel(j.status))}</span>` : j.new ? '<span class="newdot">NEW</span>' : ''}</span>
+    <span class="jscore"><span class="pill" style="--t:${tierColor(j.score)}">${j.score}</span>${j.status ? `<span class="st-dot st-${j.status}">${esc(statusLabel(j.status))}</span>` : j.new ? '<span class="newdot">New</span>' : ''}</span>
   </button>`;
 }
 
@@ -682,7 +737,7 @@ function detailHTML(j, tab, atsR, tailorR, jdR) {
   return `<div class="jd-in">
     <button class="icon-btn sheet-close" data-act="close" aria-label="Close">✕</button>
     <div class="jd-head">${logoHTML(j.company, true)}<div style="min-width:0"><h2>${esc(j.title)}</h2><div class="co">${esc(j.company)}</div></div></div>
-    <div class="jd-meta">${j.location ? `<span>📍 ${esc(j.location)}</span>` : ''}${j.posted ? `<span>Posted ${ago(j.posted)}</span>` : ''}<span class="${j.exp_ok === false ? 'm-bad' : ''}">💼 ${esc(expLabel(j))}</span>${j.batches?.length ? `<span>${esc(j.batches.join(', '))} batch${j.eligible === true ? ' ✓' : ''}</span>` : ''}<span>via ${esc(j.source)}</span></div>
+    <div class="jd-meta">${j.location ? `<span>${esc(j.location)}</span>` : ''}${j.posted ? `<span>Posted ${ago(j.posted)}</span>` : ''}<span class="${j.exp_ok === false ? 'm-bad' : ''}">${esc(expLabel(j))}</span>${j.batches?.length ? `<span>${esc(j.batches.join(', '))} batch${j.eligible === true ? ' ✓' : ''}</span>` : ''}<span>via ${esc(j.source)}</span></div>
     ${j.exp_ok === false ? `<div class="warn">This posting asks for <b>${j.min_years}+ years</b> of experience. Your profile says ${state.me.yoe || 0}. You can still apply, but expect it to be filtered.</div>` : ''}
     ${j.eligible === false ? `<div class="warn">This posting is limited to the ${esc(j.batches.join('/'))} batch, and your graduation year is ${esc(state.me.grad_year)}.</div>` : ''}
     <div class="jd-actions">
@@ -700,8 +755,8 @@ function lockedHTML(j, d) {
   return `<div class="jd-in">
     <button class="icon-btn sheet-close" data-act="close" aria-label="Close">✕</button>
     <div class="jd-head">${logoHTML(j.company, true)}<div style="min-width:0"><h2>${esc(j.title)}</h2><div class="co">${esc(j.company)}</div></div></div>
-    <div class="jd-meta">${j.location ? `<span>📍 ${esc(j.location)}</span>` : ''}${j.posted ? `<span>Posted ${ago(j.posted)}</span>` : ''}<span>💼 ${esc(expLabel(j))}</span></div>
-    <div class="tool-empty locked-panel"><div class="big-lock" aria-hidden="true">🔒</div>
+    <div class="jd-meta">${j.location ? `<span>${esc(j.location)}</span>` : ''}${j.posted ? `<span>Posted ${ago(j.posted)}</span>` : ''}<span>${esc(expLabel(j))}</span></div>
+    <div class="tool-empty locked-panel">
       <h4>${rank > 0 ? `Your match #${rank}` : 'A Pro match'}</h4>
       <p>Free shows the full description, fit score, ATS check and apply link for your top ${d.free_limit} matches.
         Pro unlocks all ${d.total} that fit your experience, plus unlimited tailoring and instant alerts.</p>
@@ -722,7 +777,7 @@ function aboutHTML(j, r) {
       ${r.experience_line ? `<blockquote>“${esc(r.experience_line)}”<cite>From ${esc(j.company)}’s job description</cite></blockquote>`
         : `<p class="hint" style="margin:0">The description doesn’t mention years of experience${['intern', 'fresher'].includes(j.level) ? ', and it says it’s open to freshers or students' : ''}.</p>`}</div>
     <div class="jd-sec"><h4>At a glance</h4>
-      <div class="jd-meta" style="margin:0">${j.location ? `<span>📍 ${esc(j.location)}</span>` : ''}${LEVEL[j.level]?.[0] ? `<span>${LEVEL[j.level][0]}</span>` : ''}${j.posted ? `<span>Posted ${ago(j.posted)}</span>` : ''}<span>via ${esc(j.source)}</span></div>
+      <div class="jd-meta" style="margin:0">${j.location ? `<span>${esc(j.location)}</span>` : ''}${LEVEL[j.level]?.[0] ? `<span>${LEVEL[j.level][0]}</span>` : ''}${j.posted ? `<span>Posted ${ago(j.posted)}</span>` : ''}<span>via ${esc(j.source)}</span></div>
       ${skills ? `<div class="chips" style="margin-top:12px">${skills}</div><p class="hint" style="margin:8px 0 0">Green: on your resume. Orange: asked for but missing.</p>` : ''}</div>
     <div class="jd-sec"><h4>Job description · ${esc(j.company)}</h4><div class="jd-text">${body}</div>
       <p class="hint" style="margin-top:14px">Text comes from the company’s own posting. <a href="${esc(j.url)}" target="_blank" rel="noopener" style="color:var(--c)">Open the original ↗</a></p></div>`;
@@ -798,7 +853,6 @@ function tailorHTML(r) {
 function renderUpload(d) {
   view.innerHTML = `<div class="app wrap page-in" style="max-width:820px">
     <div class="drop" id="drop" data-spot>
-      <div class="paper"><div></div><div></div><div><i></i><i></i><i style="width:80%"></i><i></i><i style="width:65%"></i><i></i><i style="width:70%"></i></div></div>
       <h2>Drop your resume to see your matches</h2>
       <p>PDF, DOCX or TXT, up to 4 MB. We read the text to find your skills, then score ${d?.pool_size ? `<b>${d.pool_size.toLocaleString('en-IN')} live jobs</b>` : 'every live job'} for you.</p>
       <label class="btn primary lg" style="cursor:pointer">Choose a file<input type="file" accept=".pdf,.docx,.txt" hidden id="file"></label>
@@ -881,7 +935,7 @@ async function renderBuilder() {
     <div class="builder tex-builder">
       <div class="editor-col">
         <div class="seg" role="tablist" aria-label="Edit with">
-          <button role="tab" data-mode="form">✏️ Form</button><button role="tab" data-mode="tex"><code>{ }</code> LaTeX</button></div>
+          <button role="tab" data-mode="form">Form</button><button role="tab" data-mode="tex">LaTeX</button><button role="tab" data-mode="preview" class="narrow-only">Preview</button></div>
         <div id="formWrap"><div class="tex-note" id="formNote" hidden></div><form class="form" id="form" onsubmit="return false"></form></div>
         <div id="texWrap" hidden><div class="tex-note" id="texNote"></div>
           <div class="tex-editor"><textarea id="texArea" spellcheck="false" autocapitalize="off" aria-label="LaTeX source"></textarea></div></div>
@@ -908,24 +962,24 @@ async function renderBuilder() {
   function drawForm() {
     const b = R.basics;
     form.innerHTML = `<fieldset id="formFs" ${R.tex ? 'disabled' : ''}>` +
-      sec('👤 Basics', `<div class="two">${fld('basics.name', 'Full name', b.name)}${fld('basics.role', 'Headline (optional)', b.role, { ph: 'Software Engineer · Full-Stack Developer' })}</div>
+      sec('Basics', `<div class="two">${fld('basics.name', 'Full name', b.name)}${fld('basics.role', 'Headline (optional)', b.role, { ph: 'Software Engineer · Full-Stack Developer' })}</div>
         <div class="two">${fld('basics.email', 'Email', b.email)}${fld('basics.phone', 'Phone', b.phone, { ph: '+91 98765 43210' })}</div>
         <div class="two">${fld('basics.location', 'Location', b.location, { ph: 'Bengaluru, India' })}${fld('basics.links', 'Links', b.links, { ph: 'github.com/you · linkedin.com/in/you' })}</div>`) +
-      sec('✍️ Summary', fld('summary', '2–3 sentences: who you are, what you build, one proof point', R.summary, { area: true, rows: 3 })) +
-      listSec('education', '🎓 Education', (it, i) => `
+      sec('Summary', fld('summary', '2–3 sentences: who you are, what you build, one proof point', R.summary, { area: true, rows: 3 })) +
+      listSec('education', 'Education', (it, i) => `
         <div class="two">${fld(`education.${i}.school`, 'College / school', it.school)}${fld(`education.${i}.degree`, 'Degree', it.degree, { ph: 'B.Tech in Computer Science' })}</div>
         <div class="two">${fld(`education.${i}.start`, 'Start', it.start, { ph: '2022' })}${fld(`education.${i}.end`, 'End', it.end, { ph: '2026' })}</div>
         ${fld(`education.${i}.score`, 'CGPA / % (optional)', it.score, { ph: 'CGPA 8.4' })}`, 'Add education') +
-      listSec('experience', '💼 Experience & internships', (it, i) => `
+      listSec('experience', 'Experience & internships', (it, i) => `
         <div class="two">${fld(`experience.${i}.role`, 'Role', it.role, { ph: 'SDE Intern' })}${fld(`experience.${i}.company`, 'Company', it.company)}</div>
         <div class="two">${fld(`experience.${i}.start`, 'Start', it.start, { ph: 'May 2026' })}${fld(`experience.${i}.end`, 'End', it.end, { ph: 'Present' })}</div>
         ${fld(`experience.${i}.location`, 'Location', it.location, { ph: 'Bengaluru' })}
         ${fld(`experience.${i}.bullets`, 'Achievements, one per line. Start with a verb, add a number. **Bold** works.', it.bullets, { area: true, rows: 5, ph: 'Built a payments workflow handling 2k orders/day…' })}`, 'Add experience') +
-      listSec('projects', '🚀 Projects', (it, i) => `
+      listSec('projects', 'Projects', (it, i) => `
         <div class="two">${fld(`projects.${i}.name`, 'Project', it.name)}${fld(`projects.${i}.stack`, 'Tech stack', it.stack, { ph: 'React, FastAPI, PostgreSQL' })}</div>
         ${fld(`projects.${i}.link`, 'Link', it.link, { ph: 'github.com/you/project' })}
         ${fld(`projects.${i}.bullets`, 'What it does and what you did, one per line. **Bold** works.', it.bullets, { area: true, rows: 3 })}`, 'Add project') +
-      listSec('skills', '🧠 Technical skills', (it, i) => `<div class="two">${fld(`skills.${i}.group`, 'Group', it.group)}${fld(`skills.${i}.items`, 'Skills (comma separated)', it.items)}</div>`, 'Add skill group') +
+      listSec('skills', 'Technical skills', (it, i) => `<div class="two">${fld(`skills.${i}.group`, 'Group', it.group)}${fld(`skills.${i}.items`, 'Skills (comma separated)', it.items)}</div>`, 'Add skill group') +
       '</fieldset>';
   }
 
@@ -967,9 +1021,12 @@ async function renderBuilder() {
   }
   $('#texArea').addEventListener('input', e => onTeX(e.target.value));
   async function setMode(m) {
-    mode = m; store.set('oo.texMode', m);
+    if (m === 'preview' && !matchMedia('(max-width:1050px)').matches) m = 'form';  // side by side on wide screens
+    mode = m; if (m !== 'preview') store.set('oo.texMode', m);
     $$('.seg [data-mode]').forEach(b => b.setAttribute('aria-selected', b.dataset.mode === m));
     $('#formWrap').hidden = m !== 'form'; $('#texWrap').hidden = m !== 'tex';
+    $('.tex-builder').classList.toggle('show-preview', m === 'preview');
+    if (m === 'preview') { fit(); return; }
     if (m !== 'tex') return;
     setEditor();
     if (editor) return editor.refresh();
@@ -1048,7 +1105,7 @@ async function renderBuilder() {
     const low = new Set(skills.map(s => s.toLowerCase()));
     const gaps = (state.matches?.gaps || []).slice(0, 6).map(g => g[0]).filter(g => !low.has(g.toLowerCase()));
     $('#ats').innerHTML = `<h3>ATS readiness</h3>
-      <div class="score-line"><b style="font:700 26px 'Space Grotesk'">${score}%</b><div class="meter"><i style="width:${score}%"></i></div></div>
+      <div class="score-line"><b style="font:700 26px Geist">${score}%</b><div class="meter"><i style="width:${score}%"></i></div></div>
       <ul>${checks.map(([ok, t]) => `<li><b style="color:${ok ? 'var(--hi)' : 'var(--o)'}">${ok ? '✓' : '!'}</b>${esc(t)}</li>`).join('')}</ul>
       <p class="hint" style="margin:12px 0 0">The PDF keeps real, selectable text, so applicant tracking systems read every word.</p>
       ${gaps.length ? `<p class="hint" style="margin:10px 0 0">Employers matching you also ask for: ${gaps.map(g => `<span class="chip miss">${esc(g)}</span>`).join(' ')}. Add them if you genuinely know them.</p>` : ''}`;
@@ -1102,7 +1159,7 @@ async function renderTracker() {
       <div class="right"><a class="btn sm primary" href="#/matches">Find more jobs</a></div></div>
     ${items.length ? `<div class="board">${STATUSES.map(([s, t]) => `<section class="col col-${s}"><h3>${t}<i>${by[s].length}</i></h3>
       ${by[s].map(cardHTML).join('') || '<p class="col-empty">Nothing here yet.</p>'}</section>`).join('')}</div>`
-      : `<div class="empty-card"><div class="big">📋</div><h2>No applications yet</h2><p>When you apply to a job from your matches, tap <b>“I applied”</b>. It shows up here so you can follow up, prepare for interviews and see your progress.</p><a class="btn primary" href="#/matches">Go to my matches</a></div>`}
+      : `<div class="empty-card"><h2>No applications yet</h2><p>When you apply to a job from your matches, tap <b>“I applied”</b>. It shows up here so you can follow up, prepare for interviews and see your progress.</p><a class="btn primary" href="#/matches">Go to my matches</a></div>`}
   </div>`;
   function cardHTML(i) {
     return `<article class="tcard" data-k="${esc(i.job_key)}">
@@ -1141,7 +1198,7 @@ async function renderDrives() {
   view.innerHTML = `<div class="app wrap page-in" style="max-width:1000px">
     <div class="app-head"><div><h1>Off-campus <span class="grad-text">drives</span></h1>
       <div class="sub">Mass-hiring drives for freshers, with eligible batches, CTC and deadlines. Always confirm details on the official link.</div></div></div>
-    ${me?.admin ? `<details class="panel admin-add"><summary>➕ Add a drive (admins only)</summary>
+    ${me?.admin ? `<details class="panel admin-add"><summary>Add a drive (admins only)</summary>
       <form id="driveForm" class="drive-form">
         <input class="input" name="company" placeholder="Company *" required maxlength="80">
         <input class="input" name="role" placeholder="Role / programme *" required maxlength="120">
@@ -1155,12 +1212,12 @@ async function renderDrives() {
       </form></details>` : ''}
     ${drives.length ? `<div class="drives">${drives.map(d => { const [l, cls] = left(d.deadline); return `<article class="drive" data-spot>
         <div class="tc-top">${logoHTML(d.company, true)}<div style="min-width:0"><h3>${esc(d.role)}</h3><div class="co">${esc(d.company)}</div></div></div>
-        <div class="jd-meta">${d.batches ? `<span>🎓 ${esc(d.batches)} batch</span>` : ''}${d.location ? `<span>📍 ${esc(d.location)}</span>` : ''}${d.ctc ? `<span>💰 ${esc(d.ctc)}</span>` : ''}<span class="dl ${cls}">⏳ ${l}</span></div>
+        <div class="jd-meta">${d.batches ? `<span>${esc(d.batches)} batch</span>` : ''}${d.location ? `<span>📍 ${esc(d.location)}</span>` : ''}${d.ctc ? `<span>CTC ${esc(d.ctc)}</span>` : ''}<span class="dl ${cls}">${l}</span></div>
         ${d.notes ? `<p class="hint">${esc(d.notes)}</p>` : ''}
         <div class="tc-foot"><a class="btn sm primary" href="${esc(d.url)}" target="_blank" rel="noopener">Official link ↗</a>
           ${me?.admin ? `<button class="btn sm ghost" data-del="${d.id}">Delete</button>` : ''}</div>
       </article>`; }).join('')}</div>`
-      : `<div class="empty-card"><div class="big">🏢</div><h2>No open drives listed right now</h2><p>New drives are added as companies announce them. Meanwhile, your matches have fresh openings from company career pages every day.</p>${me ? '<a class="btn primary" href="#/matches">See my matches</a>' : '<button class="btn primary" data-auth="signup">Get my matches, free</button>'}</div>`}
+      : `<div class="empty-card"><h2>No open drives listed right now</h2><p>New drives are added as companies announce them. Meanwhile, your matches have fresh openings from company career pages every day.</p>${me ? '<a class="btn primary" href="#/matches">See my matches</a>' : '<button class="btn primary" data-auth="signup">Get my matches, free</button>'}</div>`}
   </div>`;
   tiltify();
   $('#driveForm')?.addEventListener('submit', async e => {
@@ -1181,7 +1238,7 @@ async function renderFix() {
   let k;
   try { k = await api('/api/fix'); } catch (e) {
     if (e.status === 401) return authFail(e);
-    view.innerHTML = `<div class="app wrap page-in" style="max-width:760px"><div class="empty-card"><div class="big">🛠️</div><h2>${esc(e.message)}</h2>
+    view.innerHTML = `<div class="app wrap page-in" style="max-width:760px"><div class="empty-card"><h2>${esc(e.message)}</h2>
       <p>We email you as soon as it’s done, within 48 hours of your payment being confirmed.</p><a class="btn primary" href="#/billing">See my orders</a></div></div>`;
     return;
   }
@@ -1489,8 +1546,7 @@ async function afterPayment(plan) {
   await loadMe();
   const me = state.me, service = plan === 'resume_fix';
   const days = Math.max(1, Math.round((me.pro_until - Math.max(before, now)) / 86400)), stacked = before > now;
-  openModal(`<div class="paid-hero" aria-hidden="true">🎉</div>
-    <h2>${service ? 'Paid. Your Resume Fix is underway' : 'You’re on Pro'}</h2>
+  openModal(`<h2>${service ? 'Paid. Your Resume Fix is underway' : 'You’re on Pro'}</h2>
     <p class="m">Pro is active until <b>${fmtDate(me.pro_until)}</b>: ${days} days${stacked ? ', added to the days you already had' : ''}. It doesn’t renew by itself.</p>
     ${service ? `<p class="m">Your rewritten resume arrives by email by <b>${new Date(Date.now() + 172800e3).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}</b>, and shows up under Resume Fix here.</p>` : ''}
     <h3 class="perk-h">Unlocked now</h3>
@@ -1561,6 +1617,7 @@ async function checkout(plan, notes) {
 /* ------------------------------------------------------------------ settings */
 function renderSettings() {
   Scene.setMode('app');
+  if (!state.plans) { loadPlans().then(renderSettings); return; }  // the plan panel quotes the live free-match limit
   const me = state.me, yr = new Date().getFullYear();
   const years = Array.from({ length: 12 }, (_, i) => yr - 6 + i);
   view.innerHTML = `<div class="app wrap page-in" style="max-width:760px">
@@ -1602,7 +1659,7 @@ function renderSettings() {
     } catch (err) { toast(err.message); }
   };
   const showRoles = () => loadRoles().then(all => { const mine = state.me.prefs?.roles || [], el = $('#myRoles'); if (!el) return;
-    el.innerHTML = mine.length ? all.filter(r => mine.includes(r.id)).map(r => `<span class="role-chip">${r.emoji} ${esc(r.label)}</span>`).join(' ') : 'Every role. Pick some to see those jobs first.'; });
+    el.innerHTML = mine.length ? all.filter(r => mine.includes(r.id)).map(r => `<span class="role-chip">${esc(r.label)}</span>`).join(' ') : 'Every role. Pick some to see those jobs first.'; });
   showRoles();
   $('#setRoles').onclick = () => openRoles(showRoles);
   $('#pwForm').onsubmit = async e => {

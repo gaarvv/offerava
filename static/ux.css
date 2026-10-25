@@ -31,11 +31,11 @@ wa-tooltip{--max-width:260px}
 .cmdk-hint{display:inline-flex;align-items:center;gap:6px;margin-right:6px}
 
 /* skill roadmap */
-.road h2{margin:0 0 4px;font:700 26px "Space Grotesk"}
+.road h2{margin:0 0 4px;font:700 26px Geist,Inter,sans-serif}
 .road .lead{color:var(--mute);margin:0 0 16px}
 .road-stats{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-bottom:16px}
 .road-stats div{padding:12px 14px;border-radius:14px;background:rgba(255,255,255,.04);border:1px solid var(--line)}
-.road-stats b{display:block;font:700 24px "Space Grotesk"}
+.road-stats b{display:block;font:700 24px Geist,Inter,sans-serif}
 .road-links{display:grid;gap:8px;margin-bottom:18px}
 .road-links a{display:flex;justify-content:space-between;padding:11px 14px;border-radius:12px;text-decoration:none;
   border:1px solid var(--line);background:rgba(255,255,255,.03);transition:transform .25s var(--spring),border-color .2s}
@@ -46,7 +46,7 @@ wa-tooltip{--max-width:260px}
 .goal{display:flex;align-items:center;gap:16px;padding:14px 18px;border-radius:18px;margin-bottom:16px;
   background:var(--surface);border:1px solid var(--line)}
 .goal wa-progress-bar{flex:1;--indicator-color:var(--v);--track-color:rgba(255,255,255,.08);--height:10px}
-.goal b{font:700 15px "Space Grotesk";white-space:nowrap}
+.goal b{font:700 15px Geist,Inter,sans-serif;white-space:nowrap}
 .goal button{all:unset;cursor:pointer;color:var(--c);font-size:12px}
 .sortable-ghost{opacity:.35}
 .sortable-chosen{cursor:grabbing}
