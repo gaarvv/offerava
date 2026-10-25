@@ -436,3 +436,7 @@ input[type=file][hidden]{display:none!important}
 .perk-list li::before{content:"✓";color:var(--hi);font-weight:700;margin-right:8px}
 .tbl-wrap{overflow-x:auto}
 .pay-tbl td,.pay-tbl th{white-space:nowrap}
+
+/* form fields: label, control and hint stack from the top, so side-by-side fields line up even when one hint wraps */
+.field{align-content:start}
+select.input{padding-block:10px;height:auto;line-height:1.5}
