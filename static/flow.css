@@ -249,3 +249,48 @@ ul.plain{margin:0;padding-left:18px;display:grid;gap:6px;font-size:14.5px;line-h
 }
 @media (prefers-reduced-motion:reduce){.co-seg,.co-cat{transition:none}}
 .co-grid.loading{opacity:.55;transition:opacity .2s .15s}
+
+/* ---------- nav: links that don't fit move into the Menu sheet ---------- */
+.nav{gap:8px}
+.nav .links{margin-right:auto}
+.nav-cta{margin-left:0}
+.nav-menu,.nav-sheet{display:none}
+.nav .btn.nav-menu{background:var(--tone);touch-action:manipulation}
+.nav .btn.nav-menu:hover,.nav .btn.nav-menu[aria-expanded="true"]{background:var(--line)}
+.nav-sheet{position:absolute;top:100%;left:0;right:0;z-index:49;grid-auto-rows:minmax(48px,auto);gap:2px;
+  padding:8px max(8px,calc((100% - 1240px)/2 + 8px)) 14px;background:var(--bg2);border-bottom:1px solid var(--line);
+  box-shadow:0 1px 2px rgba(20,20,18,.05),0 18px 36px -12px rgba(20,20,18,.16);
+  max-height:calc(100dvh - 64px);overflow:auto;overscroll-behavior:contain}
+.nav-sheet a,.nav-sheet button{all:unset;box-sizing:border-box;display:flex;align-items:center;min-height:48px;padding:0 12px;
+  border-radius:8px;font:500 17px/1.25 Geist,Inter,system-ui,sans-serif;color:var(--fg);cursor:pointer;touch-action:manipulation}
+.nav-sheet a:hover,.nav-sheet button:hover,.nav-sheet a.on{background:var(--tone)}
+.nav-sheet a:focus-visible,.nav-sheet button:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
+.nav-sheet button{margin-top:6px;color:var(--mute)}
+@media (max-width:1040px){
+  .nav.user .links,.nav.user .nav-account{display:none}
+  .nav.user .brand{margin-right:auto}
+  .nav.user .nav-menu{display:inline-flex}
+  .nav.user .nav-sheet:not([hidden]){display:grid}
+}
+@media (max-width:760px){
+  .nav{padding:8px 20px}
+  .nav .brand{margin-right:auto}
+  .nav .nav-account{display:none}
+  .nav-menu{display:inline-flex}
+  .nav-sheet:not([hidden]){display:grid}
+  .nav .btn.sm,.nav .nav-search{min-height:44px;box-sizing:border-box}
+  .nav .nav-search{min-width:44px;justify-content:center}
+}
+@media (max-width:380px){.nav{padding:8px 12px;gap:6px}.nav .brand{font-size:17px}}
+
+/* bottom tab bar (signed in, phones): five tabs that each fit on one line */
+.tabbar{grid-template-columns:repeat(5,minmax(0,1fr))!important;background:var(--bg)}
+.tabbar a{display:grid;place-items:center;min-height:44px;padding:0 2px;white-space:nowrap;font-size:12.5px}
+
+.steps-nav li{margin:0}  /* the base list styles indent li; the steps line up with the heading */
+/* setup steps: one line on a phone */
+@media (max-width:420px){
+  .steps-nav{gap:4px}
+  .steps-nav li + li::before{display:none}
+  .steps-nav li > *{padding:6px 10px 6px 6px;font-size:13.5px}
+}

@@ -1,7 +1,7 @@
 """Reading a resume, scoring it against one job, and rewriting it for that job.
 
-    understand(text)       the resume read into the builder's sections, plus the titles and experience it suggests
-                           (Claude when ANTHROPIC_API_KEY is set, otherwise a rule-based reader)
+    understand(text, pdf)  the resume read into the builder's sections, plus the titles and experience it suggests
+                           (the AI reads the PDF itself when one is set up, see provider(); otherwise a rule-based reader)
     score(...)             0-100: how well this resume reads to this one posting, with the parts that make it up
     potential(...)         the most a rewrite can honestly reach: it can't add skills or years the resume doesn't show
     write_pass(...)        one of the four passes that write the tailored resume (draft, recruiter review,
@@ -10,9 +10,11 @@
                            are copied from the original; skills and numbers the original doesn't support are flagged
     quick_tailor(...)      the no-API version: reorders and re-headlines the resume for the job, invents nothing
 
-The resume model is ANTHROPIC_RESUME_MODEL (default Claude Opus 5.5). Reading an upload uses ANTHROPIC_MODEL
-(default Claude Haiku 5.5): it runs for every visitor who uploads, signed in or not.
+On Claude, the resume model is ANTHROPIC_RESUME_MODEL (default Claude Opus 5.5) and reading an upload uses
+ANTHROPIC_MODEL (default Claude Haiku 5.5): it runs for every visitor who uploads, signed in or not. On Gemini (the
+free tier, while the flow is being tested), both use GEMINI_MODEL, then GEMINI_FALLBACK_MODELS when it's busy.
 """
+import collections
 import functools
 import json
 import os
@@ -27,13 +29,28 @@ from sources import log
 READ_MODEL = os.environ.get("ANTHROPIC_MODEL", "claude-haiku-5-5")
 WRITE_MODEL = os.environ.get("ANTHROPIC_RESUME_MODEL", "claude-opus-5-5")
 WRITE_EFFORT = os.environ.get("ANTHROPIC_RESUME_EFFORT", "medium")
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.6-flash")
+# The newest free-tier model can queue a request for minutes; on a busy answer or a timeout, the next one is tried.
+GEMINI_FALLBACKS = [m.strip() for m in os.environ.get("GEMINI_FALLBACK_MODELS", "gemini-3.5-flash,gemini-3.5-flash-lite").split(",") if m.strip()]
+GEMINI_TIMEOUT = int(os.environ.get("GEMINI_TIMEOUT", "90"))  # seconds per call; Vercel stops a request at 300
 PASSES = [("draft", "Draft written for this job"), ("review", "Recruiter review"),
           ("ats", "Keyword and format check"), ("facts", "Fact check and proofread")]
 _client = None
+_gclient = None
+
+
+def provider() -> str:
+    """Which AI reads and writes resumes: Claude when ANTHROPIC_API_KEY is set, else Gemini when GEMINI_API_KEY is
+    (the free tier, for testing the flow), else none (the rule-based reader and quick_tailor). AI_PROVIDER forces one."""
+    forced = os.environ.get("AI_PROVIDER", "").strip().lower()
+    have = {"anthropic": bool(os.environ.get("ANTHROPIC_API_KEY")), "gemini": bool(os.environ.get("GEMINI_API_KEY"))}
+    if forced in have:
+        return forced if have[forced] else ""
+    return "anthropic" if have["anthropic"] else "gemini" if have["gemini"] else ""
 
 
 def ai_enabled() -> bool:
-    return bool(os.environ.get("ANTHROPIC_API_KEY"))
+    return bool(provider())
 
 
 def _anthropic():
@@ -42,6 +59,91 @@ def _anthropic():
         import anthropic
         _client = anthropic.Anthropic(max_retries=2, timeout=240)
     return _client
+
+
+def _gemini():
+    global _gclient
+    if _gclient is None:
+        from google import genai
+        from google.genai import types
+        # The SDK's own retries would wait on a busy model; _ask_gemini moves to the next model instead.
+        _gclient = genai.Client(api_key=os.environ["GEMINI_API_KEY"], http_options=types.HttpOptions(
+            timeout=GEMINI_TIMEOUT * 1000, retry_options=types.HttpRetryOptions(attempts=1)))
+    return _gclient
+
+
+def _inline_refs(schema: dict) -> dict:
+    """Pydantic's JSON schema with every "$ref" to "$defs" written out in place, for APIs that want it flat."""
+    defs = schema.get("$defs", {})
+
+    def walk(x):
+        if isinstance(x, dict):
+            if "$ref" in x and x["$ref"].startswith("#/$defs/"):
+                return walk(dict(defs[x["$ref"].split("/")[-1]]))
+            return {k: walk(v) for k, v in x.items() if k != "$defs"}
+        if isinstance(x, list):
+            return [walk(v) for v in x]
+        return x
+    return walk(schema)
+
+
+def _ask(kind: str, system: str, blocks: list, schema: type[BaseModel]) -> BaseModel:
+    """One structured call to whichever AI is set up. kind: "read" (cheap, every upload) or "write" (the resume).
+    blocks: text, or ("pdf", bytes) for the uploaded file itself; the first block is the part every pass of one
+    resume shares, so Claude caches it. Raises RuntimeError with a message fit for the person."""
+    if provider() == "gemini":
+        return _ask_gemini(system, blocks, schema)
+    model = READ_MODEL if kind == "read" else WRITE_MODEL
+    content = []
+    for i, b in enumerate(blocks):
+        if isinstance(b, tuple) and b[0] == "pdf":
+            import base64
+            content.append({"type": "document", "source": {"type": "base64", "media_type": "application/pdf",
+                                                           "data": base64.standard_b64encode(b[1]).decode()}})
+        else:
+            content.append({"type": "text", "text": b})
+        if i == 0 and kind == "write":
+            content[-1]["cache_control"] = {"type": "ephemeral"}  # the same for every pass of one resume
+    r = _anthropic().beta.messages.parse(
+        model=model, max_tokens=16000, output_config={"effort": "low" if kind == "read" else WRITE_EFFORT},
+        system=[{"type": "text", "text": system}], messages=[{"role": "user", "content": content}],
+        output_format=schema, **_fallback(model))
+    if r.stop_reason == "refusal" or r.parsed_output is None:
+        raise RuntimeError("The AI writer declined this one.")
+    if r.stop_reason == "max_tokens":
+        raise RuntimeError("The AI writer ran out of room. Try again.")
+    return r.parsed_output
+
+
+def _ask_gemini(system: str, blocks: list, schema: type[BaseModel]) -> BaseModel:
+    """The same call on Gemini (generate_content with a JSON schema). A busy, failed or timed-out answer moves on to
+    the next model in GEMINI_FALLBACKS before it's reported."""
+    import httpx
+    from google.genai import errors, types
+    parts = [types.Part.from_bytes(data=b[1], mime_type="application/pdf") if isinstance(b, tuple) and b[0] == "pdf"
+             else types.Part.from_text(text=b) for b in blocks]
+    config = types.GenerateContentConfig(system_instruction=system, response_mime_type="application/json",
+                                         response_json_schema=_inline_refs(schema.model_json_schema()),
+                                         max_output_tokens=32768)
+    models = list(dict.fromkeys([GEMINI_MODEL, *GEMINI_FALLBACKS]))
+    for i, model in enumerate(models):
+        try:
+            r = _gemini().models.generate_content(model=model, contents=[types.Content(role="user", parts=parts)],
+                                                  config=config)
+            break
+        except (errors.APIError, httpx.TimeoutException, httpx.TransportError) as e:
+            code = getattr(e, "code", 0)
+            if isinstance(e, errors.APIError) and code not in (429, 500, 503, 504):
+                raise
+            log(f"gemini {model} failed ({code or type(e).__name__}), {'trying ' + models[i + 1] if i + 1 < len(models) else 'giving up'}")
+            if i + 1 == len(models):
+                raise RuntimeError("The AI writer is busy right now (free tier limit). Try again in a minute.") from e
+    text = r.text or ""
+    if not text.strip():
+        reason = getattr((r.candidates or [None])[0], "finish_reason", "")
+        raise RuntimeError("The AI writer ran out of room. Try again." if str(reason).endswith("MAX_TOKENS")
+                           else "The AI writer declined this one.")
+    return schema.model_validate_json(text)
 
 
 # ----------------------------------------------------------------------------- the resume's shape
@@ -369,6 +471,12 @@ _LEADS = (r"with|of|across|over|and|by|to|for|in|on|than|under|from|about|nearly
           r"increased|achieved|trained|led|mentored|delivered|launched|shipped|top|ranked|scored")
 
 
+# First halves of compound words resumes use ("company-wide", "end-to-end"): a line-end hyphen after one is real.
+_HYPHEN_HEADS = {"company", "cross", "full", "real", "end", "high", "low", "multi", "self", "well", "long", "short",
+                 "user", "client", "server", "open", "data", "role", "page", "file", "time", "event", "test", "front",
+                 "back", "state", "rule", "team", "world", "large", "small", "zero", "near", "fault", "first", "third"}
+
+
 def clean_pdf_text(text: str) -> str:
     """Undo what PDF text extraction does to resumes: words split by kerning ("F ull-Stack"), bullets glued to
     their first word, numbers glued to the words around them ("with3 levels", "30+responsive"), lines broken
@@ -378,6 +486,8 @@ def clean_pdf_text(text: str) -> str:
     t = re.sub(r"([•●▪◦‣])(?=\S)", r"\1 ", t)                               # "•Built" -> "• Built"
     t = re.sub(rf"\b({_LEADS})(\d)", r"\1 \2", t, flags=re.I)                     # "with3" -> "with 3"
     t = re.sub(r"(\d(?:[+×%]|x(?=[a-z]{3})))([a-z]{3,})", r"\1 \2", t)            # "30+responsive" -> "30+ responsive"
+    t = re.sub(r"\b([a-z]{3,}[a-z)])\.(\d)", r"\1. \2", t)                        # "applications.250+" -> "applications. 250+"
+    words = collections.Counter(re.findall(r"[a-z]{3,}", t.lower()))
     lines, out = t.split("\n"), []
     for l in lines:
         s = l.strip()
@@ -387,7 +497,12 @@ def clean_pdf_text(text: str) -> str:
         prev = out[-1] if out else ""
         bullet_line = bool(re.match(r"^[•●▪◦‣\-*–]\s", s))
         if prev and prev.endswith("-") and not prev.endswith(" -") and re.match(r"[a-z]", s):
-            out[-1] = prev[:-1] + s                                                 # "compo-" + "nents"
+            # A line-end hyphen is either the typesetter's ("compo-" + "nents") or the word's own ("company-" +
+            # "listing"). It's the word's own when the part before it is a word the resume uses elsewhere.
+            head = re.search(r"([A-Za-z]+)-$", prev)
+            w = head.group(1).lower() if head else ""
+            real = bool(w) and (words[w] >= 2 or w in _HYPHEN_HEADS)
+            out[-1] = (prev + s) if real else (prev[:-1] + s)
         elif (prev and not bullet_line and re.match(r"[a-z(]", s) and not _section_of(s)
               and not prev.rstrip().endswith((".", ":")) and len(prev) > 40):
             out[-1] = prev + " " + s                                                # a sentence that wrapped
@@ -697,22 +812,31 @@ Then:
 - cities: Indian cities the resume mentions for the person (where they live or worked), as plain names."""
 
 
-def understand(text: str) -> dict:
-    """Read an uploaded resume. Returns {"resume": builder JSON, "titles", "yoe", "note", "cities", "skills", "ai"}."""
+def understand(text: str, pdf: bytes | None = None) -> dict:
+    """Read an uploaded resume. Returns {"resume": builder JSON, "titles", "yoe", "note", "cities", "skills", "ai"},
+    plus "text" when the AI read it: the resume as plain text from the AI's own reading of the file, which has none of
+    PDF extraction's glued words ("withEmail on Acidto") and is what scoring and the writer then use."""
     if ai_enabled():
         try:
-            r = _anthropic().beta.messages.parse(
-                model=READ_MODEL, max_tokens=16000, output_config={"effort": "low"}, system=READ_SYSTEM,
-                messages=[{"role": "user", "content": f"<resume>\n{text[:24000]}\n</resume>"}], output_format=Understood,
-                **_fallback(READ_MODEL))
-            if r.stop_reason != "refusal" and r.parsed_output is not None:
-                u = r.parsed_output.model_dump()
-                doc = u["resume"]
-                skills = extract_skills(text)
-                return {"resume": to_builder(doc), "titles": [t.strip() for t in u["suggested_titles"] if t.strip()][:6]
-                        or suggest_titles(doc, skills), "yoe": max(0.0, min(40.0, float(u["years_experience"] or 0))),
-                        "note": u["experience_note"].strip(), "cities": [c for c in u["cities"] if c][:4],
-                        "skills": sorted(skills), "ai": True}
+            if pdf:  # the file itself: the AI reads the layout, not the broken text PDF extraction gives
+                blocks = [("pdf", pdf), "Read the attached resume. Its text as extracted from the PDF follows for "
+                          "reference; it can have glued or split words, so where they differ, trust the PDF.\n"
+                          f"<extracted_text>\n{text[:24000]}\n</extracted_text>"]
+            else:
+                blocks = [f"<resume>\n{text[:24000]}\n</resume>"]
+            u = _ask("read", READ_SYSTEM, blocks, Understood).model_dump()
+            doc = u["resume"]
+            read = to_text(doc)
+            # Use the AI's reading as the resume's text when it kept substantially all of it.
+            text_out = read if len(read.split()) >= 0.75 * len(text.split()) else None
+            skills = extract_skills(text_out or text)
+            out = {"resume": to_builder(doc), "titles": [t.strip() for t in u["suggested_titles"] if t.strip()][:6]
+                   or suggest_titles(doc, skills), "yoe": max(0.0, min(40.0, float(u["years_experience"] or 0))),
+                   "note": u["experience_note"].strip(), "cities": [c for c in u["cities"] if c][:4],
+                   "skills": sorted(skills), "ai": True}
+            if text_out:
+                out["text"] = text_out
+            return out
         except Exception as e:  # any API problem: the rule-based read still gets them to their jobs
             log(f"resume read failed: {e!r}")
     doc = rule_read(text)
@@ -810,20 +934,9 @@ def write_pass(stage: str, original_text: str, base: dict, job, jd: str, allowed
     if draft is not None:
         task += (f"\n\n<current_draft>\n{json.dumps(from_builder(draft), ensure_ascii=False)}\n</current_draft>"
                  "\n\n<checks>\n" + ("\n".join(f"- {c}" for c in checks) or "- No rule-based problems found.") + "\n</checks>")
-    r = _anthropic().beta.messages.parse(
-        model=WRITE_MODEL, max_tokens=16000, output_config={"effort": WRITE_EFFORT},
-        system=[{"type": "text", "text": WRITE_SYSTEM}],
-        messages=[{"role": "user", "content": [
-            # The same for all four passes, so passes 2-4 read it from the prompt cache.
-            {"type": "text", "text": _context(original_text, base, job, jd, allowed, have, missing),
-             "cache_control": {"type": "ephemeral"}},
-            {"type": "text", "text": task}]}],
-        output_format=FinalPass if final else Pass, **_fallback(WRITE_MODEL))
-    if r.stop_reason == "refusal" or r.parsed_output is None:
-        raise RuntimeError("The AI writer declined this one.")
-    if r.stop_reason == "max_tokens":
-        raise RuntimeError("The AI writer ran out of room. Try again.")
-    out = r.parsed_output.model_dump()
+    # The context block is the same for all four passes, so with Claude passes 2-4 read it from the prompt cache.
+    out = _ask("write", WRITE_SYSTEM, [_context(original_text, base, job, jd, allowed, have, missing), task],
+               FinalPass if final else Pass).model_dump()
     out["resume"] = to_builder(out["resume"])
     return out
 
@@ -847,17 +960,8 @@ def fit_pass(direction: str, lines: int, original_text: str, base: dict, job, jd
     """One more pass to make the resume fill exactly one page: trim it or add to it from the original."""
     task = FIT_TASKS[direction].format(n=max(1, lines)) + (
         f"\n\n<current_draft>\n{json.dumps(from_builder(draft), ensure_ascii=False)}\n</current_draft>")
-    r = _anthropic().beta.messages.parse(
-        model=WRITE_MODEL, max_tokens=16000, output_config={"effort": WRITE_EFFORT},
-        system=[{"type": "text", "text": WRITE_SYSTEM}],
-        messages=[{"role": "user", "content": [
-            {"type": "text", "text": _context(original_text, base, job, jd, allowed, have, missing),
-             "cache_control": {"type": "ephemeral"}},
-            {"type": "text", "text": task}]}],
-        output_format=Pass, **_fallback(WRITE_MODEL))
-    if r.stop_reason == "refusal" or r.parsed_output is None:
-        raise RuntimeError("The AI writer declined this one.")
-    out = r.parsed_output.model_dump()
+    out = _ask("write", WRITE_SYSTEM, [_context(original_text, base, job, jd, allowed, have, missing), task],
+               Pass).model_dump()
     out["resume"] = to_builder(out["resume"])
     return out
 

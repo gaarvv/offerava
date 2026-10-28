@@ -8,7 +8,7 @@
 .tex-page{width:210mm;min-height:297mm;box-sizing:border-box;padding:.5in;background:#fff;color:#000;text-align:left;
   font-family:"CMU Serif","Latin Modern Roman","Computer Modern Serif",Georgia,serif;font-size:10.95pt;line-height:var(--fit-lh,1.22);
   font-kerning:normal;font-variant-ligatures:common-ligatures;text-rendering:optimizeLegibility;-webkit-font-smoothing:antialiased;
-  overflow-wrap:break-word;position:relative}
+  overflow-wrap:break-word;position:relative;text-wrap:pretty}  /* pretty: no one-word last lines where the browser can avoid them */
 .tex-page *{box-sizing:border-box}
 .tex-body{position:relative;zoom:var(--fit-z,1)}  /* --fit-*: TeX.fit()'s spacing dial, so one page is exactly full */
 .tex-page a{color:inherit;text-decoration:none}
@@ -52,7 +52,7 @@ ol.tex-list>li::before{content:none!important}
 .tex-list.d0:not(.nolabel)>li+li{margin-top:calc((var(--fit-gap,1) - 1) * 3pt)}
 .tex-list.d1{margin:calc(1.5pt * var(--fit-gap,1)) 0 calc(3.5pt * var(--fit-gap,1));padding-left:1.62em}
 .tex-list.d1>li+li{margin-top:calc(.6pt * var(--fit-gap,1))}
-.tex-list.d1>li.custom{margin-left:-1.05em}  /* \item[] sub-heading (a project inside a job): sits where the bullets start */
+.tex-list.d1>li.custom{margin-left:-1.62em}  /* \item[] sub-heading (a project inside a job): lines up with the job title */
 .tex-list.d1>li.custom:not(:first-child){margin-top:calc(2.5pt * var(--fit-gap,1))}
 .tex-list.d0>li>.tex-list.d1:last-child{margin-bottom:calc(4pt * var(--fit-gap,1))}
 

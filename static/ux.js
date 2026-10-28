@@ -66,7 +66,6 @@ const nav = $('#nav');
 const searchBtn = Object.assign(document.createElement('button'), { className: 'nav-search', innerHTML: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="7" cy="7" r="5"/><path d="m11 11 3.5 3.5"/></svg> <span>Search</span> <span class="kbd">Ctrl K</span>', onclick: openPalette });
 searchBtn.setAttribute('aria-label', 'Search');
 nav.insertBefore(searchBtn, $('#navCta'));
-searchBtn.style.marginLeft = 'auto'; $('#navCta').style.marginLeft = '0';
 
 /* ------------------------------------------------ skill roadmap */
 const q = encodeURIComponent;

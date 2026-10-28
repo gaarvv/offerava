@@ -80,3 +80,7 @@ Google Search Console. See `GROWTH.md` for getting your first users.
   reselling that data is the kind of use they enforce against. Greenhouse/Lever/Ashby and the
   remote boards are public APIs meant for this. Add more companies in `config.json`.
 - Run a single uvicorn worker: the job pool, scheduler and rate limiter live in process memory.
+- The AI resume writer uses Claude when `ANTHROPIC_API_KEY` is set, else Gemini when `GEMINI_API_KEY` is set
+  (the free tier, for testing; Google may use free-tier prompts to improve its models), else the rule-based
+  reader and `quick_tailor`. `AI_PROVIDER=anthropic|gemini` forces one. `/api/config` shows `"writer": true`
+  when one is active.

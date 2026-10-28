@@ -67,18 +67,44 @@ function renderNav() {
   const links = me
     ? [...APP_LINKS.slice(0, 4), ['#/companies', 'Companies'], ['#/billing', 'Pricing'], ['#/settings', 'Account'], ...(me.admin ? [['#/admin', 'Dashboard']] : [])]
     : [['#/#how', 'How it works'], ['#/jobs', 'My jobs'], ['#/#pricing', 'Pricing'], ['#/#faq', 'Questions']];
-  $('#navLinks').innerHTML = links.map(([h, t]) => `<a href="${h}" class="${route === h ? 'on' : ''}">${t}</a>`).join('');
+  const link = ([h, t]) => `<a href="${h}" class="${route === h ? 'on' : ''}"${route === h ? ' aria-current="page"' : ''}>${t}</a>`;
+  $('#nav').classList.toggle('user', !!me);
+  $('#navLinks').innerHTML = links.map(link).join('');
   $('#navCta').innerHTML = me
     ? `${me.pro ? '<span class="pro-pill">PRO</span>' : '<a class="btn sm primary" href="#/billing">Go Pro</a>'}
-       <button class="btn sm ghost" id="logout">Log out</button>`
-    : `<button class="btn sm ghost" data-auth="login">Log in</button><a class="btn sm primary" href="#/start"><span class="cta-long">Start with my resume</span><span class="cta-short">Upload resume</span></a>`;
+       <button class="btn sm ghost nav-account" id="logout">Log out</button>`
+    : `<button class="btn sm ghost nav-account" data-auth="login">Log in</button><a class="btn sm primary" href="#/start"><span class="cta-long">Start with my resume</span><span class="cta-short">Upload resume</span></a>`;
   $('#logout')?.addEventListener('click', logout);
-  // Phones: the top links don't fit, so signed-in users get a bottom tab bar instead.
+  // Where the top links don't fit, they move into the Menu sheet, with Log in / Log out at the end.
+  $('#navSheet').innerHTML = links.map(link).join('') +
+    (me ? '<button type="button" id="logout3">Log out</button>' : '<button type="button" data-auth="login">Log in</button>');
+  $('#logout3')?.addEventListener('click', logout);
+  closeMenu();
+  // Phones: signed-in users also get a bottom tab bar for the screens they use most.
   const bar = $('#tabbar');
   bar.hidden = !me;
-  bar.innerHTML = me ? APP_LINKS.map(([h, t]) => `<a href="${h}" class="${route === h ? 'on' : ''}"${route === h ? ' aria-current="page"' : ''}>${t}</a>`).join('') : '';
+  bar.innerHTML = me ? APP_LINKS.filter(([h]) => h !== '#/billing').map(link).join('') : '';
   document.body.classList.toggle('has-tabbar', !!me);
 }
+function closeMenu(focus = false) {
+  const b = $('#navMenu');
+  if (b.getAttribute('aria-expanded') !== 'true') return;
+  b.setAttribute('aria-expanded', 'false'); b.textContent = 'Menu';
+  $('#navSheet').hidden = true;
+  if (focus) b.focus();
+}
+$('#navMenu').addEventListener('click', () => {
+  const b = $('#navMenu'), open = b.getAttribute('aria-expanded') !== 'true';
+  if (!open) return closeMenu();
+  b.setAttribute('aria-expanded', 'true'); b.textContent = 'Close';
+  $('#navSheet').hidden = false;
+  $('#navSheet a, #navSheet button')?.focus();
+});
+$('#navSheet').addEventListener('click', e => { if (e.target.closest('a,button')) closeMenu(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeMenu(true); });
+document.addEventListener('pointerdown', e => { if (!e.target.closest('#nav')) closeMenu(); });
+let navW = innerWidth;  // phones fire resize when the address bar hides; only a real width change closes the menu
+addEventListener('resize', () => { if (innerWidth !== navW) { navW = innerWidth; closeMenu(); } });
 document.addEventListener('click', e => {
   const a = e.target.closest('[data-auth]');
   if (a) { e.preventDefault(); openAuth(a.dataset.auth); return; }
@@ -398,7 +424,7 @@ async function renderLanding() {
 
   <section class="lp-sec" id="pricing"><div class="wrap">
     <div class="lp-head"><h2>Free to search. ₹99 when you’re applying hard.</h2>
-      <p>Free accounts get ${free} AI resumes a day, reset at midnight. Pro writes up to ${pro} a day. One-time UPI payment; nothing renews.</p></div>
+      <p>Free accounts get ${free} AI resumes a day, reset at midnight. Pro writes up to ${pro} a day. ${state.plans.mode === 'upi' ? 'One-time UPI payment' : 'One-time payment by UPI, card or net banking through Razorpay'}; nothing renews.</p></div>
     ${pricingHTML()}
   </div></section>
 

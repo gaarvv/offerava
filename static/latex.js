@@ -724,7 +724,9 @@
       '\\begin{center}',
       `    \\textbf{\\Huge \\scshape ${esc(b.name) || 'Your Name'}} \\\\ \\vspace{1pt}`);
     if ((b.role || '').trim()) out.push(`    \\small ${esc(b.role)} \\\\ \\vspace{1pt}`);
-    if (contact.length) out.push(`    \\small ${contact.map(linkTeX).join(' $|$ ')}`);
+    // The contact line stays one line: a long one is set a size smaller rather than wrapping a link onto its own line
+    const contactLen = contact.map(c => c.replace(/^https?:\/\/(www\.)?/i, '')).join(' | ').length;
+    if (contact.length) out.push(`    ${contactLen > 108 ? '\\footnotesize' : '\\small'} ${contact.map(linkTeX).join(' $|$ ')}`);
     out.push('\\end{center}', '');
 
     const has = (arr, ...ks) => (arr || []).filter(x => ks.some(k => (x[k] || '').trim()));
@@ -752,7 +754,13 @@
     if (proj.length) {
       out.push('%-----------PROJECTS-----------', '\\section{Projects}', '    \\resumeSubHeadingListStart');
       for (const p of proj) {
-        const head = `\\textbf{${esc(p.name)}}${(p.stack || '').trim() ? ` $|$ \\emph{${esc(p.stack)}}` : ''}`;
+        // One line per heading: the stack loses its last items (they're in Technical Skills) until name, stack and
+        // link fit about one line, keeping at least two.
+        const shownLink = (p.link || '').replace(/^https?:\/\/(www\.)?/i, '');
+        let stack = (p.stack || '').split(/\s*,\s*/).filter(Boolean);
+        const width = () => p.name.length * 1.15 + stack.join(', ').length + shownLink.length + 4;  // bold is wider
+        while (stack.length > 2 && width() > 90) stack.pop();
+        const head = `\\textbf{${esc(p.name)}}${stack.length ? ` $|$ \\emph{${esc(stack.join(', '))}}` : ''}`;
         out.push('      \\resumeProjectHeading', `          {${head}}{${p.link ? linkTeX(p.link) : ''}}`, ...items(p.bullets));
       }
       out.push('    \\resumeSubHeadingListEnd', '');

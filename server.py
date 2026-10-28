@@ -725,7 +725,12 @@ async def profile_resume(request: Request, response: Response, file: UploadFile 
     """Step one for everyone: upload a resume; we read it and suggest titles, experience and cities."""
     _rate_limit(f"upload:{request.client.host if request.client else ''}", limit=12, window=600)
     text = await _read_upload(file)
-    u = resumeai.understand(text)
+    pdf = None
+    if (file.filename or "").lower().endswith(".pdf"):  # the AI reads the file itself, which extraction mangles
+        await file.seek(0)
+        pdf = await file.read(MAX_UPLOAD + 1)
+    u = resumeai.understand(text, pdf)
+    text = u.pop("text", None) or text  # the AI's clean reading, when it has one, is the resume's text from here on
     parsed = json.dumps(u)
     a = _actor(request, response, create=True)
     if a.kind == "user":
