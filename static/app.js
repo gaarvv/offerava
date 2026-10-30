@@ -43,12 +43,16 @@ async function api(path, opts = {}) {
   return data;
 }
 
-const state = { me: null, plans: null, matches: null, stats: null };
+// The server puts the public config and the logged-out plans in the page (OO_BOOT), so the landing page can draw
+// itself without waiting on the API.
+const BOOT = window.OO_BOOT || {};
+const state = { me: null, plans: BOOT.plans || null, config: BOOT.config || null, matches: null, stats: null };
 
 async function loadMe() {
   const was = state.me?.email;
   try { state.me = await api('/api/me'); } catch { state.me = null; }
   if (state.me?.email !== was) state.plans = null;  // payment mode can differ per account (reviewer test checkout)
+  store.set('oo.in', !!state.me);  // next visit: a signed-in user waits for their account instead of seeing the landing first
   renderNav();
 }
 
@@ -135,6 +139,7 @@ function reveals(root = document) {
   revealIO ??= new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('in'); revealIO.unobserve(e.target); } }), { threshold: .15 });
   els.forEach(e => revealIO.observe(e));
 }
+let stopLandingFX = () => {};  // the landing page's scroll motion (scrollfx.js), stopped when the page is left
 
 /* ------------------------------------------------------------------ auth modal */
 function openModal(html, focus = true, wide = false) {
@@ -234,7 +239,7 @@ const COMPARE = () => [
 async function loadPlans() {
   if (!state.plans) {
     [state.plans] = await Promise.all([api('/api/plans').catch(() => ({ plans: [], mode: 'disabled', limits: {} })), loadCoupon()]);
-  }
+  } else if (state.coupon === undefined) await loadCoupon();  // plans came with the page; a shared code still applies
   return state.plans;
 }
 
@@ -325,7 +330,7 @@ const LP_RESUME = {  // a fictional sample for the landing page (marked as one t
    3. How it works: four steps, each shown as the screen you'd see.
    4. It doesn't make things up (the rules every version passes).
    5. The score, part by part.  6. The LaTeX page you send.  7. Price, 8. questions, 9. close. */
-const LP_SAMPLE = {  // a sample rewrite for the hero, marked as a sample on the page; every fact on the "after" side is in the "before"
+const LP_SAMPLE = {  // a sample rewrite for the landing page, marked as a sample on the page; every fact on the "after" side is in the "before"
   job: 'Frontend Engineer', company: 'A fintech company', where: 'Bengaluru · Hybrid', before: 58, after: 86,
   lines: [
     ['B.Tech IT student who likes building web apps', 'Frontend Engineer · React.js, TypeScript, REST APIs'],
@@ -336,20 +341,32 @@ const LP_SAMPLE = {  // a sample rewrite for the hero, marked as a sample on the
   have: ['React.js', 'TypeScript', 'REST APIs'], missing: ['Jest'],
 };
 
+const ctaFor = p => p?.search ? ['#/jobs', 'See my jobs'] : p?.resume ? ['#/start', 'Finish my search'] : ['#/start', 'Start with my resume'];
+
 async function renderLanding() {
   Scene.setMode('landing');
-  const [cfg, p] = await Promise.all([loadConfig(), loadProfile(), loadPlans()]);
-  const cta = p?.search ? ['#/jobs', 'See my jobs'] : p?.resume ? ['#/start', 'Finish my search'] : ['#/start', 'Start with my resume'];
+  // Config and plans come with the page (OO_BOOT), so nothing here waits on the network. The visitor's own profile
+  // only changes the buttons' wording, so it's filled in when it arrives; until then, last visit's wording.
+  const cfg = await loadConfig();
+  if (!state.plans) await loadPlans();
+  const cta = state.profile ? ctaFor(state.profile) : store.get('oo.cta', ctaFor(null));
   const free = cfg.limits?.free_ai ?? 3, pro = cfg.limits?.pro_ai ?? 25;
   const S = LP_SAMPLE;
   view.innerHTML = `
-  <section class="lp-hero"><div class="wrap lp-hero-grid">
+  <section class="lp-hero"><div class="lp-bubbles" aria-hidden="true"></div><div class="wrap lp-hero-grid">
     <div class="lp-copy">
       <h1>A new resume for every job</h1>
       <p class="lp-lead">Upload your resume once. OfferOrbit finds jobs that fit you, scores your resume against each one, and rewrites it for the job you pick, using only what’s already true about you.</p>
-      <div class="lp-ctas"><a class="btn primary lg" href="${cta[0]}">${cta[1]}</a><a class="btn lg ghost" href="#/#how">How it works</a></div>
+      <div class="lp-ctas"><a class="btn primary lg" href="${cta[0]}" data-cta>${cta[1]}</a><a class="btn lg ghost" href="#/#how">How it works</a></div>
       <p class="lp-note">Search and scores are free, no account needed. A free account gets ${free} AI resumes a day.</p>
     </div>
+    <div class="lp-orbit"></div>
+    <p class="lp-orbit-note">The big bubble is your resume. The small ones in orbit are openings we found.</p>
+  </div></section>
+
+  <section class="lp-band"><div class="wrap"><p>Jobs come from <b>${esc(sourcesLine(cfg))}</b>, searched the moment you ask. Every listing links to the original posting, and you apply there.</p></div></section>
+
+  <section class="lp-sec" id="sample"><div class="wrap lp-split lp-split-rev">
     <figure class="lp-demo" aria-label="A sample: one job, the resume before and after the rewrite">
       <div class="demo-job">${logoHTML(S.company)}<div><b>${esc(S.job)}</b><span>${esc(S.company)} · ${esc(S.where)}</span></div></div>
       ${duoHTML(S.before, S.after, 'Rewritten for this job')}
@@ -357,9 +374,11 @@ async function renderLanding() {
       <p class="demo-kw">Named: ${S.have.map(k => `<span class="chip">${esc(k)}</span>`).join(' ')} Not added, because the resume doesn’t show it: <span class="chip miss">${esc(S.missing[0])}</span></p>
       <figcaption>A sample job and resume, to show how a rewrite reads. The numbers on the right are the ones on the left.</figcaption>
     </figure>
+    <div class="lp-text">
+      <h2>Pick one, get a resume for it</h2>
+      <p>Every new line says what the old one said, in the words this posting uses. That alone takes this resume from ${S.before} to ${S.after} for this job, without a single new claim.</p>
+    </div>
   </div></section>
-
-  <section class="lp-band"><div class="wrap"><p>Jobs come from <b>${esc(sourcesLine(cfg))}</b>, searched the moment you ask. Every listing links to the original posting, and you apply there.</p></div></section>
 
   <section class="lp-sec" id="how"><div class="wrap">
     <h2 class="lp-h2">From your resume to a tailored PDF</h2>
@@ -425,7 +444,7 @@ async function renderLanding() {
   <section class="lp-sec" id="pricing"><div class="wrap">
     <div class="lp-head"><h2>Free to search. ₹99 when you’re applying hard.</h2>
       <p>Free accounts get ${free} AI resumes a day, reset at midnight. Pro writes up to ${pro} a day. ${state.plans.mode === 'upi' ? 'One-time UPI payment' : 'One-time payment by UPI, card or net banking through Razorpay'}; nothing renews.</p></div>
-    ${pricingHTML()}
+    <div class="lp-plans">${pricingHTML()}</div>
   </div></section>
 
   <section class="lp-sec" id="faq"><div class="wrap lp-faq-grid">
@@ -436,19 +455,41 @@ async function renderLanding() {
   <section class="lp-close"><div class="wrap">
     <h2>Your next application, written for the job</h2>
     <p>Upload your resume and see today’s openings scored against it. The first AI resume is a free account away.</p>
-    <a class="btn primary lg" href="${cta[0]}">${cta[1]}</a>
+    <a class="btn primary lg" href="${cta[0]}" data-cta>${cta[1]}</a>
   </div></section>`;
 
-  $$('[data-plan]').forEach(b => b.onclick = () => state.me ? checkout(b.dataset.plan) : openAuth('signup'));
+  const bindPlans = () => $$('[data-plan]').forEach(b => b.onclick = () => state.me ? checkout(b.dataset.plan) : openAuth('signup'));
+  bindPlans();
   reveals();
+  stopLandingFX(); stopLandingFX = () => {};
+  const hero = $('.lp-hero'), sample = api('/api/sample').catch(() => null);
+  loadProfile().then(p => {  // a returning visitor's buttons pick up where they left off
+    const [href, label] = ctaFor(p);
+    store.set('oo.cta', [href, label]);
+    $$('[data-cta]').forEach(a => { a.href = href; a.textContent = label; });
+  });
+  if (state.coupon === undefined) loadPlans().then(() => {  // a code from a shared link: show its prices
+    const plans = $('.lp-plans');
+    if (!state.coupon || !plans?.isConnected) return;
+    plans.innerHTML = pricingHTML(); bindPlans(); reveals();
+  });
   const clip = $('.lp-texclip'), texScale = $('.lp-texscale');  // the A4 page, scaled to its column
   const fitTex = () => { if (clip.isConnected) texScale.style.transform = `scale(${clip.clientWidth / 794})`; };
-  new ResizeObserver(fitTex).observe(clip); fitTex();
+  new ResizeObserver(fitTex).observe(clip);
   texFonts().then(() => {  // the sample fills its page exactly, the same way every AI resume does
     if (!clip.isConnected) return;
     const src = TeX.fromResume(LP_RESUME);
     texScale.innerHTML = TeX.page(src, TeX.fit(src)); fitTex();
   });
+
+  // The scroll motion and the bubbles take a few hundred ms to set up on a phone, so the hero's words paint first.
+  // The router waits for this before scrolling to an anchor, since the motion reshapes "How it works".
+  await new Promise(ok => requestAnimationFrame(() => setTimeout(ok)));
+  if (!hero.isConnected) return;
+  const fx = window.ScrollFX?.landing(view) || (() => {}), bubbles = window.Bubbles?.mount(hero);
+  stopLandingFX = () => { fx(); bubbles?.stop(); };
+  // The small bubbles carry the names of real openings; short titles only, so the labels stay small.
+  sample.then(r => { if (r && hero.isConnected) bubbles?.tags(r.jobs.filter(j => j.title.length <= 28)); });
 }
 
 function planCard(p, yes, no = [], tag = '', sub = '') {
@@ -1239,9 +1280,9 @@ async function renderBuilder() {
 
   const form = $('#form');
   const sec = (title, body, open = true) => `<details class="sec" ${open ? 'open' : ''}><summary>${title}</summary><div class="body">${body}</div></details>`;
-  const fld = (path, label, v, opts = {}) => `<div class="field"><label>${label}</label>${opts.area
-    ? `<textarea class="input" data-p="${path}" rows="${opts.rows || 4}" placeholder="${esc(opts.ph || '')}">${esc(v)}</textarea>`
-    : `<input class="input" data-p="${path}" value="${esc(v)}" placeholder="${esc(opts.ph || '')}">`}</div>`;
+  const fld = (path, label, v, opts = {}) => `<div class="field"><label for="bf-${path}">${label}</label>${opts.area
+    ? `<textarea class="input" id="bf-${path}" data-p="${path}" rows="${opts.rows || 4}" placeholder="${esc(opts.ph || '')}">${esc(v)}</textarea>`
+    : `<input class="input" id="bf-${path}" data-p="${path}" value="${esc(v)}" placeholder="${esc(opts.ph || '')}">`}</div>`;
   const listSec = (key, title, fields, addLabel) => sec(title,
     R[key].map((it, i) => `<div class="item"><div class="item-head">#${i + 1}
       <button type="button" class="icon-btn" data-up="${key}:${i}" title="Move up" aria-label="Move up">↑</button>
@@ -2265,6 +2306,7 @@ async function route() {
   view.onkeydown = view.onchange = view.onfocusout = view.onclick = null;  // page-level handlers belong to the page being left
   $('#detail')?.classList.remove('open');
   if (base === '#/matches') { location.replace('#/jobs'); return; }  // the old results page
+  if (PUBLIC[base] || PRIVATE[base]) { stopLandingFX(); stopLandingFX = () => {}; }
   if (PUBLIC[base]) { scrollTo(0, 0); return PUBLIC[base](new URLSearchParams(qs)); }
   if (PRIVATE[base]) {
     if (!state.me) { location.hash = '#/'; openAuth('login', false, { next: h }); return; }
@@ -2277,9 +2319,13 @@ async function route() {
 addEventListener('hashchange', route);
 
 (async () => {
-  await Promise.all([loadMe(), loadConfig()]);
+  // A visitor who isn't signed in sees the landing page straight away; the account check runs alongside it.
+  const h = location.hash || '#/', early = (h === '#/' || h.startsWith('#/#')) && !store.get('oo.in', false);
+  const ready = Promise.all([loadMe(), loadConfig()]);
+  if (early) route();
+  await ready;
   if ((state.me?.orders || []).some(o => o.status === 'claimed')) watchPayments();
   if (state.me && (!location.hash || location.hash === '#/')) location.hash = '#/jobs';
-  route();
+  else if (!early) route();
 })();
 })();

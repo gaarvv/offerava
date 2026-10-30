@@ -6,7 +6,7 @@
   color-scheme:light;
   --bg:#f3f3f0; --bg2:#ffffff; --surface:#ffffff; --surface-2:#f7f7f4;
   --line:#e2e2dd; --line-2:#cbcbc4;
-  --fg:#141412; --mute:#55554e; --dim:#7d7d75;
+  --fg:#141412; --mute:#55554e; --dim:#6e6e67;
   --acc:#2342e0; --acc-ink:#1a32b8; --acc-soft:#e8ecff;
   --v:var(--acc); --c:var(--acc); --p:#b42318; --o:#b42318;
   --grad:var(--acc);
@@ -184,9 +184,10 @@ html{scroll-behavior:auto}
 /* ---------- footer ---------- */
 footer:not(.site-footer){display:none}
 .site-footer{position:relative;z-index:2;margin-top:40px;background:#fff;border-top:1px solid var(--line);padding:48px 0 0;color:var(--mute);font-size:14px}
+.view:empty+.site-footer{display:none}  /* until the first page renders, or the footer is pushed down the screen as it does */
 .sf-grid{display:grid;grid-template-columns:1.6fr 1fr 1fr 1fr;gap:32px;padding-bottom:36px}
 .sf-brand p{max-width:300px;margin:12px 0 0;line-height:1.55}
-.site-footer h4{margin:0 0 12px;font:600 12px Geist,sans-serif;letter-spacing:.1em;text-transform:uppercase;color:var(--fg)}
+.site-footer h2{margin:0 0 12px;font:600 12px Geist,sans-serif;letter-spacing:.1em;text-transform:uppercase;color:var(--fg)}
 .site-footer nav{display:grid;gap:9px;align-content:start}
 .site-footer nav a{color:var(--mute);text-decoration:none}
 .site-footer nav a:hover{color:var(--acc)}
@@ -468,12 +469,12 @@ body{font-size:16px}
 .linkish{color:var(--acc);text-underline-offset:3px}
 
 /* labels: sentence case at a readable size, never tiny tracked capitals */
-.panel h3,.jd-sec h4,.cmdk-list h4,.site-footer h4,.perk-h,.ob-step,.fix-tag,.logos-band p,.tile span,.st-dot,.proof span,.big-ring small{
+.panel h3,.jd-sec h4,.cmdk-list h4,.site-footer h2,.perk-h,.ob-step,.fix-tag,.logos-band p,.tile span,.st-dot,.proof span,.big-ring small{
   text-transform:none!important;letter-spacing:0!important}
 .panel h3{font:600 17px/1.3 Geist,Inter,sans-serif;color:var(--fg);margin:0 0 12px}
 .jd-sec h4{font:600 15px Geist,Inter,sans-serif;color:var(--fg)}
 .cmdk-list h4{font:600 13px Inter,sans-serif;color:var(--mute)}
-.site-footer h4{font:600 14px Geist,sans-serif}
+.site-footer h2{font:600 14px Geist,sans-serif}
 .perk-h{font-size:15px;font-weight:600;color:var(--fg)}
 .fix-tag{font:600 13px Inter,sans-serif;border-radius:999px;padding:3px 10px}
 .ob-step{font-size:15px;font-weight:500;color:var(--mute)}

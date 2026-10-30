@@ -310,8 +310,18 @@ def google_callback(request: Request, code: str = "", state: str = "", error: st
     return resp
 
 
+# Answers that are the same for every visitor: the CDN keeps them for 10 minutes and serves the old copy while it
+# fetches a new one, so these rarely reach the function at all.
+SHARED_CACHE = {"Cache-Control": "public, max-age=0, s-maxage=600, stale-while-revalidate=86400"}
+
+
 @app.get("/api/config")
-def public_config():
+def api_config(response: Response):
+    response.headers.update(SHARED_CACHE)
+    return public_config()
+
+
+def public_config() -> dict:
     """What the logged-out UI needs to know: sign-in options, where jobs come from, the choices on the search form."""
     return {"google": bool(GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET), "sources": livesearch.enabled_sources(),
             "companies": len({j.company for j in jobstore.pool_all() if j.source not in livesearch.LIVE_SOURCES}),
@@ -414,7 +424,12 @@ def _usage(user_id: int) -> dict:
 
 
 @app.get("/api/me")
-def me(user=Depends(current_user)):
+def me(request: Request):
+    """The signed-in account, or null. Not a 401: every logged-out visit asks, and a 401 is a console error each time."""
+    try:
+        user = current_user(request)
+    except HTTPException:
+        return None
     r = conn().execute("SELECT filename, skills, updated FROM resumes WHERE user_id=?", (user["id"],)).fetchone()
     return {
         "email": user["email"], "name": user["name"], "yoe": user["yoe"],
@@ -877,7 +892,13 @@ def _base_resume(user_id: int, res: dict) -> dict:
     if res["filename"] in BUILDER_FILES and b and not b.get("tex"):
         return {k: b.get(k) for k in ("basics", "summary", "experience", "projects", "education", "skills", "extras") if k in b}
     if res["parsed"] and res["parsed"].get("resume"):
-        return res["parsed"]["resume"]
+        if res["parsed"].get("ai"):
+            return res["parsed"]["resume"]
+        # Read by rules: read it again, so fixes to the reader reach resumes uploaded before them. Keep a name they
+        # corrected by hand.
+        base = resumeai.to_builder(resumeai.rule_read(res["text"]))
+        base["basics"]["name"] = (res["parsed"]["resume"].get("basics") or {}).get("name") or base["basics"]["name"]
+        return base
     u = resumeai.understand(res["text"])  # resumes uploaded before this was built, or LaTeX edited by hand
     conn().execute("UPDATE resumes SET parsed=? WHERE user_id=?", (json.dumps(u), user_id))
     return u["resume"]
@@ -1566,13 +1587,17 @@ def _maybe_user(request: Request):
         return None
 
 
+def _plans(email: str | None) -> dict:
+    return {"mode": payments.mode(email), "limits": {"ats_per_day": FREE_ATS_PER_DAY, "free_tailors": FREE_TAILORS,
+                                                     "free_matches": FREE_MATCHES},
+            "plans": [{"id": k, **v} for k, v in payments.PUBLIC_PLANS.items()],
+            "resume_fix_open": payments.open_services() < payments.RESUME_FIX_MAX_OPEN}
+
+
 @app.get("/api/plans")
 def plans(request: Request):
     u = _maybe_user(request)  # reviewer accounts get the Razorpay test checkout
-    return {"mode": payments.mode(u["email"] if u else None), "limits": {"ats_per_day": FREE_ATS_PER_DAY, "free_tailors": FREE_TAILORS,
-                                                                "free_matches": FREE_MATCHES},
-            "plans": [{"id": k, **v} for k, v in payments.PUBLIC_PLANS.items()],
-            "resume_fix_open": payments.open_services() < payments.RESUME_FIX_MAX_OPEN}
+    return _plans(u["email"] if u else None)
 
 
 class OrderIn(BaseModel):
@@ -1997,8 +2022,9 @@ def robots():
 
 
 @app.get("/api/sample")
-def sample():
-    """A few fresh entry-level titles for the landing page carousel (no descriptions, no URLs)."""
+def sample(response: Response):
+    """A few fresh entry-level titles for the landing page's bubbles (no descriptions, no URLs)."""
+    response.headers.update(SHARED_CACHE)
     pool = sorted(jobstore.pool(), key=lambda j: j.posted or "", reverse=True)
     out, seen = [], set()
     for j in pool:
@@ -2027,11 +2053,25 @@ def _analytics_snippet() -> str:
     return "\n".join(out)
 
 
-_INDEX = (HERE / "static" / "index.html").read_text(encoding="utf-8").replace("<!--ANALYTICS-->", _analytics_snippet())
+def _versioned(page: str) -> str:
+    """Stamp each /static/ file the page names with a hash of its contents (?v=...). vercel.json lets browsers and the
+    CDN keep stamped files for a year, and a deploy that changes a file changes its stamp. Fonts named from inside a
+    stylesheet aren't stamped but are kept for a year too: give a changed font a new file name."""
+    def stamp(m: re.Match) -> str:
+        f = HERE / "static" / m.group(1)
+        return f"{m.group(0)}?v={hashlib.md5(f.read_bytes()).hexdigest()[:10]}" if f.is_file() else m.group(0)
+    return re.sub(r"/static/([\w./-]+\.(?:js|css|woff2))(?=[\"'])", stamp, page)
+
+
+_INDEX = _versioned((HERE / "static" / "index.html").read_text(encoding="utf-8").replace("<!--ANALYTICS-->", _analytics_snippet()))
 
 
 @app.get("/{path:path}")
 def spa(path: str):
     if path.startswith("api/"):
         raise HTTPException(404)
-    return HTMLResponse(_INDEX, headers={"Cache-Control": "no-cache"})
+    # What the landing page would otherwise ask the API for before it could draw anything. Nothing here is about the
+    # visitor, so the page stays the same for everyone and the CDN can serve it (a deploy clears the CDN's copy).
+    boot = json.dumps({"config": public_config(), "plans": _plans(None)}, separators=(",", ":")).replace("<", "\\u003c")
+    page = _INDEX.replace("<!--BOOT-->", f"<script>window.OO_BOOT={boot}</script>")
+    return HTMLResponse(page, headers=SHARED_CACHE)

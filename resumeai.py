@@ -530,6 +530,27 @@ def _section_of(line: str) -> str | None:
     return None
 
 
+_JOIN = re.compile(r"\s*(?:&|\band\b|,|/|\|)\s*", re.I)
+
+
+def _headings(line: str) -> list[tuple[str, str]]:
+    """The sections a heading line names, as (key, title), so a combined heading counts too:
+    "EDUCATION & ACHIEVEMENTS" -> [("education", "Education"), ("extra", "Achievements")]. Empty if not a heading."""
+    s = line.strip().rstrip(":").strip()
+    if len(s) > 48:
+        return []
+    if k := _section_of(s):
+        return [(k, s.title())]
+    parts = [p for p in _JOIN.split(s) if p]
+    keys = [_section_of(p) for p in parts]
+    return [(k, p.title()) for k, p in zip(keys, parts)] if len(parts) > 1 and all(keys) else []
+
+
+def _edu_line(l: str) -> bool:
+    """A line that reads as education: a school, a degree or a grade ("Chandigarh University 2022 - 2026")."""
+    return bool(_SCHOOL.search(l) or _DEGREE.search(l) or _SCORE.search(l))
+
+
 def _months(a: str, b: str) -> int | None:
     def parse(s):
         s = s.strip().lower()
@@ -558,14 +579,29 @@ def rule_read(text: str) -> dict:
     lines = _norm_lines(text)
     sec, buckets = "head", {"head": [], "summary": [], "education": [], "experience": [], "projects": [], "skills": [], "extra": []}
     extra_titles: list[tuple[str, list[str]]] = []
+    other = None  # under "Education & Achievements": where its lines that aren't education go
     for l in lines:
-        k = _section_of(l)
-        if k:
-            sec = k
-            if k == "extra":
+        hs = _headings(l)
+        if hs:
+            sec, other = hs[0][0], None
+            mixed = [(k, t) for k, t in hs if k != "education"]
+            if mixed and len(mixed) < len(hs):
+                sec, other = "education", mixed[0][0]
+                if other == "extra":
+                    extra_titles.append((mixed[0][1], []))
+            elif sec == "extra":
                 extra_titles.append((l.strip().rstrip(":").title(), []))
             continue
+        if other and not _edu_line(l):
+            (extra_titles[-1][1] if other == "extra" else buckets[other]).append(l)
+            continue
         (extra_titles[-1][1] if sec == "extra" and extra_titles else buckets[sec]).append(l)
+    # A heading this reader doesn't know leaves its lines in the section above it. A school or a degree is never a
+    # skill, so lines like "Chandigarh University 2022 - 2026" go back to education.
+    stray = [l for l in buckets["skills"] if ":" not in l and "," not in l and _edu_line(l)]
+    if stray:
+        buckets["education"] += stray
+        buckets["skills"] = [l for l in buckets["skills"] if l not in stray]
 
     whole = "\n".join(lines)
     head = buckets["head"]
@@ -661,6 +697,8 @@ def rule_read(text: str) -> dict:
         parts = [p.strip(" ,|–-()") for p in re.split(r"\s+[-–—|]\s+|\s*\|\s*|,\s+(?=[A-Z])", rest) if p.strip(" ,|–-()")]
         school = next((p for p in parts if _SCHOOL.search(p)), "")
         degree = next((p for p in parts if _DEGREE.search(p) and p != school), "")
+        if not school and degree and parts.index(degree):  # "VIT Vellore, B.Tech ECE": the school leads the degree
+            school = parts[0]
         new = bool(school) or (degree and (not edu or edu[-1]["degree"]))
         if new or not edu:
             edu.append({"school": "", "degree": "", "start": "", "end": "", "score": ""})
@@ -676,14 +714,19 @@ def rule_read(text: str) -> dict:
     edu = [e for e in edu if e["school"] or e["degree"]]
     exp = exp_out
 
+    def label(s):  # "Languages: Python, SQL" -> ("Languages", " Python, SQL")
+        g, sep, rest = s.partition(":")
+        return (g.strip(), rest) if sep and len(g) < 40 else None
+    items = lambda t: [x.strip() for x in re.split(r",|;|\|", t) if x.strip()]
     sk = []
     for l in buckets["skills"]:
         s = l.strip(" •-")
-        g, sep, rest = s.partition(":")
-        if sep and len(g) < 40:
-            sk.append({"group": g.strip(), "items": [x.strip() for x in re.split(r",|;|\|", rest) if x.strip()]})
+        if lg := label(s):
+            sk.append({"group": lg[0], "items": items(lg[1])})
+        elif s and sk:  # an unlabelled line wrapped from the line above, or continues one plain list
+            sk[-1]["items"] += items(s)
         elif s:
-            sk.append({"group": "Skills", "items": [x.strip() for x in re.split(r",|;|\|", s) if x.strip()]})
+            sk.append({"group": "Skills", "items": items(s)})
     summary = " ".join(l.strip() for l in buckets["summary"])
     return {"basics": {"name": name, "role": headline, "email": email, "phone": phone_m, "location": loc, "links": links},
             "summary": summary, "experience": exp, "projects": proj_out, "education": edu, "skills": [s for s in sk if s["items"]],
@@ -826,6 +869,8 @@ def understand(text: str, pdf: bytes | None = None) -> dict:
                 blocks = [f"<resume>\n{text[:24000]}\n</resume>"]
             u = _ask("read", READ_SYSTEM, blocks, Understood).model_dump()
             doc = u["resume"]
+            if not doc.get("education"):  # education under a heading the AI didn't take for one
+                doc["education"] = rule_read(text)["education"]
             read = to_text(doc)
             # Use the AI's reading as the resume's text when it kept substantially all of it.
             text_out = read if len(read.split()) >= 0.75 * len(text.split()) else None
