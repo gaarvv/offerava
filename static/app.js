@@ -488,8 +488,8 @@ async function renderLanding() {
   if (!hero.isConnected) return;
   const fx = window.ScrollFX?.landing(view) || (() => {}), bubbles = window.Bubbles?.mount(hero);
   stopLandingFX = () => { fx(); bubbles?.stop(); };
-  // The small bubbles carry the names of real openings; short titles only, so the labels stay small.
-  sample.then(r => { if (r && hero.isConnected) bubbles?.tags(r.jobs.filter(j => j.title.length <= 28)); });
+  // The small bubbles carry the names of real openings (the server cuts their titles short enough to fit).
+  sample.then(r => { if (r && hero.isConnected) bubbles?.tags(r.jobs); });
 }
 
 function planCard(p, yes, no = [], tag = '', sub = '') {

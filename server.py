@@ -2052,9 +2052,21 @@ def robots():
     return f"User-agent: *\nAllow: /\nDisallow: /api/\nSitemap: {growth.SITE_URL}/sitemap.xml\n"
 
 
+def _short_title(t: str) -> str:
+    """A title short enough to sit inside a bubble: "GPU Verification Engineer - AI SoC Development" -> "GPU Verification
+    Engineer". Empty when it can't be made short, or reads like an internal code ("IN_Associate_Automation...")."""
+    t = re.sub(r"\s*\([^)]*\)?", "", t or "").strip()
+    if "_" in t:
+        return ""
+    if len(t) > 30:
+        t = re.split(r"\s+[-–—|]\s+|,\s+|\s+/\s+", t, maxsplit=1)[0].strip()
+    return t if 3 < len(t) <= 30 else ""
+
+
 @app.get("/api/sample")
 def sample(response: Response):
-    """A few fresh entry-level titles for the landing page's bubbles (no descriptions, no URLs)."""
+    """A few fresh entry-level openings for the landing page's bubbles, their titles cut short enough to sit inside
+    one (no descriptions, no URLs)."""
     response.headers.update(SHARED_CACHE)
     pool = sorted(jobstore.pool(), key=lambda j: j.posted or "", reverse=True)
     out, seen = [], set()
@@ -2063,8 +2075,11 @@ def sample(response: Response):
             continue
         if re.search(r"senior|lead|staff|principal|manager", j.title, re.I):
             continue
+        title = _short_title(j.title)
+        if not title:
+            continue
         seen.add(j.company)
-        out.append({"title": j.title[:60], "company": j.company[:40], "location": j.location[:40],
+        out.append({"title": title, "company": j.company[:40], "location": j.location[:40],
                     "skills": j.extra.get("skills", [])[:4]})
         if len(out) == 12:
             break
