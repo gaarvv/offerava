@@ -57,6 +57,10 @@ UTR_RX = re.compile(r"^[A-Za-z0-9]{10,30}$")
 # when an admin matches it with the bank statement. Waiting hours on a ₹49 payment loses the sale.
 PROVISIONAL_DAYS = float(os.environ.get("UPI_PROVISIONAL_DAYS", "2"))
 PROVISIONAL_OPEN_MAX = int(os.environ.get("UPI_PROVISIONAL_OPEN_MAX", "25"))  # unconfirmed early starts at once
+# Invites: someone who signs up through a friend's link and buys their first plan gets REFERRAL_DAYS more Pro, and so
+# does the friend, for up to REFERRAL_MAX buyers each. Only real payments count, so fake accounts earn nothing.
+REFERRAL_DAYS = float(os.environ.get("REFERRAL_DAYS", "7"))
+REFERRAL_MAX = int(os.environ.get("REFERRAL_MAX", "10"))
 
 
 def _creds(email: str | None = None) -> tuple[str, str] | None:
@@ -205,14 +209,37 @@ def _grant(order_id: str, payment_id: str) -> bool:
         add = days * 86400 - row["early"]  # the early start on a UPI claim is part of the plan, not extra
         until = db.execute("UPDATE users SET pro_until=(CASE WHEN pro_until > ? THEN pro_until ELSE ? END) + ? WHERE id=? "
                            "RETURNING pro_until", (now, now, add, row["user_id"])).fetchone()["pro_until"]
+        ref = _referral(db, row["user_id"], now) if row["status"] == "paid" and row["amount"] > 0 else None
+        if ref:
+            until += REFERRAL_DAYS * 86400
         db.execute("UPDATE payments SET paid_at=?, valid_until=? WHERE order_id=?", (now, until, order_id))
         db.execute("COMMIT")
         if row["status"] == "paid":
             track("purchase", user_id=row["user_id"], amount=row["amount"], utm=row["plan"])
+        if ref:
+            track("invite_paid", user_id=ref["inviter"], utm="rewarded" if ref["rewarded"] else "over_max",
+                  amount=row["amount"])
         return True
     except Exception:
         db.execute("ROLLBACK")
         raise
+
+
+def _referral(db, buyer: int, now: float) -> dict | None:
+    """Inside _grant: the first real payment of someone who signed up through an invite adds REFERRAL_DAYS to their Pro
+    and, while they're under REFERRAL_MAX, to the inviter's. Returns {"inviter", "rewarded"}, or None."""
+    r = db.execute("SELECT referred_by FROM users WHERE id=?", (buyer,)).fetchone()
+    if REFERRAL_DAYS <= 0 or not r or not r["referred_by"]:
+        return None
+    if db.execute("SELECT COUNT(*) FROM payments WHERE user_id=? AND status='paid' AND amount > 0",
+                  (buyer,)).fetchone()[0] != 1:
+        return None
+    secs = REFERRAL_DAYS * 86400
+    db.execute("UPDATE users SET pro_until=pro_until + ? WHERE id=?", (secs, buyer))  # the grant just put it past now
+    rewarded = db.execute("UPDATE users SET pro_until=(CASE WHEN pro_until > ? THEN pro_until ELSE ? END) + ?, "
+                          "ref_paid=COALESCE(ref_paid, 0) + 1 WHERE id=? AND COALESCE(ref_paid, 0) < ? RETURNING id",
+                          (now, now, secs, r["referred_by"], REFERRAL_MAX)).fetchone()
+    return {"inviter": r["referred_by"], "rewarded": bool(rewarded)}
 
 
 def verify(user_id: int, order_id: str, payment_id: str, signature: str) -> bool:

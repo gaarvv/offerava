@@ -161,6 +161,7 @@ function openAuth(kind, swap, opts = {}) {
   openModal(`
     <h2>${signup ? (opts.why === 'ai' ? 'Create a free account for your AI resume' : 'Create your free account') : 'Welcome back'}</h2>
     <p class="m">${signup ? `Free accounts get ${aiResumes(free)} a day, each written for the job you pick. Your resume and search come with you. No card needed.` : 'Log in to see your jobs and AI resumes.'}</p>
+    ${signup ? inviteNote() : ''}
     ${state.config?.google ? `${googleBtn('Continue with Google', next)}<div class="or"><span>or with email</span></div>` : ''}
     <form id="authForm">
       ${signup ? '<input class="input" name="name" placeholder="Your name" autocomplete="name">' : ''}
@@ -258,9 +259,36 @@ const couponFor = id => state.coupon && (!state.coupon.plans.length || state.cou
 const priceOf = p => { const c = couponFor(p.id); return c ? Math.round(p.amount * (100 - c.pct) / 100 / 100) * 100 : p.amount; };
 const priceHTML = p => priceOf(p) === p.amount ? inr(p.amount) : `${inr(priceOf(p))} <s class="was">${inr(p.amount)}</s>`;
 
+/* Invites: /r/<code> leaves the code in a cookie. The page says who sent it, signup records it on the server, and the
+   friend's first plan adds days for both of them (payments._referral). */
+const inviteCode = () => (document.cookie.match(/(?:^|; )oo_ref=([a-z2-9]{6})(?:;|$)/) || [])[1];
+const refDays = () => state.config?.limits?.referral_days ?? 7;
+const daysOf = d => `${d} day${d === 1 ? '' : 's'}`;
+function inviteNote() {
+  const i = state.me ? state.me.invite : state.invite;
+  if (!i) return '';
+  return `<p class="invite-note">${i.name ? esc(i.name) : 'A friend'} invited you. ${state.me ? 'We add' : 'Create a free account, and we add'} ${daysOf(i.days)} of Pro to the first plan you buy.</p>`;
+}
+
+function invitePanelHTML(r) {
+  const link = `${location.origin}/r/${r.code}`, d = daysOf(r.days);
+  const msg = `I’m using OfferOrbit to find fresher jobs and get a resume written for each one. Sign up with my link and you get ${d} of Pro free with your first plan: ${link}`;
+  const stats = r.paid >= r.max ? `${r.paid} friends bought a plan, the most we reward. Friends who join still get their ${d}.`
+    : r.joined ? `${r.joined} ${r.joined === 1 ? 'friend' : 'friends'} joined, ${r.paid} bought a plan, ${daysOf(r.paid * r.days)} added to your Pro.`
+    : 'No one has joined with your link yet.';
+  return `<section class="panel invite" id="invite" aria-labelledby="inviteH">
+    <h3 id="inviteH">Invite a friend and you both get ${d} of Pro</h3>
+    <p>When a friend signs up with your link and buys any plan, we add ${d} of Pro to theirs and ${d} to yours, for up to ${r.max} friends.</p>
+    <div class="invite-row"><label class="sr-only" for="inviteLink">Your invite link</label>
+      <input class="input" id="inviteLink" readonly value="${esc(link)}" spellcheck="false">
+      <button class="btn" type="button" id="inviteCopy">Copy link</button>
+      <a class="btn primary" href="https://wa.me/?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener">Share on WhatsApp</a></div>
+    <p class="hint">${stats}</p></section>`;
+}
+
 function pricingHTML() {
   const P = Object.fromEntries(state.plans.plans.map(p => [p.id, p]));
-  return `<div class="pricing">
+  return `${inviteNote()}<div class="pricing">
     ${planCard({ name: 'Free', amount: 0 }, FREE_FEATURES(), ['Referral messages', 'Job alerts'])}
     ${P.pro_week ? planCard(P.pro_week, PLAN_FEATURES(), [], '', 'For a quick push before a deadline') : ''}
     ${P.pro_season ? planCard(P.pro_season, ['Everything in Sprint', 'Covers a whole placement season', 'Best value per day'], [], 'Most popular') : ''}
@@ -1242,7 +1270,8 @@ function aiProgressHTML(r, busy) {
 function aiUpsell(msg, pro) {
   return `<div class="tool-empty"><p>${esc(msg)}</p>
     ${pro ? '' : `<button class="btn primary" data-act="buy" data-plan="pro_week">Get ${state.config?.limits?.pro_ai ?? 25} a day with Pro · ${planPrice('pro_week', '₹49')} for 7 days</button>
-    <p class="hint">Or come back after midnight for 3 more. <a href="#/billing" class="linkish">See all plans</a></p>`}</div>`;
+    <p class="hint">Or come back tomorrow for another. <a href="#/billing" class="linkish">See all plans</a></p>
+    <p class="hint"><a href="#/billing?invite=1" class="linkish">Invite a friend</a>: when they buy a plan, you both get ${daysOf(refDays())} of Pro.</p>`}</div>`;
 }
 
 function aiDoneHTML(r, j) {
@@ -2093,9 +2122,9 @@ async function renderVerify(q) {
 }
 
 /* ------------------------------------------------------------------ billing */
-async function renderBilling() {
+async function renderBilling(q) {
   Scene.setMode('app');
-  await loadPlans();
+  const [, invite] = await Promise.all([loadPlans(), api('/api/referral').catch(() => null)]);
   const me = state.me, until = me.pro_until ? new Date(me.pro_until * 1000) : null;
   view.innerHTML = `<div class="app wrap page-in">
     <div class="app-head"><div><h1>${me.pro ? 'You’re on <span class="grad-text">Pro</span>' : 'Go <span class="grad-text">Pro</span> while you’re applying'}</h1>
@@ -2104,6 +2133,7 @@ async function renderBilling() {
     ${state.plans.mode === 'disabled' ? `<div class="warn" style="margin-bottom:22px">Payments open very soon. Everything in the free plan works today.</div>` : ''}
     ${ordersHTML(me.orders || [])}
     ${pricingHTML()}
+    ${invite ? invitePanelHTML(invite) : ''}
     ${historyHTML(me.payments)}
     <form class="code-form" id="codeForm">${state.coupon
       ? `<span>Code <b>${esc(state.coupon.code)}</b> applied: ${state.coupon.pct}% off${state.coupon.plans.length ? ' eligible plans' : ''}.</span><button class="btn sm ghost" type="button" id="codeOff">Remove</button>`
@@ -2122,7 +2152,13 @@ async function renderBilling() {
     else $('#codeErr').textContent = c?.message || 'That code didn’t work';
   };
   $('#codeOff')?.addEventListener('click', () => { store.set('oo.code', ''); state.coupon = null; renderBilling(); });
+  $('#inviteCopy')?.addEventListener('click', async () => {
+    const f = $('#inviteLink');
+    try { await navigator.clipboard.writeText(f.value); } catch { f.select(); document.execCommand('copy'); }
+    toast('Invite link copied');
+  });
   reveals(); tiltify();
+  if (q?.has?.('invite')) $('#invite')?.scrollIntoView({ block: 'center' });
 }
 
 function ordersHTML(orders) {
@@ -2135,6 +2171,26 @@ function ordersHTML(orders) {
     : `In progress. Your rewritten resume arrives by email by ${new Date((o.created + 172800) * 1000).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}.`;
   return `<div class="panel orders"><h3>Your orders</h3>${orders.map(o => `<div class="order-row">
     <div><b>${esc(o.plan_name)}</b> · ${inr(o.amount)}</div><p class="hint">${line(o)}</p></div>`).join('')}</div>`;
+}
+
+/* On load: a visitor from an invite link hears who sent it (once), and an inviter hears when a friend's plan added days. */
+async function inviteArrived() {
+  const me = state.me;
+  if (me) {
+    const key = 'oo.refpaid.' + me.email, seen = store.get(key, 0);
+    if (me.ref_paid > seen) toast(`A friend you invited bought a plan. We added ${daysOf(refDays() * (me.ref_paid - seen))} to your Pro.`);
+    store.set(key, me.ref_paid);
+    return;
+  }
+  const code = inviteCode();
+  if (!code) return;
+  try { state.invite = await api('/api/invite/' + code); } catch { return; }
+  const plans = $('.lp-plans');
+  if (plans?.isConnected && !$('.invite-note', plans)) plans.insertAdjacentHTML('afterbegin', inviteNote());
+  if (store.get('oo.invited', '') !== code) {
+    store.set('oo.invited', code);
+    toast(`${state.invite.name || 'A friend'} invited you. Your first plan comes with ${daysOf(state.invite.days)} of Pro extra.`);
+  }
 }
 
 /* Direct UPI has no payment callback, so after someone sends their reference we check every few seconds until an
@@ -2212,7 +2268,8 @@ async function openUpi(o) {
         $('#modalCard').innerHTML = `<button class="icon-btn x" data-close aria-label="Close">✕</button><h2>You’re on Pro</h2>
           <p class="ok-note">Pro is on now: ${aiLimits().pro} AI resumes a day, with a referral message and cold email for each job.
           We match your UPI reference with our bank statement within ${d === 1 ? 'a day' : `${d} days`}, and then ${service ? 'your Resume Fix starts and the rest of your Pro days are' : 'the rest of your plan is'} added. If the reference doesn’t match a payment, these days are taken back.</p>
-          <div class="ob-actions"><a class="btn primary lg" href="#/jobs" data-close>Write a resume for a job</a></div>`;
+          <div class="ob-actions"><a class="btn primary lg" href="#/jobs" data-close>Write a resume for a job</a></div>
+          <p class="hint">Know someone else who’s job hunting? <a href="#/billing?invite=1" data-close>Invite them</a>, and you both get ${daysOf(refDays())} more when they buy.</p>`;
         if (window.confetti) confetti({ particleCount: 120, spread: 70, origin: { y: .65 } });
         if (location.hash.startsWith('#/billing')) renderBilling();
         return;
@@ -2637,6 +2694,7 @@ addEventListener('hashchange', route);
   if (early) route();
   await ready;
   if ((state.me?.orders || []).some(o => o.status === 'claimed')) watchPayments();
+  inviteArrived();
   if (state.me && (!location.hash || location.hash === '#/')) location.hash = '#/jobs';
   else if (!early) route();
 })();

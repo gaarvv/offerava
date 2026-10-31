@@ -232,6 +232,7 @@ def signup(body: SignupIn, request: Request, response: Response):
     _start_session(response, uid)
     _merge_guest(request, response, uid)
     track("signup", visitor=_visitor(request), user_id=uid)
+    _apply_invite(request, uid)
     _send_verify(uid, email)
     return {"ok": True}
 
@@ -246,6 +247,79 @@ def login(body: LoginIn, request: Request, response: Response):
     _start_session(response, row["id"])
     _merge_guest(request, response, row["id"])
     return {"ok": True}
+
+
+REF_RX = re.compile(r"[a-z2-9]{6}")
+
+
+def _apply_invite(request: Request, user_id: int) -> None:
+    """Signed up after opening a friend's /r/<code> link: remember who invited them. Both get days once they buy."""
+    code = request.cookies.get("oo_ref", "")
+    if not REF_RX.fullmatch(code):
+        return
+    row = conn().execute("SELECT id FROM users WHERE ref_code=? AND id<>?", (code, user_id)).fetchone()
+    if row:
+        conn().execute("UPDATE users SET referred_by=? WHERE id=? AND referred_by IS NULL", (row["id"], user_id))
+        track("invite_signup", user_id=user_id, utm=code)
+
+
+def _ref_code(user_id: int) -> str:
+    """The user's invite code, made on first use: 6 characters without look-alikes (no 0/o, 1/l/i)."""
+    db = conn()
+    for _ in range(5):
+        row = db.execute("SELECT ref_code FROM users WHERE id=?", (user_id,)).fetchone()
+        if row["ref_code"]:
+            return row["ref_code"]
+        code = "".join(secrets.choice("abcdefghjkmnpqrstuvwxyz23456789") for _ in range(6))
+        if not db.execute("SELECT 1 FROM users WHERE ref_code=?", (code,)).fetchone():
+            db.execute("UPDATE users SET ref_code=? WHERE id=? AND ref_code IS NULL", (code, user_id))
+    return db.execute("SELECT ref_code FROM users WHERE id=?", (user_id,)).fetchone()["ref_code"] or ""
+
+
+def _first_name(name: str | None) -> str:
+    parts = (name or "").split()
+    return parts[0][:30] if parts else ""
+
+
+def _invite_bonus(user) -> dict | None:
+    """For someone who signed up through an invite and hasn't bought yet: who invited them, and the days waiting."""
+    if not user["referred_by"] or payments.REFERRAL_DAYS <= 0:
+        return None
+    db = conn()
+    if db.execute("SELECT 1 FROM payments WHERE user_id=? AND status='paid' AND amount > 0", (user["id"],)).fetchone():
+        return None
+    row = db.execute("SELECT name FROM users WHERE id=?", (user["referred_by"],)).fetchone()
+    return {"name": _first_name(row["name"] if row else ""), "days": payments.REFERRAL_DAYS}
+
+
+@app.get("/r/{code}")
+def invite_link(code: str):
+    """A friend's invite link: keep the code for signup (30 days), then open the home page."""
+    code = code.strip().lower()
+    ok = REF_RX.fullmatch(code) and conn().execute("SELECT 1 FROM users WHERE ref_code=?", (code,)).fetchone()
+    resp = RedirectResponse("/?utm_source=invite#/" if ok else "/", status_code=302)
+    if ok:  # readable by the page, which shows who invited them; it's only a code, nothing secret
+        resp.set_cookie("oo_ref", code, max_age=30 * 86400, samesite="lax", secure=SECURE_COOKIES, path="/")
+    return resp
+
+
+@app.get("/api/invite/{code}")
+def invite_info(code: str, request: Request):
+    """Who sent this invite, for the note a visitor sees. First name only."""
+    _rate_limit(f"invite:{request.client.host if request.client else ''}", limit=30)
+    code = code.lower()
+    row = conn().execute("SELECT name FROM users WHERE ref_code=?", (code,)).fetchone() if REF_RX.fullmatch(code) else None
+    if not row:
+        raise HTTPException(404, "No such invite")
+    return {"name": _first_name(row["name"]), "days": payments.REFERRAL_DAYS}
+
+
+@app.get("/api/referral")
+def referral(user=Depends(current_user)):
+    """The account's invite code and how it's doing, for the invite panel."""
+    joined = conn().execute("SELECT COUNT(*) FROM users WHERE referred_by=?", (user["id"],)).fetchone()[0]
+    return {"code": _ref_code(user["id"]), "joined": joined, "paid": user["ref_paid"] or 0,
+            "days": payments.REFERRAL_DAYS, "max": payments.REFERRAL_MAX}
 
 
 def _google_redirect_uri() -> str:
@@ -301,6 +375,7 @@ def google_callback(request: Request, code: str = "", state: str = "", error: st
         uid = db.execute("INSERT INTO users(email, name, pw_hash, created, verified, google_sub) VALUES(?,?,?,?,?,?) "
                          "RETURNING id", (email, info.get("name", "")[:100], "google$", time.time(), 1, sub)).fetchone()[0]
         track("signup", user_id=uid, utm="google")
+        _apply_invite(request, uid)
     else:
         uid = row["id"]
         db.execute("UPDATE users SET google_sub=?, verified=1 WHERE id=?", (sub, uid))
@@ -329,7 +404,7 @@ def public_config() -> dict:
             "companies": len({j.company for j in jobstore.pool_all() if j.source not in livesearch.LIVE_SOURCES}),
             "cities": list(livesearch.CITIES),
             "experience": livesearch.EXPERIENCE, "writer": resumeai.ai_enabled(),
-            "limits": {"free_ai": FREE_AI_PER_DAY, "pro_ai": PRO_AI_PER_DAY}}
+            "limits": {"free_ai": FREE_AI_PER_DAY, "pro_ai": PRO_AI_PER_DAY, "referral_days": payments.REFERRAL_DAYS}}
 
 
 @app.post("/api/logout")
@@ -447,6 +522,7 @@ def me(request: Request):
         "features": {"email": emailer.enabled(), "ai": ai.enabled()},
         "orders": _my_orders(user["id"]),
         "payments": _my_payments(user["id"]),
+        "invite": _invite_bonus(user), "ref_paid": user["ref_paid"] or 0,
     }
 
 

@@ -72,6 +72,9 @@ MIGRATIONS = [
     ("users", "last_alert", "REAL DEFAULT 0"),
     ("users", "prefs", "TEXT"),
     ("users", "google_sub", "TEXT"),     # Google account id for "Continue with Google"
+    ("users", "ref_code", "TEXT"),       # their invite code (/r/<code>), made the first time they open the invite panel
+    ("users", "referred_by", "INTEGER"), # the user whose invite link they signed up through
+    ("users", "ref_paid", "INTEGER DEFAULT 0"),  # invited friends who bought a plan and earned them days
     ("payments", "notes", "TEXT"),          # Resume Fix intake (target role) or why Pro was gifted
     ("payments", "delivered", "REAL DEFAULT 0"),
     ("payments", "coupon", "TEXT"),
