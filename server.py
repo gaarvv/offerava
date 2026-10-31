@@ -55,7 +55,9 @@ FREE_ATS_PER_DAY = int(os.environ.get("FREE_ATS_PER_DAY", "3"))
 FREE_TAILORS = int(os.environ.get("FREE_TAILORS", "1"))       # lifetime trial of the Pro tailoring
 PRO_TAILORS_PER_DAY = int(os.environ.get("PRO_TAILORS_PER_DAY", "25"))  # cost guard
 FREE_MATCHES = int(os.environ.get("FREE_MATCHES", "10"))  # free plan: full details for the top N fitting jobs
-FREE_AI_PER_DAY = int(os.environ.get("FREE_AI_RESUMES_PER_DAY", "3"))   # AI-written resumes, reset at midnight IST
+# One free AI resume a day shows what it does; Pro is for applying in earnest. Every visitor also draws on the same
+# AI quota, so free use is what makes paying users wait (Gemini free tier).
+FREE_AI_PER_DAY = int(os.environ.get("FREE_AI_RESUMES_PER_DAY", "1"))   # AI-written resumes, reset at midnight IST
 PRO_AI_PER_DAY = int(os.environ.get("PRO_AI_RESUMES_PER_DAY", "25"))
 GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "")
 GOOGLE_CLIENT_SECRET = os.environ.get("GOOGLE_CLIENT_SECRET", "")
@@ -472,11 +474,12 @@ def _my_orders(user_id: int) -> list[dict]:
     """UPI payments waiting for approval and Resume Fix orders, so the user can see where they stand."""
     marks = ",".join("?" * len(payments.SERVICE_PLANS))
     rows = conn().execute(
-        "SELECT order_id, plan, amount, status, created, delivered, kit IS NOT NULL AS has_kit FROM payments "
+        "SELECT order_id, plan, amount, status, created, delivered, kit IS NOT NULL AS has_kit, "
+        "COALESCE(provisional, 0) > 0 AS early FROM payments "
         "WHERE user_id=? AND created>? "
         f"AND (status IN ('claimed','rejected') OR (plan IN ({marks}) AND status='paid')) ORDER BY created DESC LIMIT 5",
         (user_id, time.time() - 60 * 86400, *payments.SERVICE_PLANS))
-    return [{**dict(r), "has_kit": bool(r["has_kit"]) and bool(r["delivered"]),
+    return [{**dict(r), "has_kit": bool(r["has_kit"]) and bool(r["delivered"]), "early": bool(r["early"]),
              "plan_name": payments.PLANS.get(r["plan"], {}).get("name", r["plan"]),
              "service": r["plan"] in payments.SERVICE_PLANS} for r in rows]
 
@@ -1712,20 +1715,26 @@ def upi_claim(body: ClaimIn, user=Depends(current_user)):
     _rate_limit(f"claim:{user['id']}", limit=8)
     if err := payments.claim_upi(user["id"], body.order_id, body.utr):
         raise HTTPException(400, err)
+    early = payments.start_early(user["id"], body.order_id)  # Pro now; the rest of the plan once it's confirmed
     row = conn().execute("SELECT plan, amount, notes FROM payments WHERE order_id=?", (body.order_id,)).fetchone()
-    e = html.escape
+    e, days = html.escape, f"{payments.PROVISIONAL_DAYS:g}"
     _notify_admins(f"UPI payment to confirm: ₹{row['amount'] // 100} from {user['email']}",
                    f"<p><b>{e(user['email'])}</b> says they paid <b>₹{row['amount'] // 100}</b> for "
                    f"{e(payments.PLANS[row['plan']]['name'])}.</p><p>UTR: <b>{e(body.utr.strip().upper())}</b></p>"
                    + (f"<p>Notes: {e(row['notes'])}</p>" if row["notes"] else "")
-                   + "<p>Check your bank app for this UTR, then approve it on the dashboard.</p>"
-                   + emailer.button(f"{growth.SITE_URL}/#/admin", "Open the dashboard"))
-    return {"ok": True}
+                   + (f"<p>Pro is already on for {days} days. Approve to add the rest of the plan, or reject to take those "
+                      "days back.</p>" if early else "<p>Check your bank app for this UTR, then approve it on the dashboard.</p>")
+                   + emailer.button(f"{growth.SITE_URL}/#/admin", "Open the dashboard"),
+                   f"₹{row['amount'] // 100} UPI from {user['email']}, UTR {body.utr.strip().upper()}"
+                   + (f". Pro started for {days} days." if early else "."))
+    return {"ok": True, "pro_now": bool(early), "early_days": payments.PROVISIONAL_DAYS if early else 0}
 
 
-def _notify_admins(subject: str, body_html: str) -> None:
+def _notify_admins(subject: str, body_html: str, short: str = "") -> None:
+    """Email every admin (needs RESEND_API_KEY) and ping the Telegram chat (TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID)."""
     for addr in ADMIN_EMAILS:
         emailer.send(addr, subject, body_html)
+    growth.telegram(f"{short or subject}\nConfirm it: {growth.SITE_URL}/#/admin")
 
 
 class VerifyIn(BaseModel):
@@ -1824,6 +1833,7 @@ def admin_orders(user=Depends(current_user)):
     marks = ",".join("?" * len(payments.SERVICE_PLANS))
     rows = conn().execute(
         "SELECT p.order_id, p.plan, p.amount, p.status, p.payment_id, p.notes, p.created, p.user_id, u.email, u.name, "
+        "COALESCE(p.provisional, 0) > 0 AS early, "
         "r.filename FROM payments p JOIN users u ON u.id=p.user_id LEFT JOIN resumes r ON r.user_id=p.user_id "
         f"WHERE p.status='claimed' OR (p.plan IN ({marks}) AND p.status='paid' AND COALESCE(p.delivered, 0)=0) "
         "ORDER BY p.created", tuple(payments.SERVICE_PLANS))

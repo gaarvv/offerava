@@ -79,6 +79,7 @@ MIGRATIONS = [
     ("payments", "gateway", "TEXT"),
     ("payments", "paid_at", "REAL"),        # when it was confirmed (verify, webhook, UPI approval, coupon)
     ("payments", "valid_until", "REAL"),    # the buyer's Pro end date right after this payment, for receipts        # Razorpay key id the order was made with, or upi/demo/free
+    ("payments", "provisional", "REAL DEFAULT 0"),  # Pro seconds started on a UPI claim before an admin confirmed it
     ("resumes", "parsed", "TEXT"),          # the uploaded resume read into sections + what we understood (resumeai.py)
     ("jobs", "extra", "TEXT"),              # live-search facts from the source: work type, salary, experience range
 ]

@@ -157,10 +157,10 @@ addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#modal').hidden
 function openAuth(kind, swap, opts = {}) {
   if (kind === 'forgot') return openForgot(swap);
   const signup = kind === 'signup', next = opts.next || (location.hash.startsWith('#/jobs') ? location.hash : '#/jobs');
-  const free = state.config?.limits?.free_ai ?? 3;
+  const free = state.config?.limits?.free_ai ?? 1;
   openModal(`
     <h2>${signup ? (opts.why === 'ai' ? 'Create a free account for your AI resume' : 'Create your free account') : 'Welcome back'}</h2>
-    <p class="m">${signup ? `Free accounts get ${free} AI resumes a day, each written for the job you pick. Your resume and search come with you. No card needed.` : 'Log in to see your jobs and AI resumes.'}</p>
+    <p class="m">${signup ? `Free accounts get ${aiResumes(free)} a day, each written for the job you pick. Your resume and search come with you. No card needed.` : 'Log in to see your jobs and AI resumes.'}</p>
     ${state.config?.google ? `${googleBtn('Continue with Google', next)}<div class="or"><span>or with email</span></div>` : ''}
     <form id="authForm">
       ${signup ? '<input class="input" name="name" placeholder="Your name" autocomplete="name">' : ''}
@@ -207,7 +207,7 @@ function openForgot(swap) {
 
 /* ------------------------------------------------------------------ landing */
 const FAQ = cfg => {
-  const free = cfg?.limits?.free_ai ?? 3, pro = cfg?.limits?.pro_ai ?? 25, viaGoogle = (cfg?.sources || []).includes('JSearch');
+  const free = cfg?.limits?.free_ai ?? 1, pro = cfg?.limits?.pro_ai ?? 25, viaGoogle = (cfg?.sources || []).includes('JSearch');
   return [
   ['Where do the jobs come from?', `When you search, we look on ${sourcesLine(cfg)}. ${viaGoogle ? 'Indeed and Naukri listings come through Google Jobs.' : 'Naukri and Indeed block automated searches, so their listings only show up when the same opening is posted on one of these.'} Every listing links to the original posting, and you apply there. We keep only openings whose title matches what you asked for, in the places and the way you want to work.`],
   ['How is the score worked out?', 'It’s how well your resume reads to that one posting: the posting’s skills that are on your resume (up to 55 points), its job title on your resume (15), the experience it asks for against yours (20), and resume basics like contact details, sections, action verbs and numbers (10). Each job shows its parts.'],
@@ -215,7 +215,7 @@ const FAQ = cfg => {
   ['What does “checked three times” mean?', 'After the first draft, the resume goes through three more passes, each fed the results of rule-based checks: a recruiter-style review for relevance, a keyword and format pass for applicant tracking systems, and a fact check of every line against your original resume, with a proofread.'],
   ['Will it always be one page?', 'Yes, and a full one. We typeset every AI resume and measure it. If it runs long, the writer cuts the points this job cares least about; if it comes up short, it brings back what your original says that fits the job. Then the spacing is tuned so the text ends at the bottom margin. If your original simply has less than a page to say, we tell you what to add.'],
   ['Do I need an account?', `Not to search or see scores. AI resumes need a free account (email or Google): ${free} a day, reset at midnight India time. Your uploaded resume and search move to the account when you sign up.`],
-  ['What’s free and what’s Pro?', `Free: job search across every source, a score for every job, ${free} AI resumes a day, the LaTeX builder, the tracker and drives. Pro: up to ${pro} AI resumes a day, a referral message and cold email with each one, and an email when a new strong match is posted, for as many days as your plan says. Nothing renews by itself.`],
+  ['What’s free and what’s Pro?', `Free: job search across every source, a score for every job, ${aiResumes(free)} a day, the LaTeX builder, the tracker and drives. Pro: up to ${pro} AI resumes a day, a referral message and cold email with each one, and an email when a new strong match is posted, for as many days as your plan says. Nothing renews by itself.`],
   ['Is my resume shared with anyone?', 'No. It’s only used to find and score jobs for you and, when you ask, to write a version for a job. It is never sold or shown to employers.'],
   ['Why LaTeX?', 'Most tech resumes that get shortlisted are made in LaTeX: clean type, a tight one-page layout, and text every applicant tracking system can read. You get that without installing anything, and the .tex file opens as is on Overleaf.'],
   ['Do plans renew automatically?', 'No. Every plan is a one-time payment for a fixed period. Nothing renews, so there’s nothing to cancel.'],
@@ -223,9 +223,10 @@ const FAQ = cfg => {
   ['Which payment methods work?', 'UPI, cards, net banking and wallets via Razorpay.'],
 ]; };
 const UPI_FAQ = 'UPI from any app: Google Pay, PhonePe, Paytm or your bank’s app. Scan the QR or tap “Pay with UPI”, then enter the payment’s reference number (UTR). We confirm it within a few hours and email you.';
-const aiLimits = () => ({ free: state.config?.limits?.free_ai ?? 3, pro: state.config?.limits?.pro_ai ?? 25 });
+const aiLimits = () => ({ free: state.config?.limits?.free_ai ?? 1, pro: state.config?.limits?.pro_ai ?? 25 });
+const aiResumes = n => `${n} AI resume${n === 1 ? '' : 's'}`;
 const PLAN_FEATURES = () => [`Up to ${aiLimits().pro} AI resumes a day`, 'Referral message and cold email with each one', 'Email alerts for new strong matches', 'Everything in Free'];
-const FREE_FEATURES = () => ['Job search across every source', 'A score for every job', `${aiLimits().free} AI resumes a day`, 'LaTeX resume builder + PDF', 'Application tracker & drives'];
+const FREE_FEATURES = () => ['Job search across every source', 'A score for every job', `${aiResumes(aiLimits().free)} a day`, 'LaTeX resume builder + PDF', 'Application tracker & drives'];
 // One source for every Free vs Pro comparison on the site: [feature, free, pro].
 const COMPARE = () => [
   ['Job search: job sites and company career pages, filtered to your titles, places and experience', '✓', '✓'],
@@ -261,7 +262,7 @@ function pricingHTML() {
   const P = Object.fromEntries(state.plans.plans.map(p => [p.id, p]));
   return `<div class="pricing">
     ${planCard({ name: 'Free', amount: 0 }, FREE_FEATURES(), ['Referral messages', 'Job alerts'])}
-    ${P.pro_week ? planCard(P.pro_week, ['Everything in Free', ...PLAN_FEATURES(state.plans.limits)], [], '', 'For a quick push before a deadline') : ''}
+    ${P.pro_week ? planCard(P.pro_week, PLAN_FEATURES(), [], '', 'For a quick push before a deadline') : ''}
     ${P.pro_season ? planCard(P.pro_season, ['Everything in Sprint', 'Covers a whole placement season', 'Best value per day'], [], 'Most popular') : ''}
     ${P.pro_year ? planCard(P.pro_year, ['Everything in Sprint', 'Stay ready all year', 'For switching jobs, too']) : ''}
   </div>${resumeFixHTML()}`;
@@ -350,7 +351,7 @@ async function renderLanding() {
   const cfg = await loadConfig();
   if (!state.plans) await loadPlans();
   const cta = state.profile ? ctaFor(state.profile) : store.get('oo.cta', ctaFor(null));
-  const free = cfg.limits?.free_ai ?? 3, pro = cfg.limits?.pro_ai ?? 25;
+  const free = cfg.limits?.free_ai ?? 1, pro = cfg.limits?.pro_ai ?? 25;
   const S = LP_SAMPLE;
   view.innerHTML = `
   <section class="lp-hero"><div class="lp-bubbles" aria-hidden="true"></div><div class="wrap lp-hero-grid">
@@ -358,7 +359,7 @@ async function renderLanding() {
       <h1>A new resume for every job</h1>
       <p class="lp-lead">Upload your resume once. OfferOrbit finds jobs that fit you, scores your resume against each one, and rewrites it for the job you pick, using only what’s already true about you.</p>
       <div class="lp-ctas"><a class="btn primary lg" href="${cta[0]}" data-cta>${cta[1]}</a><a class="btn lg ghost" href="#/#how">How it works</a></div>
-      <p class="lp-note">Search and scores are free, no account needed. A free account gets ${free} AI resumes a day.</p>
+      <p class="lp-note">Search and scores are free, no account needed. A free account gets ${aiResumes(free)} a day.</p>
     </div>
     <div class="lp-orbit"></div>
     <p class="lp-orbit-note">The big bubble is your resume. The small ones in orbit are openings we found.</p>
@@ -443,7 +444,7 @@ async function renderLanding() {
 
   <section class="lp-sec" id="pricing"><div class="wrap">
     <div class="lp-head"><h2>Free to search. ₹49 when you’re applying hard.</h2>
-      <p>Free accounts get ${free} AI resumes a day, reset at midnight. Pro writes up to ${pro} a day. ${state.plans.mode === 'upi' ? 'One-time UPI payment' : 'One-time payment by UPI, card or net banking through Razorpay'}; nothing renews.</p></div>
+      <p>Free accounts get ${aiResumes(free)} a day, reset at midnight. Pro writes up to ${pro} a day. ${state.plans.mode === 'upi' ? 'One-time UPI payment' : 'One-time payment by UPI, card or net banking through Razorpay'}; nothing renews.</p></div>
     <div class="lp-plans">${pricingHTML()}</div>
   </div></section>
 
@@ -854,7 +855,7 @@ async function renderJobs(q) {
       </div>
       <div class="fpop" id="fpop" role="dialog" hidden></div>
     </div>
-    ${me ? '' : `<div class="nudge slim"><div><b>A free account writes ${cfg.limits?.free_ai ?? 3} AI resumes a day</b>, each one rewritten for the job you pick.</div><button class="btn sm primary" data-auth="signup">Create a free account</button></div>`}
+    ${me ? '' : `<div class="nudge slim"><div><b>A free account writes ${aiResumes(cfg.limits?.free_ai ?? 1)} a day</b>, each one rewritten for the job you pick.</div><button class="btn sm primary" data-auth="signup">Create a free account</button></div>`}
     <div class="jobs-layout">
       <section class="jobs-list" aria-label="Jobs">
         <div class="jl-head"><input type="search" class="input fsearch" id="q" placeholder="Search these jobs…" aria-label="Search these jobs" autocomplete="off">
@@ -1162,7 +1163,7 @@ const chipsHTML = (xs, cls = '') => xs.map(s => `<span class="chip ${cls}">${esc
 
 function aiAllowance(ctx) {
   const u = ctx.ai?.usage || ctx.profile?.ai || state.results?.ai;
-  if (!ctx.me || !u) return `Free accounts get ${ctx.cfg?.limits?.free_ai ?? 3} a day.`;
+  if (!ctx.me || !u) return `Free accounts get ${ctx.cfg?.limits?.free_ai ?? 1} a day.`;
   const t = new Date(u.resets_at * 1000).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
   return u.left ? `${u.left} of ${u.limit} left today · resets at midnight (${t})` : `All ${u.limit} used today · more at midnight (${t})`;
 }
@@ -1200,7 +1201,7 @@ function aiTabHTML(j, ctx) {
   const r = ctx.ai;
   if (!ctx.me) return `<div class="tool-empty">
       <h4>Create a free account to get this resume</h4>
-      <p>We rewrite your resume for <b>${esc(j.title)}</b> at ${esc(j.company)}, check it three more times, and give you a PDF to send. Free accounts get ${ctx.cfg?.limits?.free_ai ?? 3} a day. Your resume and this search come with you.</p>
+      <p>We rewrite your resume for <b>${esc(j.title)}</b> at ${esc(j.company)}, check it three more times, and give you a PDF to send. Free accounts get ${ctx.cfg?.limits?.free_ai ?? 1} a day. Your resume and this search come with you.</p>
       <div class="auth-stack">${ctx.cfg?.google ? googleBtn('Continue with Google', `#/jobs?job=${encodeURIComponent(j.key)}&tab=ai&write=1`) : ''}
         <button class="btn ${ctx.cfg?.google ? '' : 'primary'} lg" data-act="signup">Sign up with email</button></div>
       <p class="hint">Have an account? <button class="linkish" data-act="login">Log in</button></p></div>`;
@@ -2126,7 +2127,8 @@ async function renderBilling() {
 
 function ordersHTML(orders) {
   if (!orders.length) return '';
-  const line = o => o.status === 'claimed' ? 'Checking your UPI payment. Pro switches on as soon as it’s confirmed, usually within a few hours. We’ll email you.'
+  const line = o => o.status === 'claimed' && o.early ? 'Pro is on while we check your UPI payment. The rest of your plan is added once it’s confirmed, usually within a few hours.'
+    : o.status === 'claimed' ? 'Checking your UPI payment. Pro switches on as soon as it’s confirmed, usually within a few hours. We’ll email you.'
     : o.status === 'rejected' ? 'We couldn’t find this payment. If money left your account, email <a href="mailto:offerorbit.support@gmail.com">offerorbit.support@gmail.com</a> with a screenshot.'
     : o.delivered && o.has_kit ? 'Delivered ✓ <a href="#/fix">Open your Resume Fix →</a>'
     : o.delivered ? 'Delivered ✓ Check your inbox (and spam) for your rewritten resume.'
@@ -2147,8 +2149,9 @@ function watchPayments() {
     let r;
     try { r = await api('/api/billing/pending'); } catch { return; }
     const done = pending.filter(o => r.paid.includes(o.order_id)), refused = pending.filter(o => r.rejected.includes(o.order_id));
-    if (done.length) { await afterPayment(done.some(o => o.service) ? 'resume_fix' : done[0].plan); route(); }
-    else if (refused.length) { await loadMe(); toast('We couldn’t find your payment. Check your email for next steps.'); route(); }
+    if (done.length && done.every(o => o.early)) { await loadMe(); toast(`Payment confirmed. Pro runs until ${fmtDate(state.me.pro_until)}.`); route(); }
+    else if (done.length) { await afterPayment(done.some(o => o.service) ? 'resume_fix' : done[0].plan); route(); }
+    else if (refused.length) { await loadMe(); toast('We couldn’t find your payment, so Pro is off again. Check your email for next steps.'); route(); }
     if (!r.claimed.length || Date.now() - started > 6 * 3600e3) { clearInterval(payWatch); payWatch = null; }
   }, 8000);
 }
@@ -2201,13 +2204,23 @@ async function openUpi(o) {
     e.preventDefault();
     const btn = $('button[type=submit]', e.target); btn.disabled = true; $('#utrErr').textContent = '';
     try {
-      await api('/api/billing/upi/claim', { method: 'POST', json: { order_id: o.order_id, utr: $('#utr').value.replace(/\s/g, '') } });
+      const r = await api('/api/billing/upi/claim', { method: 'POST', json: { order_id: o.order_id, utr: $('#utr').value.replace(/\s/g, '') } });
       await loadMe();
+      watchPayments();
+      if (r.pro_now) {  // Pro started now; the rest of the plan is added once the payment is matched
+        const service = o.plan_name.startsWith('Resume Fix'), d = r.early_days;
+        $('#modalCard').innerHTML = `<button class="icon-btn x" data-close aria-label="Close">✕</button><h2>You’re on Pro</h2>
+          <p class="ok-note">Pro is on now: ${aiLimits().pro} AI resumes a day, with a referral message and cold email for each job.
+          We match your UPI reference with our bank statement within ${d === 1 ? 'a day' : `${d} days`}, and then ${service ? 'your Resume Fix starts and the rest of your Pro days are' : 'the rest of your plan is'} added. If the reference doesn’t match a payment, these days are taken back.</p>
+          <div class="ob-actions"><a class="btn primary lg" href="#/jobs" data-close>Write a resume for a job</a></div>`;
+        if (window.confetti) confetti({ particleCount: 120, spread: 70, origin: { y: .65 } });
+        if (location.hash.startsWith('#/billing')) renderBilling();
+        return;
+      }
       $('#modalCard').innerHTML = `<button class="icon-btn x" data-close aria-label="Close">✕</button><h2>Thanks, got it</h2>
         <p class="ok-note">We’re matching your payment now. ${o.plan_name.startsWith('Resume Fix') ? 'Once it’s confirmed, your Resume Fix starts and the rewrite reaches your inbox within 48 hours.' : 'Pro switches on as soon as it’s confirmed, usually within a few hours.'} We’ll email <b>${esc(state.me.email)}</b>.</p>
         <p class="hint waiting"><span class="live-dot"></span>This page updates by itself the moment it’s confirmed. You can keep using the site.</p>
         <button class="btn primary lg" data-close style="width:100%;margin-top:16px">Done</button>`;
-      watchPayments();
       if (location.hash.startsWith('#/billing')) renderBilling();
     } catch (err) { $('#utrErr').textContent = err.message; btn.disabled = false; }
   };
@@ -2383,7 +2396,7 @@ async function renderAdmin(days = 30) {
     <section class="panel queue"><h3>Needs you · ${q.orders.length}</h3>
       ${q.orders.length ? q.orders.map(o => `<div class="qrow">
         <div style="min-width:0"><b>${esc(o.email)}</b> · ${esc(o.plan_name)} · ${fmtINR(o.amount)} <span class="hint">${when(o.created)}</span>
-          <div class="hint">${o.status === 'claimed' ? `UTR <code>${esc(o.payment_id)}</code>. Find it in your bank app before approving.` : `Paid. Deliver by ${when(o.created + 172800)}.`}</div>
+          <div class="hint">${o.status === 'claimed' ? `UTR <code>${esc(o.payment_id)}</code>. Find it in your bank app before approving.${o.early ? ' Pro is already on for them; “Not received” takes those days back.' : ''}` : `Paid. Deliver by ${when(o.created + 172800)}.`}</div>
           ${o.notes ? `<div class="qnote">${esc(o.notes)}</div>` : ''}</div>
         <div class="qact">${o.status === 'claimed'
           ? `<button class="btn sm primary" data-q="approve" data-o="${esc(o.order_id)}">Approve</button><button class="btn sm ghost" data-q="reject" data-o="${esc(o.order_id)}">Not received</button>`

@@ -137,6 +137,18 @@ def digest_text(limit: int = 10) -> str | None:
     return "\n".join(lines)
 
 
+def telegram(text: str) -> bool:
+    """A plain message to the Telegram chat the digest goes to (the founder's), e.g. "a payment to confirm"."""
+    token, chat = os.environ.get("TELEGRAM_BOT_TOKEN"), os.environ.get("TELEGRAM_CHAT_ID")
+    if not (token and chat):
+        return False
+    try:
+        return requests.post(f"https://api.telegram.org/bot{token}/sendMessage", timeout=10,
+                             json={"chat_id": chat, "text": text, "disable_web_page_preview": True}).ok
+    except requests.RequestException:
+        return False
+
+
 def send_digest(force: bool = False) -> bool:
     token, chat = os.environ.get("TELEGRAM_BOT_TOKEN"), os.environ.get("TELEGRAM_CHAT_ID")
     if not (token and chat):

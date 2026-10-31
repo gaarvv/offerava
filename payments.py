@@ -53,6 +53,10 @@ DEMO = not (KEY_ID and KEY_SECRET) and os.environ.get("DEMO_PAYMENTS") == "1"
 SERVICE_PLANS = {k for k, v in PLANS.items() if v.get("service")}
 RESUME_FIX_MAX_OPEN = int(os.environ.get("RESUME_FIX_MAX_OPEN", "10"))
 UTR_RX = re.compile(r"^[A-Za-z0-9]{10,30}$")
+# A UPI buyer gets Pro the moment they send their payment reference, for this many days, and the rest of the plan
+# when an admin matches it with the bank statement. Waiting hours on a ₹49 payment loses the sale.
+PROVISIONAL_DAYS = float(os.environ.get("UPI_PROVISIONAL_DAYS", "2"))
+PROVISIONAL_OPEN_MAX = int(os.environ.get("UPI_PROVISIONAL_OPEN_MAX", "25"))  # unconfirmed early starts at once
 
 
 def _creds(email: str | None = None) -> tuple[str, str] | None:
@@ -191,14 +195,16 @@ def _grant(order_id: str, payment_id: str) -> bool:
         # Test-key payments (reviewer checkout) unlock Pro but are kept out of revenue as 'test_paid'.
         row = db.execute("UPDATE payments SET payment_id=?, status=CASE WHEN COALESCE(gateway, '') LIKE 'rzp_test_%' "
                          "THEN 'test_paid' ELSE 'paid' END WHERE order_id=? AND status NOT IN ('paid','test_paid') "
-                         "RETURNING user_id, plan, amount, status", (payment_id, order_id)).fetchone()
+                         "RETURNING user_id, plan, amount, status, COALESCE(provisional, 0) AS early",
+                         (payment_id, order_id)).fetchone()
         if not row:
             exists = db.execute("SELECT 1 FROM payments WHERE order_id=?", (order_id,)).fetchone()
             db.execute("COMMIT")
             return bool(exists)
         now, days = time.time(), PLANS[row["plan"]]["days"]
+        add = days * 86400 - row["early"]  # the early start on a UPI claim is part of the plan, not extra
         until = db.execute("UPDATE users SET pro_until=(CASE WHEN pro_until > ? THEN pro_until ELSE ? END) + ? WHERE id=? "
-                           "RETURNING pro_until", (now, now, days * 86400, row["user_id"])).fetchone()["pro_until"]
+                           "RETURNING pro_until", (now, now, add, row["user_id"])).fetchone()["pro_until"]
         db.execute("UPDATE payments SET paid_at=?, valid_until=? WHERE order_id=?", (now, until, order_id))
         db.execute("COMMIT")
         if row["status"] == "paid":
@@ -247,6 +253,35 @@ def claim_upi(user_id: int, order_id: str, utr: str) -> str:
     return ""
 
 
+def start_early(user_id: int, order_id: str) -> float:
+    """Switch Pro on for PROVISIONAL_DAYS right after a UPI claim; approve() adds the rest of the plan and reject()
+    takes the early days back. Not after an earlier claim of theirs was rejected, not while another of their early
+    starts is unconfirmed, and not past PROVISIONAL_OPEN_MAX open ones in all. Returns the new Pro end, or 0."""
+    db = conn()
+    if PROVISIONAL_DAYS <= 0 or db.execute(
+            "SELECT 1 FROM payments WHERE user_id=? AND order_id LIKE 'upi_%' AND (status='rejected' OR "
+            "(status='claimed' AND COALESCE(provisional, 0) > 0))", (user_id,)).fetchone():
+        return 0
+    if db.execute("SELECT COUNT(*) FROM payments WHERE status='claimed' AND COALESCE(provisional, 0) > 0"
+                  ).fetchone()[0] >= PROVISIONAL_OPEN_MAX:
+        return 0
+    secs, now = PROVISIONAL_DAYS * 86400, time.time()
+    db.execute("BEGIN IMMEDIATE")
+    try:
+        if not db.execute("UPDATE payments SET provisional=? WHERE order_id=? AND user_id=? AND status='claimed' "
+                          "AND COALESCE(provisional, 0) = 0 RETURNING id", (secs, order_id, user_id)).fetchone():
+            db.execute("COMMIT")
+            return 0
+        until = db.execute("UPDATE users SET pro_until=(CASE WHEN pro_until > ? THEN pro_until ELSE ? END) + ? WHERE id=? "
+                           "RETURNING pro_until", (now, now, secs, user_id)).fetchone()["pro_until"]
+        db.execute("COMMIT")
+    except Exception:
+        db.execute("ROLLBACK")
+        raise
+    track("upi_early", user_id=user_id, utm=order_id)
+    return until
+
+
 def approve(order_id: str) -> bool:
     row = conn().execute("SELECT payment_id FROM payments WHERE order_id=? AND status IN ('claimed','rejected')",
                          (order_id,)).fetchone()
@@ -254,8 +289,18 @@ def approve(order_id: str) -> bool:
 
 
 def reject(order_id: str) -> bool:
-    return bool(conn().execute("UPDATE payments SET status='rejected' WHERE order_id=? AND status='claimed' "
-                               "RETURNING id", (order_id,)).fetchone())
+    """No such payment: the claim is refused, and Pro days started early on it are taken back."""
+    db = conn()
+    row = db.execute("SELECT user_id, COALESCE(provisional, 0) AS early FROM payments WHERE order_id=? AND status='claimed'",
+                     (order_id,)).fetchone()
+    if not row:
+        return False
+    db.execute("UPDATE payments SET status='rejected', provisional=0 WHERE order_id=? AND status='claimed'", (order_id,))
+    if row["early"]:
+        now = time.time()
+        db.execute("UPDATE users SET pro_until=CASE WHEN pro_until - ? > ? THEN pro_until - ? ELSE ? END WHERE id=?",
+                   (row["early"], now, row["early"], now, row["user_id"]))
+    return True
 
 
 def mark_delivered(order_id: str) -> bool:
