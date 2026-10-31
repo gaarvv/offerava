@@ -345,6 +345,9 @@ html.lp-motion .lp-sec .parts.in .pv.after i{transition-delay:calc(var(--i) * 80
 .lp-texwipe{position:absolute;inset:0;z-index:1;background:#fff;transform-origin:50% 100%;pointer-events:none}
 html.lp-motion .lp-close{transform-origin:50% 0}
 @media print{html.lp-motion .m-up,html.lp-motion .m-words .mw > span{opacity:1;transform:none}.lp-texwipe{display:none}}
+/* the landing page ends on its dark closing band: the footer sits right under it, with no strip of page between */
+.view:has(> .lp-close:last-child) + .site-footer{margin-top:0}
+
 /* ---------- landing hero: bubbles in orbit. bubbles.js draws them on a canvas behind the hero, around .lp-orbit,
    so this box decides where the cluster sits: the right column on wide screens, above the headline on narrow ones. ---------- */
 .lp-hero{position:relative;overflow:clip;box-sizing:border-box;min-height:min(100svh,980px);display:grid;align-content:center;padding:112px 0 56px}

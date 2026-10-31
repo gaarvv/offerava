@@ -1,32 +1,27 @@
-/* Landing page: glossy 3D bubbles. In the hero the big one is your resume and the small ones circling it are openings;
-   as the page scrolls they peel off one by one and travel with the reader down the whole page, swinging from side to
-   side and passing behind the text column (smaller and fainter there, so it stays readable). Four more join on the
-   way down.
-   Raw WebGL, no library: each frame one fragment shader ray-marches up to 12 spheres joined by a smooth minimum, so
+/* Landing page: glossy 3D bubbles. In the hero the big one is your resume and the small ones circling it are openings.
+   As the page scrolls most of them shrink away with the hero, and a few small ones stay with the reader down the
+   page, out in the side margins, drawing slow little loops as the page moves.
+   Raw WebGL, no library: each frame one fragment shader ray-marches up to 8 spheres joined by a smooth minimum, so
    bubbles that touch run together like liquid and pull apart again. With a mouse a bubble can be dragged and flung;
    on touch, a tap sets one wobbling. The hero's cluster sits around its .lp-orbit box, so the CSS decides where.
    Bubbles.mount(hero) returns { tags(jobs), stop() }; the router stops it when the landing page is left. With reduced
    motion one still frame is drawn in the hero; without WebGL the hero shows flat discs. */
 window.Bubbles = (() => {
-  const MAX = 12;
+  const MAX = 8;
   const BLUE = [.137, .259, .878], SKY = [.56, .64, 1], PEARL = [.94, .945, .97], INK = [.11, .11, .14];
   // One row per bubble. In the hero: orbit radius, start angle, speed (rad/s), size, colour, tilt of the orbit away
-  // from the screen, turn of the orbit within it; lengths are fractions of half the .lp-orbit box, and an orbit radius
-  // of -1 means the bubble only appears once the page scrolls. Down the page: the height it travels at (share of the
-  // screen), where on its swing it starts, swings per 1000 px scrolled, and how far it swings from the middle.
+  // from the screen, turn of the orbit within it; lengths are fractions of half the .lp-orbit box. Down the page: null
+  // stays with the hero (your resume), false shrinks away as the hero leaves, or [height on the screen, start of its
+  // loop, loops per 1000 px scrolled, left (-1) or right (1) margin, also on phones].
   const SPEC = [
-    [0, 0, 0, .44, BLUE, 0, 0, null],  // your resume: stays with the hero
-    [.84, .5, .14, .19, PEARL, 1.05, -.25, [.22, 0.3, .55, .92]],
-    [.8, 2.3, .11, .23, SKY, 1.15, .2, [.7, 2.2, .42, .86]],
-    [.95, 3.6, .1, .13, INK, 1, -.12, [.45, 4.1, .7, .95]],
-    [.76, 4.6, .13, .16, BLUE, 1.1, .35, [.84, 1.2, .5, .9]],
-    [1.02, 5.6, .085, .095, SKY, 1.2, -.3, [.12, 5.0, .8, .97]],
-    [.56, 1.2, .22, .085, PEARL, .9, .5, [.58, 3.3, .62, .8]],  // these two skim the big bubble in the hero
-    [.58, 4.2, .19, .075, INK, .8, -.6, [.33, 5.9, .9, .85]],
-    [-1, 0, 0, .21, BLUE, 0, 0, [.5, 0.9, .36, .9]],
-    [-1, 0, 0, .12, PEARL, 0, 0, [.9, 2.7, .75, .96]],
-    [-1, 0, 0, .15, SKY, 0, 0, [.28, 4.6, .48, .88]],
-    [-1, 0, 0, .1, INK, 0, 0, [.65, 0.2, .85, .94]],
+    [0, 0, 0, .44, BLUE, 0, 0, null],  // your resume
+    [.84, .5, .14, .19, PEARL, 1.05, -.25, [.3, .3, .35, -1, true]],
+    [.8, 2.3, .11, .23, SKY, 1.15, .2, [.68, 2.2, .3, 1, true]],
+    [.95, 3.6, .1, .13, INK, 1, -.12, false],
+    [.76, 4.6, .13, .16, BLUE, 1.1, .35, false],
+    [1.02, 5.6, .085, .095, SKY, 1.2, -.3, [.84, 4.1, .4, -1, false]],
+    [.56, 1.2, .22, .085, PEARL, .9, .5, [.16, 1.2, .45, 1, false]],  // these two skim the big bubble in the hero
+    [.58, 4.2, .19, .075, INK, .8, -.6, false],
   ];
   const TAGGED = [1, 2, 4];  // the satellites that carry an opening's name (only the first on narrow screens)
 
@@ -111,7 +106,7 @@ void main() {
     const B = SPEC.map((s, i) => ({ i, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, r: 0, r0: 0, p: 0, pv: 0, sx: 0, sy: 0, sr: 0, a: 1, e: 0 }));
     let W = 1, H = 1, C = { x: 0, y: 0 }, S = 1, D = 1, T = 0, boxL = 0, q = Math.min(devicePixelRatio || 1, 2);
     let gl, prog, U = {}, raf = 0, last = 0, held = -1, slow = 0, frames = 0, flat = null, tagEls = [], layer, page = false;
-    let lastScroll = scrollY, journey = 0;
+    let lastScroll = scrollY;
     const ptr = { x: 0, y: 0, on: false, down: null };
     const uB = new Float32Array(MAX * 4), uC = new Float32Array(MAX * 4);
 
@@ -122,13 +117,13 @@ void main() {
       return [C.x + (ox * Math.cos(rho) - oy * Math.sin(rho)) * S,
               C.y + (ox * Math.sin(rho) + oy * Math.cos(rho)) * S + Math.sin(t * .7 + i * 1.7) * .025 * S, oz * S];
     }
-    // ...and where it belongs once it travels with the reader: swinging from one side of the page to the other as the
-    // page scrolls. It lingers at the sides and crosses quickly, smaller and further back, behind the text. On a phone,
-    // where the text is the full width, it rides the screen's edges.
+    // ...and, for the few that stay with the reader, where it belongs down the page: in the middle of a side margin
+    // (on a phone, half off the screen's edge), drawing a small loop as the page scrolls.
+    const travels = i => !!SPEC[i][7] && (W >= 700 || SPEC[i][7][4]);
     function travel(i, s, t) {
-      const [lane, ph, k, swing] = SPEC[i][7], th = ph + s / 1000 * k * 6.2832 + t * .06, sn = Math.sin(th);
-      const side = Math.sign(sn) * Math.abs(sn) ** .4 * (W < 700 ? 1 : swing);
-      return [W / 2 + side * W / 2, H * lane + Math.sin(th * .5 + i) * H * .07, -Math.abs(Math.cos(th)) * .35 * D];
+      const [lane, ph, k, side] = SPEC[i][7], th = ph + s / 1000 * k * 6.2832 + t * .12;
+      const gutter = (W - Math.min(W, 1200)) / 2, inset = W < 700 ? 0 : gutter > 80 ? gutter / 2 : 16, loop = W < 700 ? 8 : 16;
+      return [(side < 0 ? inset : W - inset) + Math.cos(th) * loop, H * lane + Math.sin(th) * loop * .7, 0];
     }
     const project = b => {
       const k = D / (D - b.z);
@@ -141,7 +136,7 @@ void main() {
       const r = hero.getBoundingClientRect();
       return clamp01(-r.top / (r.height * .7));
     };
-    const leaving = (b, pr) => !SPEC[b.i][7] ? 0 : ease((pr - (b.i - 1) * .045) / .55);
+    const leaving = (b, pr) => SPEC[b.i][7] === null ? 0 : ease((pr - (b.i - 1) * .045) / .55);
 
     function measure() {  // the cluster's centre and size, in the layer's own pixels
       const o = box.getBoundingClientRect(), l = page ? { left: 0, top: 0 } : hero.getBoundingClientRect();
@@ -157,8 +152,8 @@ void main() {
       D = H / 2 / Math.tan(16 * Math.PI / 180);
       B.forEach(b => {
         b.r0 = SPEC[b.i][3] * S;
-        if (first || still) [b.x, b.y, b.z] = SPEC[b.i][0] < 0 ? travel(b.i, scrollY, T) : orbit(b.i, T);
-        if (still || flat) b.r = SPEC[b.i][0] < 0 ? 0 : b.r0;
+        if (first || still) [b.x, b.y, b.z] = orbit(b.i, T);
+        if (still || flat) b.r = b.r0;
         project(b);
       });
       if (gl) {
@@ -177,15 +172,13 @@ void main() {
       measure();
       const pr = progress(), dy = scrollY - lastScroll;
       lastScroll = scrollY;
-      journey += Math.abs(dy);  // the bubbles drift a little further every time the page moves
       for (const b of B) {
-        const e = b.e = leaving(b, pr);
-        b.y -= dy * (1 - e);  // the part still held by the hero moves with the page exactly
+        const e = b.e = leaving(b, pr), go = travels(b.i);
+        b.y -= dy * (go ? 1 - e : 1);  // whatever is still held by the hero moves with the page exactly
         let hx, hy, hz;
         if (b.i === held) { const k = (D - b.z) / D; hx = W / 2 + (ptr.x - W / 2) * k; hy = H / 2 + (ptr.y - H / 2) * k; hz = .3 * S; }
         else {
-          const away = SPEC[b.i][7] ? travel(b.i, scrollY + journey * .15, T) : null;
-          const home = SPEC[b.i][0] < 0 ? away : orbit(b.i, T);
+          const home = orbit(b.i, T), away = go ? travel(b.i, scrollY, T) : null;
           [hx, hy, hz] = e && away ? home.map((v, k) => v + (away[k] - v) * e) : home;
         }
         const k = b.i === held ? 240 : 24, c = b.i === held ? 28 : 6.5;
@@ -213,8 +206,8 @@ void main() {
       for (const b of B) {
         b.x += b.vx * dt; b.y += b.vy * dt; b.z = Math.max(-.6 * D, Math.min(.8 * S, b.z + b.vz * dt));
         b.pv += (-150 * b.p - 7 * b.pv) * dt; b.p += b.pv * dt;  // the wobble after a tap or a throw
-        const grow = SPEC[b.i][0] < 0 ? b.e : easeBack((T - .1 - b.i * .07) / .9);
-        b.r = b.r0 * grow * (1 + b.p) * (1 - b.e * (W < 700 ? .3 : 0));  // a little smaller at a phone's edges
+        // the ones that stay with the reader settle at half their size; the rest shrink away with the hero
+        b.r = b.r0 * easeBack((T - .1 - b.i * .07) / .9) * (1 + b.p) * (1 - b.e * (travels(b.i) ? .5 : 1));
         project(b);
         // A travelling bubble that drifts over text is nudged to the nearer side of it, and fades by how much of it
         // still covers words, so it never fights the text in front of it.
@@ -228,7 +221,7 @@ void main() {
           cover = Math.max(cover, f);
           if (f > .2 && b.i !== held) b.vx += (b.sx < (t.l + t.r) / 2 ? -1 : 1) * 1500 * dt * b.e;
         }
-        const target = 1 - .82 * b.e * ease((cover - .12) / .38);
+        const target = 1 - b.e * (.3 + .55 * ease((cover - .12) / .38));  // a touch see-through once out of the hero
         b.a += (target - b.a) * Math.min(1, dt * 8);
       }
     }
