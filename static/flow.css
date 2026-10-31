@@ -360,6 +360,9 @@ html.lp-motion .lp-close{transform-origin:50% 0}
 .bub-tag b{font-weight:600;color:var(--fg)}
 .bub-tag span{font-size:12px;color:var(--mute)}
 .bub-flat{position:absolute;left:0;top:0;border-radius:50%}
+/* live bubbles travel with the reader: one layer over the viewport, behind the page's content (.view is above it) */
+.bub-layer{position:fixed;inset:0;z-index:0;pointer-events:none}
+.bub-layer canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
 html.bubbles-on #gl{opacity:0!important}
 @media (max-width:900px){
   .lp-hero{min-height:0;padding:64px 0 8px}
@@ -368,4 +371,72 @@ html.bubbles-on #gl{opacity:0!important}
   .lp-orbit{order:-1;min-height:0;height:min(80vw,380px)}
   .lp-orbit-note{justify-self:start;text-align:left;margin-top:20px}
   .lp-split-rev .lp-demo{order:2}
+}
+
+/* ---------- jobs page: filter pills that open panels with counts (LinkedIn-style), the list beside a detail panel
+   that stays in view ---------- */
+body{overflow-x:clip}  /* hidden made body a scroll box, so nothing inside it could stick */
+.jobs-page{--top:62px}
+.jobs-page .app-head{margin-bottom:12px}
+.jobs-page .app-head h1{font-size:clamp(26px,3vw,34px)}
+.jobs-page .app-head .sub{font-size:14px;max-width:80ch}
+.jobs-page #upState:empty{display:none}
+.fbar-wrap{position:sticky;top:var(--top);z-index:20;background:var(--bg);margin:0 0 12px;padding:10px 0}
+.fbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.jl-head .fsearch{flex:1 1 auto;min-width:0;height:36px;padding:0 14px;font-size:14px;border-radius:999px}
+.fpill{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 14px;border-radius:999px;cursor:pointer;
+  white-space:nowrap;background:var(--surface);color:var(--fg);font:500 14px Geist,Inter,sans-serif;box-shadow:inset 0 0 0 1px var(--line-2);
+  transition:background-color .15s var(--ease),color .15s var(--ease),box-shadow .15s var(--ease);touch-action:manipulation}
+.fpill:hover{box-shadow:inset 0 0 0 1px var(--fg)}
+.fpill.on,.fpill[aria-pressed="true"]{background:var(--fg);color:#fff;box-shadow:none}
+.fpill svg{transition:transform .2s var(--ease)}
+.fpill[aria-expanded="true"] svg{transform:rotate(180deg)}
+.fpill:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.fclear{font-size:14px;margin-left:2px;white-space:nowrap}
+.fclear[hidden]{display:none}
+.fpop{position:absolute;top:calc(100% - 4px);left:0;z-index:30;width:300px;max-width:calc(100vw - 32px);box-sizing:border-box;padding:8px;
+  border-radius:14px;background:var(--surface);box-shadow:0 2px 6px rgba(20,20,18,.08),0 18px 44px -14px rgba(20,20,18,.3)}
+.fpop-find{width:100%;box-sizing:border-box;margin:2px 0 6px;height:36px;font-size:14px}
+.fpop-list{display:grid;max-height:min(320px,50vh);overflow:auto;overscroll-behavior:contain}
+.fopt{display:grid;width:auto;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center;padding:9px 8px;border-radius:8px;cursor:pointer;font-size:14px}
+.fopt[hidden]{display:none}
+.fopt:hover{background:var(--surface-2)}
+.fopt input{width:16px;height:16px;margin:0;accent-color:var(--fg)}
+.fopt .ft{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fopt .fn{font-size:13px;color:var(--dim);font-variant-numeric:tabular-nums}
+.fopt.none{color:var(--dim)}
+.fpop-foot{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:6px;padding:10px 6px 4px;border-top:1px solid var(--line)}
+.nudge.slim{padding:10px 14px;margin-bottom:12px}
+.jobs-page .jobs-layout{align-items:start}
+.jl-head{display:flex;align-items:center;gap:8px;padding:12px 12px 6px}
+.jobs-page .jl-head select.input{flex:0 0 auto;width:auto;height:36px;padding:0 30px 0 12px;font-size:14px;border-radius:999px;background-color:var(--surface);color:var(--fg)}
+.jobs-page .jl-count{padding:4px 16px 10px;font-size:13.5px;color:var(--mute);border-bottom:1px solid var(--line)}
+.jobs-page .jl-count b{color:var(--fg);font-variant-numeric:tabular-nums}
+.jrow .jmain{min-width:0;display:grid;gap:1px}
+.jrow .jtitle{font-size:16px;font-weight:600;line-height:1.3}
+.jrow .jco{font-size:14.5px;color:var(--fg)}
+.jrow .jsub,.jrow .jmeta{font-size:13.5px;color:var(--mute)}
+.jrow .jmeta .fresh{color:var(--hi);font-weight:600}
+.jrow .jtags:empty{display:none}
+.tagx.rel{background:var(--surface-2);color:var(--mute)}
+.jobs-page .job-detail{top:calc(var(--top) + 68px);max-height:calc(100svh - var(--top) - 84px)}
+@media (max-width:900px){
+  .jobs-page{--top:60px}
+  .fbar-wrap{padding:8px 0}
+  .fbar{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0 -16px;padding:2px 16px}
+  .fbar::-webkit-scrollbar{display:none}
+}
+@media (max-width:600px){
+  .fpop{position:fixed;left:0!important;right:0;bottom:0;top:auto;width:auto;max-width:none;border-radius:16px 16px 0 0;
+    padding:12px 12px calc(12px + env(safe-area-inset-bottom));box-shadow:0 0 0 100vmax rgba(20,20,18,.32)}  /* the shadow dims the page behind */
+  .fpop-list{max-height:55vh}
+  .fpop-foot .btn{min-height:44px}
+}
+@media (prefers-reduced-motion:reduce){.fpill,.fpill svg{transition:none}}
+
+/* ---------- resume builder, wide screens: the form scrolls with the page; the typeset preview stays in view beside it,
+   with a scroll of its own (app.js moves it to the section being edited) ---------- */
+@media (min-width:1051px){
+  .tex-builder .preview-col{position:sticky;top:84px;max-height:calc(100svh - 100px);overflow:auto;overscroll-behavior:contain;
+    scrollbar-width:thin;padding:0 6px 0 2px}
 }

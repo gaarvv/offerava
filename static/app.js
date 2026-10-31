@@ -442,7 +442,7 @@ async function renderLanding() {
   </div></section>
 
   <section class="lp-sec" id="pricing"><div class="wrap">
-    <div class="lp-head"><h2>Free to search. ₹99 when you’re applying hard.</h2>
+    <div class="lp-head"><h2>Free to search. ₹49 when you’re applying hard.</h2>
       <p>Free accounts get ${free} AI resumes a day, reset at midnight. Pro writes up to ${pro} a day. ${state.plans.mode === 'upi' ? 'One-time UPI payment' : 'One-time payment by UPI, card or net banking through Razorpay'}; nothing renews.</p></div>
     <div class="lp-plans">${pricingHTML()}</div>
   </div></section>
@@ -517,7 +517,11 @@ function footerHTML() {
 
 /* ------------------------------------------------------------------ matches */
 const tierColor = s => s >= 70 ? 'var(--hi)' : s >= 50 ? 'var(--mid)' : 'var(--lo)';
-const ago = d => { if (!d) return ''; const n = Math.round((Date.now() - new Date(d)) / 864e5); return n <= 0 ? 'today' : n === 1 ? 'yesterday' : `${n}d ago`; };
+const ago = d => {
+  if (!d) return '';
+  const n = Math.round((Date.now() - new Date(d)) / 864e5);
+  return n <= 0 ? 'today' : n === 1 ? 'yesterday' : n < 14 ? `${n} days ago` : n < 60 ? `${Math.round(n / 7)} weeks ago` : `${Math.round(n / 30)} months ago`;
+};
 const hue = s => [...String(s)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
 const initials = s => (String(s).replace(/[^A-Za-z0-9 ]/g, ' ').trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('') || '?').toUpperCase();
 const logoHTML = (co, lg) => `<span class="logo ${lg ? 'lg' : ''}" style="--h:${hue(co)}" aria-hidden="true">${esc(initials(co))}</span>`;
@@ -617,6 +621,7 @@ function stepResume(p, cfg, shell) {
         <div><dt>Skills we found · ${r.skills.length}</dt><dd><div class="chips">${r.skills.map(s => `<span class="chip">${esc(s)}</span>`).join('') || '<span class="hint">None we recognise yet. Your matches will lean on job titles.</span>'}</div></dd></div>
         ${r.titles.length ? `<div><dt>Roles you could apply for</dt><dd>${esc(listWords(r.titles.slice(0, 4)))}</dd></div>` : ''}
       </dl>
+      ${closer ? '<p class="hint read-closer"><span class="spin-inline" aria-hidden="true"></span> Reading it more closely. This updates by itself; you can carry on.</p>' : ''}
     </div>
     <div class="ob-actions"><a class="btn primary lg" href="#/start?step=role">Choose the jobs you want</a>
       <label class="linkish" style="cursor:pointer">Upload a different file<input type="file" accept=".pdf,.docx,.txt" hidden id="file"></label></div>
@@ -630,6 +635,21 @@ function stepResume(p, cfg, shell) {
   };
 }
 
+/* The upload answers at once with a rule-based reading. The AI's closer reading of the same file follows (it can take
+   tens of seconds) and replaces it; the read card says so meanwhile and redraws when it lands. */
+let closer = null;
+function readCloser(file) {
+  const fd = new FormData(); fd.append('file', file);
+  const p = closer = api('/api/profile/resume/read', { method: 'POST', body: fd })
+    .then(() => { state.profile = null; state.results = null; }, () => {})
+    .finally(() => {
+      if (closer !== p) return;  // a newer upload took over
+      closer = null;
+      const onCard = /^#\/start(\?step=resume)?$/.test(location.hash) && $('.read-card');
+      if (onCard && document.activeElement?.id !== 'rdName') renderStart(new URLSearchParams('step=resume'));
+    });
+}
+
 function wireUpload(drop, input, status) {
   const go = async file => {
     if (!file) return;
@@ -638,8 +658,9 @@ function wireUpload(drop, input, status) {
     status.innerHTML = '<span class="spin-inline" aria-hidden="true"></span> Reading your resume…';
     drop?.classList.add('busy');
     try {
-      await api('/api/profile/resume', { method: 'POST', body: fd });
+      const r = await api('/api/profile/resume', { method: 'POST', body: fd });
       state.profile = null; state.results = null;
+      if (r.ai_pending) readCloser(file); else closer = null;
       if ((location.hash || '').startsWith('#/start')) { history.replaceState(null, '', '#/start?step=resume'); renderStart(new URLSearchParams('step=resume')); }
       else { toast('Resume replaced. Rescoring…'); route(); }
     } catch (e) { status.textContent = e.message; drop?.classList.remove('busy'); }
@@ -768,6 +789,12 @@ async function runSearch(fresh) {
 }
 
 /* ------------------------------------------------------------------ results */
+const DATE_OPTS = [['', 'Any time'], ['1', 'Past 24 hours'], ['3', 'Past 3 days'], ['7', 'Past week'], ['30', 'Past month']];
+const EXP_OPTS = [['0', 'Freshers welcome'], ['1', '1–2 years'], ['3', '3–5 years'], ['6', '6+ years'], ['na', 'Not stated']];
+const TYPE_OPTS = [['full-time', 'Full-time'], ['internship', 'Internship'], ['contract', 'Contract'], ['part-time', 'Part-time']];
+const TYPE_SHORT = Object.fromEntries(TYPE_OPTS);
+const expBucket = j => j.min_years == null ? 'na' : j.min_years === 0 ? '0' : j.min_years <= 2 ? '1' : j.min_years <= 5 ? '3' : '6';
+const daysOld = j => j.posted ? (Date.now() - new Date(j.posted)) / 864e5 : Infinity;
 const workTag = w => `<span class="tagx">${esc(WORK_SHORT[w] || 'On-site')}</span>`;
 const jobExpTag = j => `<span class="tagx exp ${j.min_years == null ? '' : j.exp_ok ? 'ok' : 'bad'}" title="From the job posting">${esc(j.min_years == null ? 'Experience not stated' : j.min_years === 0 ? 'Freshers OK' : `${j.min_years}+ yrs`)}</span>`;
 const PARTS = [['keywords', 'Keywords the posting asks for', 55], ['title', 'The job title on your resume', 15], ['experience', 'Experience it asks for', 20], ['basics', 'Resume basics', 10]];
@@ -787,34 +814,51 @@ async function renderJobs(q) {
   const aiByJob = {};
   if (me) (await api('/api/ai-resumes').catch(() => ({ items: [] }))).items.forEach(x => { if (!aiByJob[x.job_key]) aiByJob[x.job_key] = x; });
 
-  const saved = store.get('oo.jobf', {});
-  const F = { fits: true, work: '', city: '', source: '', sort: 'score', q: '', ...saved, q: '' };
+  // Filters work like LinkedIn's: each pill opens a panel of options, each with how many jobs it would show given the
+  // other filters. They live in the URL (so a link, a refresh or Back gives the same list) and the last ones used are
+  // remembered for next time.
+  const LISTS = ['exp', 'type', 'work', 'city', 'company', 'source'];
+  const F0 = { date: '', exp: [], type: [], work: [], city: [], company: [], source: [], match: '', salary: false, fits: true, sort: 'relevant' };
+  const inUrl = q && [...LISTS, 'date', 'match', 'salary', 'fits', 'sort'].some(k => q.has(k));
+  const F = inUrl ? { ...F0, ...Object.fromEntries([...LISTS.map(k => [k, (q.get(k) || '').split(',').filter(Boolean).map(decodeURIComponent)]),
+                      ['date', q.get('date') || ''], ['match', q.get('match') || ''], ['salary', q.get('salary') === '1'],
+                      ['fits', q.get('fits') !== '0'], ['sort', q.get('sort') || 'relevant']]) }
+    : { ...F0, ...store.get('oo.jobf2', {}) };
   const cities = [...new Set(d.jobs.flatMap(j => j.cities))].sort();
-  const sources = Object.keys(d.by_source);
-  const works = [...new Set(d.jobs.map(j => j.work))];
+  const companies = Object.entries(d.jobs.reduce((m, j) => (m[j.company] = (m[j.company] || 0) + 1, m), {})).sort((a, b) => b[1] - a[1]).map(([c]) => c);
+  const PILLS = [
+    ['date', 'Date posted', 'radio', DATE_OPTS],
+    ['exp', 'Experience', 'check', EXP_OPTS],
+    ['type', 'Job type', 'check', TYPE_OPTS],
+    ['work', 'Work type', 'check', Object.entries(WORK_SHORT).reverse()],
+    ['city', 'Location', 'check', cities.map(c => [c, c])],
+    ['company', 'Company', 'check', companies.map(c => [c, c])],
+    ['match', 'Title', 'radio', [['', 'Exact and related titles'], ['exact', 'Only the titles I asked for']]],
+    ['source', 'Source', 'check', Object.keys(d.by_source).map(s => [s, s === 'Company site' ? 'Company career pages' : s])],
+  ].filter(([, , , opts]) => opts.length > 1);
   const mins = Math.max(0, Math.round((Date.now() / 1000 - d.created) / 60));
   const agoTxt = mins < 1 ? 'just now' : mins < 60 ? `${mins} min ago` : mins < 1440 ? `${Math.round(mins / 60)} h ago` : `${Math.round(mins / 1440)} d ago`;
-  const titleLine = p.titles.length > 2 ? `${p.titles[0]} and ${p.titles.length - 1} more` : listWords(p.titles);
-  view.innerHTML = `<div class="app wrap page-in">
-    <div class="app-head"><div><h1 id="jobsH1">${fmtN(d.fits)} ${esc(titleLine)} ${d.fits === 1 ? 'job' : 'jobs'}</h1>
-      <div class="sub">${esc(placeLine(p))} · ${esc(expShort(p.yoe))} · scored against <b>${esc(d.resume.filename)}</b> · searched ${agoTxt}</div></div>
+  const chev = '<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  view.innerHTML = `<div class="app wrap page-in jobs-page">
+    <div class="app-head"><div><h1 id="jobsH1">My jobs</h1>
+      <div class="sub">${esc(listWords(p.titles))} · ${esc(placeLine(p))} · ${esc(expShort(p.yoe))} · scored against <b>${esc(d.resume.filename)}</b> · searched ${agoTxt}</div></div>
       <div class="right"><a class="btn sm" href="#/start?step=role">Edit search</a><button class="btn sm" id="again">Search again</button>
         <label class="btn sm" style="cursor:pointer" title="PDF, DOCX or TXT">Replace resume<input type="file" accept=".pdf,.docx,.txt" hidden id="reup"></label></div></div>
-    <p class="src-line">${Object.entries(d.by_source).map(([s, n]) => `<span><b>${fmtN(n)}</b> ${esc(s === 'Company site' ? 'from company career pages' : `from ${s}`)}</span>`).join('')}</p>
     <p class="hint" id="upState" aria-live="polite"></p>
-    ${me ? '' : `<div class="nudge"><div><b>Your score shows how well your resume reads to each job.</b> A free account gets you ${cfg.limits?.free_ai ?? 3} AI resumes a day, each one rewritten for the job you pick.</div><button class="btn sm primary" data-auth="signup">Create a free account</button></div>`}
+    <div class="fbar-wrap">
+      <div class="fbar" role="toolbar" aria-label="Filter jobs">
+        ${PILLS.map(([k, label]) => `<button type="button" class="fpill" data-pop="${k}" aria-expanded="false" aria-controls="fpop">${label}${chev}</button>`).join('')}
+        <button type="button" class="fpill ftoggle" data-t="fits" aria-pressed="${F.fits}" title="Hide jobs whose posting asks for more experience than you have">Fits my experience</button>
+        <button type="button" class="fpill ftoggle" data-t="salary" aria-pressed="${F.salary}">Shows salary</button>
+        <button type="button" class="linkish fclear" id="fclear">Clear all</button>
+      </div>
+      <div class="fpop" id="fpop" role="dialog" hidden></div>
+    </div>
+    ${me ? '' : `<div class="nudge slim"><div><b>A free account writes ${cfg.limits?.free_ai ?? 3} AI resumes a day</b>, each one rewritten for the job you pick.</div><button class="btn sm primary" data-auth="signup">Create a free account</button></div>`}
     <div class="jobs-layout">
       <section class="jobs-list" aria-label="Jobs">
-        <div class="jl-bar">
-          <input type="search" class="input" id="q" placeholder="Search title, company or skill…" aria-label="Search jobs">
-          <select id="sort" class="input" aria-label="Sort"><option value="score">Best match</option><option value="gain">Most to gain from a rewrite</option><option value="posted">Newest</option></select>
-          <div class="fchips" id="fchips">
-            <button data-f="fits" aria-pressed="${F.fits}" title="Hide jobs whose posting asks for more experience than you have">Fits my experience</button>
-            ${works.length > 1 ? `<select id="fwork" class="input chip-select" aria-label="Work type"><option value="">Any work type</option>${works.map(w => `<option value="${w}" ${F.work === w ? 'selected' : ''}>${WORK_SHORT[w]}</option>`).join('')}</select>` : ''}
-            ${cities.length > 1 ? `<select id="fcity" class="input chip-select" aria-label="City"><option value="">Any city</option>${cities.map(c => `<option ${F.city === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>` : ''}
-            ${sources.length > 1 ? `<select id="fsrc" class="input chip-select" aria-label="Source"><option value="">Every source</option>${sources.map(s => `<option ${F.source === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select>` : ''}
-          </div>
-        </div>
+        <div class="jl-head"><input type="search" class="input fsearch" id="q" placeholder="Search these jobs…" aria-label="Search these jobs" autocomplete="off">
+          <select id="sort" class="input" aria-label="Sort jobs"><option value="relevant">Most relevant</option><option value="score">Best score</option><option value="gain">Most to gain</option><option value="posted">Newest</option></select></div>
         <div class="jl-count" id="count" aria-live="polite"></div>
         <div id="rows" role="listbox" aria-label="Jobs"></div>
       </section>
@@ -824,35 +868,138 @@ async function renderJobs(q) {
   $('#again').onclick = () => { state.results = null; runSearch(true); };
   wireUpload(null, $('#reup'), $('#upState'));
 
-  let list = [], sel = q?.get('job') || null, tab = q?.get('tab') || 'score';
+  let list = [], sel = q?.get('job') || null, tab = q?.get('tab') || 'score', pop = null;
   const jd = {}, ai = {}, busy = new Set();  // busy: jobs whose resume is being polished in this tab right now
-  const keep = () => store.set('oo.jobf', { fits: F.fits, work: F.work, city: F.city, source: F.source, sort: F.sort });
-  const syncUrl = () => history.replaceState(null, '', `#/jobs${sel ? `?job=${encodeURIComponent(sel)}&tab=${tab}` : ''}`);
-  $('#fchips').addEventListener('click', e => { const b = e.target.closest('button[data-f]'); if (!b) return; F[b.dataset.f] = !F[b.dataset.f]; b.setAttribute('aria-pressed', F[b.dataset.f]); keep(); draw(); });
-  $('#fwork')?.addEventListener('change', e => { F.work = e.target.value; keep(); draw(); });
-  $('#fcity')?.addEventListener('change', e => { F.city = e.target.value; keep(); draw(); });
-  $('#fsrc')?.addEventListener('change', e => { F.source = e.target.value; keep(); draw(); });
+  // remembered between searches: the filters that mean the same in any search (a company or a city may not be there)
+  const keep = () => store.set('oo.jobf2', Object.fromEntries(['date', 'exp', 'type', 'work', 'match', 'salary', 'fits', 'sort'].map(k => [k, F[k]])));
+  const syncUrl = () => {
+    const u = new URLSearchParams();
+    for (const k of LISTS) if (F[k].length) u.set(k, F[k].map(encodeURIComponent).join(','));
+    if (F.date) u.set('date', F.date);
+    if (F.match) u.set('match', F.match);
+    if (F.salary) u.set('salary', '1');
+    if (!F.fits) u.set('fits', '0');
+    if (F.sort !== 'relevant') u.set('sort', F.sort);
+    if (sel) { u.set('job', sel); u.set('tab', tab); }
+    history.replaceState(null, '', `#/jobs${String(u) ? '?' + u : ''}`);
+  };
+  const qq = () => $('#q').value.trim().toLowerCase();
+  const relevance = j => j.score - Math.min(25, Math.max(0, (j.posted ? daysOld(j) : 30) - 14) / 3);
+  const test = {
+    date: j => !F.date || daysOld(j) <= +F.date,
+    exp: j => !F.exp.length || F.exp.includes(expBucket(j)),
+    type: j => !F.type.length || F.type.includes(j.type),
+    work: j => !F.work.length || F.work.includes(j.work),
+    city: j => !F.city.length || F.city.some(c => j.cities.includes(c)) || (j.work === 'remote' && !j.cities.length),
+    company: j => !F.company.length || F.company.includes(j.company),
+    source: j => !F.source.length || F.source.includes(j.source),
+    match: j => F.match !== 'exact' || !j.related,
+    salary: j => !F.salary || !!j.salary,
+    fits: j => !F.fits || j.exp_ok,
+    q: j => !qq() || [j.title, j.company, j.location, ...j.matched, ...j.missing].join(' ').toLowerCase().includes(qq()),
+  };
+  const passes = (j, skip) => Object.keys(test).every(k => k === skip || test[k](j));
+  const count = (k, v) => {  // jobs shown if filter k were just v, with every other filter as it is
+    const was = F[k]; F[k] = Array.isArray(was) ? [v] : v;
+    const n = d.jobs.reduce((n, j) => n + (passes(j, k) && test[k](j)), 0);
+    F[k] = was;
+    return n;
+  };
+  const optLabel = (k, v) => (PILLS.find(x => x[0] === k)?.[3].find(o => o[0] === v) || [, v])[1];
+  function pills() {  // each pill names what it's set to: "Past week", "Bengaluru", "Experience · 2"
+    for (const [k, label] of PILLS) {
+      const b = $(`[data-pop="${k}"]`), v = F[k], on = Array.isArray(v) ? v.length > 0 : !!v;
+      const txt = !on ? label : Array.isArray(v) ? (v.length === 1 ? optLabel(k, v[0]) : `${label} · ${v.length}`) : optLabel(k, v);
+      b.firstChild.textContent = txt;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-label', on ? `${label}: ${Array.isArray(v) ? v.map(x => optLabel(k, x)).join(', ') : txt}` : label);
+    }
+    $$('[data-t]').forEach(b => b.setAttribute('aria-pressed', F[b.dataset.t]));
+    $('#fclear').hidden = !(LISTS.some(k => F[k].length) || F.date || F.match || F.salary || qq());
+  }
+  function fillPop() {  // the open panel's options and counts; redrawn in place so focus stays where it is
+    const [k, label, kind, opts] = PILLS.find(x => x[0] === pop);
+    const box = $('#fpop');
+    if (box.dataset.k !== k) {
+      box.dataset.k = k; box.setAttribute('aria-label', label);
+      box.innerHTML = `${opts.length > 8 ? `<input class="input fpop-find" type="search" placeholder="Find a ${label.toLowerCase()}…" aria-label="Find a ${label.toLowerCase()}" autocomplete="off">` : ''}
+        <div class="fpop-list" role="group" aria-label="${label}">${opts.map(([v, t]) => `<label class="fopt" data-v="${esc(v)}"><input type="${kind === 'radio' ? 'radio' : 'checkbox'}" name="f-${k}" value="${esc(v)}"><span class="ft">${esc(t)}</span><span class="fn"></span></label>`).join('')}</div>
+        <div class="fpop-foot"><button type="button" class="linkish" data-reset>Reset</button><button type="button" class="btn sm primary" data-done></button></div>`;
+    }
+    for (const o of $$('.fopt', box)) {
+      const v = o.dataset.v, n = count(k, v), inp = $('input', o);
+      inp.checked = Array.isArray(F[k]) ? F[k].includes(v) : F[k] === v;
+      $('.fn', o).textContent = fmtN(n);
+      o.classList.toggle('none', !n && !inp.checked);
+    }
+    $('[data-done]', box).textContent = `Show ${fmtN(list.length)} ${list.length === 1 ? 'job' : 'jobs'}`;
+  }
+  function openPop(k) {
+    if (pop === k) return closePop(true);
+    closePop();
+    pop = k;
+    const b = $(`[data-pop="${k}"]`), box = $('#fpop'), wrap = $('.fbar-wrap');
+    b.setAttribute('aria-expanded', 'true');
+    box.dataset.k = ''; fillPop(); box.hidden = false;
+    if (innerWidth > 600) {  // under its pill, kept inside the page
+      const left = b.getBoundingClientRect().left - wrap.getBoundingClientRect().left;
+      box.style.left = Math.max(0, Math.min(left, wrap.clientWidth - box.offsetWidth)) + 'px';
+    } else box.style.left = '';
+    ($('.fpop-find', box) || $('input:checked', box) || $('input', box))?.focus();
+  }
+  function closePop(focus) {
+    if (!pop) return;
+    const b = $(`[data-pop="${pop}"]`);
+    b?.setAttribute('aria-expanded', 'false');
+    $('#fpop').hidden = true; $('#fpop').dataset.k = '';
+    pop = null;
+    if (focus) b?.focus();
+  }
+  const changed = () => { keep(); draw(); pills(); if (pop) fillPop(); };
+  $('.fbar').addEventListener('click', e => {
+    const b = e.target.closest('[data-pop]'); if (b) return openPop(b.dataset.pop);
+    const t = e.target.closest('[data-t]'); if (t) { F[t.dataset.t] = !F[t.dataset.t]; return changed(); }
+    if (e.target.closest('#fclear')) { Object.assign(F, { ...F0, sort: F.sort }); LISTS.forEach(k => F[k] = []); $('#q').value = ''; closePop(); changed(); }
+  });
+  $('#fpop').addEventListener('change', e => {
+    const inp = e.target.closest('.fopt input'); if (!inp) return;
+    const k = pop;
+    if (Array.isArray(F[k])) F[k] = inp.checked ? [...F[k], inp.value] : F[k].filter(x => x !== inp.value);
+    else F[k] = inp.value;
+    changed();
+  });
+  $('#fpop').addEventListener('click', e => {
+    if (e.target.closest('[data-done]')) return closePop(true);
+    if (e.target.closest('[data-reset]')) { F[pop] = Array.isArray(F[pop]) ? [] : ''; changed(); }
+  });
+  $('#fpop').addEventListener('input', e => {
+    if (!e.target.matches('.fpop-find')) return;
+    const s = e.target.value.trim().toLowerCase();
+    $$('.fopt', $('#fpop')).forEach(o => { o.hidden = !!s && !$('.ft', o).textContent.toLowerCase().includes(s); });
+  });
+  view.onclick = e => { if (pop && !e.target.closest('#fpop, [data-pop]')) closePop(); };  // Escape: view.onkeydown below
   $('#sort').onchange = e => { F.sort = e.target.value; keep(); draw(); };
-  $('#q').addEventListener('input', draw);
+  $('#q').addEventListener('input', () => { draw(); pills(); if (pop) fillPop(); });
 
   function draw() {
-    const qq = $('#q').value.trim().toLowerCase();
-    list = d.jobs.filter(j => (!F.fits || j.exp_ok) && (!F.work || j.work === F.work) && (!F.city || j.cities.includes(F.city) || (j.work === 'remote' && !j.cities.length))
-      && (!F.source || j.source === F.source)
-      && (!qq || [j.title, j.company, j.location, ...j.matched, ...j.missing].join(' ').toLowerCase().includes(qq)));
-    if (F.sort === 'posted') list.sort((a, b) => (b.posted || '').localeCompare(a.posted || ''));
+    list = d.jobs.filter(j => passes(j));
+    const recent = (a, b) => (b.posted || '').localeCompare(a.posted || '');
+    if (F.sort === 'posted') list.sort(recent);
     else if (F.sort === 'gain') list.sort((a, b) => (b.potential - b.score) - (a.potential - a.score) || b.potential - a.potential);
-    else list.sort((a, b) => b.score - a.score || (b.posted || '').localeCompare(a.posted || ''));
-    const over = F.fits ? d.jobs.filter(j => !j.exp_ok).length : 0;
-    $('#count').innerHTML = `${fmtN(list.length)} ${list.length === 1 ? 'job' : 'jobs'}` + (over ? ` · <button class="linkish" id="showOver">${fmtN(over)} more ask for more experience than you have</button>` : '');
-    $('#showOver')?.addEventListener('click', () => { F.fits = false; keep(); $('[data-f=fits]').setAttribute('aria-pressed', false); draw(); });
+    else if (F.sort === 'score') list.sort((a, b) => b.score - a.score || recent(a, b));
+    // the titles asked for first, then score, with a posting losing a point for every three days it's past two weeks old
+    else list.sort((a, b) => a.related - b.related || relevance(b) - relevance(a) || recent(a, b));
+    const over = F.fits ? d.jobs.filter(j => !j.exp_ok && passes(j, 'fits')).length : 0;
+    $('#count').innerHTML = `<b>${fmtN(list.length)}</b> ${list.length === 1 ? 'job' : 'jobs'}` + (over ? ` · <button class="linkish" id="showOver">${fmtN(over)} more ask for more experience</button>` : '');
+    $('#showOver')?.addEventListener('click', () => { F.fits = false; changed(); });
     $('#rows').innerHTML = list.length ? list.slice(0, 300).map(jobRowHTML).join('')
       : `<div class="jd-empty">No jobs fit these filters.${d.total ? '' : ' Try more titles, more cities or another way of working.'}<br>
         <div class="ob-actions" style="justify-content:center;margin-top:12px">${d.total ? '<button class="btn sm" id="clearF">Clear filters</button>' : ''}<a class="btn sm" href="#/start?step=role">Edit search</a></div></div>`;
-    $('#clearF')?.addEventListener('click', () => { Object.assign(F, { fits: false, work: '', city: '', source: '' }); keep(); renderJobs(); });
+    $('#clearF')?.addEventListener('click', () => { Object.assign(F, { ...F0, sort: F.sort, fits: false }); LISTS.forEach(k => F[k] = []); $('#q').value = ''; changed(); });
     if (!list.some(j => j.key === sel) && !d.jobs.some(j => j.key === sel)) sel = list[0]?.key ?? null;
     select(sel, false);
   }
+  pills();
 
   function select(key, open = true, newTab) {
     if (newTab) tab = newTab; else if (key !== sel) tab = 'score';
@@ -946,6 +1093,7 @@ async function renderJobs(q) {
     catch (err) { toast(err.message); }
   });
   view.onkeydown = e => {
+    if (e.key === 'Escape' && pop) { e.preventDefault(); return closePop(true); }
     if (!$('#rows') || e.target.matches('input, textarea, select')) return;
     const dir = { ArrowDown: 1, j: 1, ArrowUp: -1, k: -1 }[e.key];
     if (!dir || !list.length) return;
@@ -966,12 +1114,15 @@ async function renderJobs(q) {
 
 function jobRowHTML(j) {
   const gain = j.potential - j.score;
+  const where = (j.location || '').replace(/(^|,\s*)(work from home|remote|anywhere in india[^,]*)/gi, '').replace(/^[,\s]+|[,\s]+$/g, '');
   return `<button class="jrow" data-k="${esc(j.key)}" role="option" aria-label="${esc(`${j.title} at ${j.company}, score ${j.score}`)}">
     ${logoHTML(j.company)}
-    <span style="min-width:0">
+    <span class="jmain">
       <span class="jtitle">${esc(j.title)}</span>
-      <span class="jsub">${esc(j.company)}${j.location ? ' · ' + esc(j.location) : ''}${j.posted ? ' · ' + ago(j.posted) : ''}</span>
-      <span class="jtags">${workTag(j.work)}${jobExpTag(j)}<span class="tagx src">${esc(j.source)}</span>${j.salary ? `<span class="tagx">${esc(j.salary)}</span>` : ''}</span>
+      <span class="jco">${esc(j.company)}</span>
+      <span class="jsub">${where ? `${esc(where)} · ` : ''}${esc(WORK_SHORT[j.work] || 'On-site')}</span>
+      <span class="jmeta">${j.posted ? `<span class="${daysOld(j) <= 3 ? 'fresh' : ''}">${ago(j.posted)}</span> · ` : ''}via ${esc(j.source)}${j.salary ? ` · ${esc(j.salary)}` : ''}</span>
+      <span class="jtags">${jobExpTag(j)}${j.type && j.type !== 'full-time' ? `<span class="tagx">${TYPE_SHORT[j.type]}</span>` : ''}${j.related ? '<span class="tagx rel" title="Not a title you searched for, but the same kind of work">Related title</span>' : ''}</span>
     </span>
     <span class="jscore"><span class="pill" style="--t:${tierColor(j.score)}">${j.score}</span>${gain > 0 ? `<span class="gain" title="Up to ${j.potential} rewritten for this job">→ ${j.potential}</span>` : ''}${j.status ? `<span class="st-dot st-${j.status}">${esc(statusLabel(j.status))}</span>` : ''}</span>
   </button>`;
@@ -1089,7 +1240,7 @@ function aiProgressHTML(r, busy) {
 
 function aiUpsell(msg, pro) {
   return `<div class="tool-empty"><p>${esc(msg)}</p>
-    ${pro ? '' : `<button class="btn primary" data-act="buy" data-plan="pro_week">Get ${state.config?.limits?.pro_ai ?? 25} a day with Pro · ${planPrice('pro_week', '₹99')} for 7 days</button>
+    ${pro ? '' : `<button class="btn primary" data-act="buy" data-plan="pro_week">Get ${state.config?.limits?.pro_ai ?? 25} a day with Pro · ${planPrice('pro_week', '₹49')} for 7 days</button>
     <p class="hint">Or come back after midnight for 3 more. <a href="#/billing" class="linkish">See all plans</a></p>`}</div>`;
 }
 
@@ -1107,7 +1258,7 @@ function aiDoneHTML(r, j) {
     ${r.changes?.length ? `<div class="jd-sec"><h4>What changed</h4><ul class="plain">${r.changes.map(f => `<li>${esc(f)}</li>`).join('')}</ul>
       ${pairs.length ? `<details class="diff"><summary>Line by line · ${pairs.length}</summary>${pairs.map(([a, b]) => `<div class="dl">${a ? `<del>${esc(a)}</del>` : ''}<ins>${esc(b)}</ins></div>`).join('')}</details>` : ''}</div>` : ''}
     ${r.referral ? block('aiRef', 'Referral request (LinkedIn)', r.referral) + block('aiMail', 'Cold email', r.email) : state.me?.pro ? '' : `<div class="jd-sec fix-mini"><h4>Referral message and cold email</h4>
-      <p class="hint">Pro writes both with every AI resume, for the same job, from the same facts.</p><button class="btn sm primary" data-act="buy" data-plan="pro_week">Get Pro · ${planPrice('pro_week', '₹99')} for 7 days</button></div>`}`;
+      <p class="hint">Pro writes both with every AI resume, for the same job, from the same facts.</p><button class="btn sm primary" data-act="buy" data-plan="pro_week">Get Pro · ${planPrice('pro_week', '₹49')} for 7 days</button></div>`}`;
 }
 
 /* Which bullets were rewritten: each new bullet next to the original it's closest to. */
@@ -1279,6 +1430,18 @@ async function renderBuilder() {
     </div></div>`;
 
   const form = $('#form');
+  // Wide screens: the preview stays in view beside the form (scrolling on its own), and shows the part of the page
+  // being edited, so a change near the end of the resume is in sight as it's typed.
+  const SECTION = { summary: 'Summary', education: 'Education', experience: 'Experience', projects: 'Projects', skills: 'Technical Skills' };
+  form.addEventListener('focusin', e => {
+    const col = $('.preview-col'), path = e.target.dataset?.p;
+    if (!path || !col || getComputedStyle(col).overflowY !== 'auto') return;
+    const [key, n] = path.split('.');
+    const title = (key === 'extras' ? R.extras[+n]?.title : SECTION[key] || '').trim().toLowerCase();
+    const h = $$('#sheetInner .tex-sec').find(x => x.textContent.trim().toLowerCase() === title);
+    const top = key === 'basics' || !h ? 0 : h.getBoundingClientRect().top - col.getBoundingClientRect().top + col.scrollTop - 16;
+    if (key === 'basics' || h) col.scrollTo({ top, behavior: reduce ? 'auto' : 'smooth' });
+  });
   const sec = (title, body, open = true) => `<details class="sec" ${open ? 'open' : ''}><summary>${title}</summary><div class="body">${body}</div></details>`;
   const fld = (path, label, v, opts = {}) => `<div class="field"><label for="bf-${path}">${label}</label>${opts.area
     ? `<textarea class="input" id="bf-${path}" data-p="${path}" rows="${opts.rows || 4}" placeholder="${esc(opts.ph || '')}">${esc(v)}</textarea>`
@@ -1868,7 +2031,7 @@ function openFixIntake() {
       <a class="btn primary lg" href="#/start" data-close>Upload my resume</a>`);
     return;
   }
-  openModal(`<h2>Resume Fix</h2><p class="m">${planPrice('resume_fix', '₹199')} · rewritten for your target role and emailed to <b>${esc(state.me.email)}</b> within 48 hours. Includes 30 days of Pro.</p>
+  openModal(`<h2>Resume Fix</h2><p class="m">${planPrice('resume_fix', '₹149')} · rewritten for your target role and emailed to <b>${esc(state.me.email)}</b> within 48 hours. Includes 30 days of Pro.</p>
     <form id="fixForm">
       <input class="input" name="role" required minlength="3" maxlength="120" placeholder="Role you’re applying for, e.g. SDE-1 / Frontend Developer">
       <textarea class="input" name="extra" rows="3" maxlength="450" placeholder="Anything else? Target companies or cities, projects to highlight, what you think is weak (optional)"></textarea>

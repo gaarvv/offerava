@@ -10,7 +10,7 @@ import threading
 import time
 
 from db import conn, get_meta, set_meta
-from livesearch import LIVE_SOURCES
+from livesearch import LIVE_SOURCES, REMOTE_RX, city_of
 from scorer import JUNIOR_TITLE, analyze, keep, keep_any, location_ok, required_years
 from sources import Job, fetch_boards, fill_details, linkedin_fill_details, linkedin_search, log
 
@@ -38,6 +38,11 @@ def _row_to_job(r) -> Job:
                    "min_years": src["src_min"] if src.get("src_min") is not None
                    else required_years(f"{r['title']}\n{r['description'] or ''}"),
                    "first_seen": r["first_seen"]})
+    # Hirist rows saved before 2026-10-31 were all marked remote (its "0"/"1" flag was read as truthy). Hirist means
+    # remote only when the posting names no city, so a stored "remote" with a city and no remote wording was that bug.
+    if (j.source == "Hirist" and j.extra.get("workplace") == "remote" and city_of(j.location)
+            and not REMOTE_RX.search(j.location)):
+        j.extra["workplace"] = "onsite"
     analyze(j)  # adds level + batch eligibility, which aren't stored
     return j
 

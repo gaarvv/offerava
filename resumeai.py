@@ -19,6 +19,7 @@ import functools
 import json
 import os
 import re
+import time
 
 from pydantic import BaseModel
 
@@ -31,7 +32,8 @@ WRITE_MODEL = os.environ.get("ANTHROPIC_RESUME_MODEL", "claude-opus-5-5")
 WRITE_EFFORT = os.environ.get("ANTHROPIC_RESUME_EFFORT", "medium")
 GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.6-flash")
 # The newest free-tier model can queue a request for minutes; on a busy answer or a timeout, the next one is tried.
-GEMINI_FALLBACKS = [m.strip() for m in os.environ.get("GEMINI_FALLBACK_MODELS", "gemini-3.5-flash,gemini-3.5-flash-lite").split(",") if m.strip()]
+# Each model has its own capacity on the free tier, so a few full-size ones come before the lite one (which only reads).
+GEMINI_FALLBACKS = [m.strip() for m in os.environ.get("GEMINI_FALLBACK_MODELS", "gemini-3.5-flash,gemini-3.7-flash,gemini-3.8-flash,gemini-3.5-flash-lite").split(",") if m.strip()]
 GEMINI_TIMEOUT = int(os.environ.get("GEMINI_TIMEOUT", "90"))  # seconds per call; Vercel stops a request at 300
 PASSES = [("draft", "Draft written for this job"), ("review", "Recruiter review"),
           ("ats", "Keyword and format check"), ("facts", "Fact check and proofread")]
@@ -92,7 +94,7 @@ def _ask(kind: str, system: str, blocks: list, schema: type[BaseModel]) -> BaseM
     blocks: text, or ("pdf", bytes) for the uploaded file itself; the first block is the part every pass of one
     resume shares, so Claude caches it. Raises RuntimeError with a message fit for the person."""
     if provider() == "gemini":
-        return _ask_gemini(system, blocks, schema)
+        return _ask_gemini(system, blocks, schema, write=kind == "write")
     model = READ_MODEL if kind == "read" else WRITE_MODEL
     content = []
     for i, b in enumerate(blocks):
@@ -115,17 +117,22 @@ def _ask(kind: str, system: str, blocks: list, schema: type[BaseModel]) -> BaseM
     return r.parsed_output
 
 
-def _ask_gemini(system: str, blocks: list, schema: type[BaseModel]) -> BaseModel:
+def _ask_gemini(system: str, blocks: list, schema: type[BaseModel], write: bool = False) -> BaseModel:
     """The same call on Gemini (generate_content with a JSON schema). A busy, failed or timed-out answer moves on to
     the next model in GEMINI_FALLBACKS before it's reported."""
     import httpx
     from google.genai import errors, types
     parts = [types.Part.from_bytes(data=b[1], mime_type="application/pdf") if isinstance(b, tuple) and b[0] == "pdf"
              else types.Part.from_text(text=b) for b in blocks]
+    # Low temperature: this is careful rewriting of someone's facts, not creative writing (Gemini's default is 1.0,
+    # which rewords names and drifts from the original).
     config = types.GenerateContentConfig(system_instruction=system, response_mime_type="application/json",
                                          response_json_schema=_inline_refs(schema.model_json_schema()),
-                                         max_output_tokens=32768)
+                                         max_output_tokens=32768, temperature=.3 if write else .1)
     models = list(dict.fromkeys([GEMINI_MODEL, *GEMINI_FALLBACKS]))
+    if write:  # a lite model may read an upload, but never writes someone's resume
+        models = [m for m in models if "lite" not in m] or models
+    t0 = time.time()
     for i, model in enumerate(models):
         try:
             r = _gemini().models.generate_content(model=model, contents=[types.Content(role="user", parts=parts)],
@@ -133,10 +140,10 @@ def _ask_gemini(system: str, blocks: list, schema: type[BaseModel]) -> BaseModel
             break
         except (errors.APIError, httpx.TimeoutException, httpx.TransportError) as e:
             code = getattr(e, "code", 0)
-            if isinstance(e, errors.APIError) and code not in (429, 500, 503, 504):
+            if isinstance(e, errors.APIError) and code not in (404, 429, 500, 503, 504):  # 404: a model Google retired
                 raise
             log(f"gemini {model} failed ({code or type(e).__name__}), {'trying ' + models[i + 1] if i + 1 < len(models) else 'giving up'}")
-            if i + 1 == len(models):
+            if i + 1 == len(models) or time.time() - t0 > 150:  # Vercel stops a request at 300 s
                 raise RuntimeError("The AI writer is busy right now (free tier limit). Try again in a minute.") from e
     text = r.text or ""
     if not text.strip():
@@ -650,11 +657,15 @@ def rule_read(text: str) -> dict:
             exp.append(cur)
     exp_out = []
     for e in exp:
-        parts = [p.strip(" ,|–-") for h in e["head"] for p in re.split(r"\s+[-–—|]\s+|\s*\|\s*", h)]
+        heads = [re.sub(r"\(\s*\)|\[\s*\]", "", h) for h in e["head"]]  # the brackets the dates were in
+        parts = [p.strip(" ,|–-") for h in heads for p in re.split(r"\s+[-–—|]\s+|\s*\|\s*", h)]
         parts = [p for p in parts if p]
+        if len(parts) == 1 and parts[0].count(",") >= 1:  # "Frontend Developer Intern, Zeta Labs, Pune"
+            parts = [p.strip() for p in parts[0].split(",") if p.strip()]
         role = next((p for p in parts if _ROLE_WORDS.search(p)), "")
-        others = [p for p in parts if p != role]
         city = next((c for p in parts for c in livesearch.city_of(p)), "")
+        # "Infosys Ltd, Bengaluru": the company, with its city after a comma
+        others = [h.strip() if h and livesearch.city_of(t) else p for p in parts if p != role for h, _, t in [p.rpartition(",")]]
         company = next((p for p in others if not (city and livesearch.city_of(p) == [city] and len(p) < 30)), "")
         if company and city and company.lower().endswith(city.lower()):
             company = company[: -len(city)].strip(" ,|–-")
@@ -751,7 +762,10 @@ def _fix_name(s: str) -> str:
 
 def _split_stack(h: str) -> tuple[str, str]:
     """A project heading -> (name, tech stack): "HostelHub | Next.js, FastAPI", "HostelHub: Next.js, FastAPI", or the
-    PDF-glued "PaperMind - RAG AssistantReact, FastAPI, LangChain"."""
+    PDF-glued "PaperMind - RAG AssistantReact, FastAPI, LangChain", or "CampusCart - a marketplace (React, Node.js)"."""
+    m = re.match(r"(.+?)\s*\(([^()]+)\)\s*$", h)
+    if m and extract_skills(m.group(2)):
+        return m.group(1).strip(" –-"), m.group(2).strip()
     for sep in ("|", " — ", " – ", ":"):
         a, s, b = h.partition(sep)
         if s and extract_skills(b) and a.strip():
@@ -855,11 +869,12 @@ Then:
 - cities: Indian cities the resume mentions for the person (where they live or worked), as plain names."""
 
 
-def understand(text: str, pdf: bytes | None = None) -> dict:
+def understand(text: str, pdf: bytes | None = None, ai: bool = True) -> dict:
     """Read an uploaded resume. Returns {"resume": builder JSON, "titles", "yoe", "note", "cities", "skills", "ai"},
     plus "text" when the AI read it: the resume as plain text from the AI's own reading of the file, which has none of
-    PDF extraction's glued words ("withEmail on Acidto") and is what scoring and the writer then use."""
-    if ai_enabled():
+    PDF extraction's glued words ("withEmail on Acidto") and is what scoring and the writer then use.
+    ai=False is the instant rule-based reading alone."""
+    if ai and ai_enabled():
         try:
             if pdf:  # the file itself: the AI reads the layout, not the broken text PDF extraction gives
                 blocks = [("pdf", pdf), "Read the attached resume. Its text as extracted from the PDF follows for "
@@ -1092,14 +1107,22 @@ def _key(s: str) -> str:
     return re.sub(r"[^a-z0-9]+", "", (s or "").lower())
 
 
+def _core(name: str) -> str:
+    """A project's own name without the description after it: "CampusCart - a marketplace for students" -> "campuscart"."""
+    return _key(re.split(r"\s+[-–—|:]\s+|\s*[(:]", name or "", maxsplit=1)[0])
+
+
 def _closest(item: dict, pool: list[dict], fields: tuple[str, ...]) -> dict | None:
-    """The original entry an AI entry is a rewrite of: same company and role (or project name), loosely compared."""
+    """The original entry an AI entry is a rewrite of: same company and role (or project name), loosely compared.
+    A project matches on its own name, since the writer often rewords the description after it."""
     k = [_key(item.get(f, "")) for f in fields]
     for p in pool:
         pk = [_key(p.get(f, "")) for f in fields]
         if pk[0] and k[0] and (pk[0] in k[0] or k[0] in pk[0]) and (len(fields) == 1 or not pk[1] or not k[1] or
                                                                     pk[1] in k[1] or k[1] in pk[1]):
             return p
+    if fields == ("name",):
+        return next((p for p in pool if _core(p.get("name", "")) and _core(p.get("name", "")) == _core(item.get("name", ""))), None)
     return None
 
 

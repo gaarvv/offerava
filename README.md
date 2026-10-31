@@ -5,7 +5,7 @@ Live at **https://offerorbit.vercel.app**. Pushing to `main` deploys to Vercel a
 Upload a resume (no account needed), say the titles, experience, cities and work type you want, and OfferOrbit
 searches job sites and company career pages, scores your resume against every opening, and writes a new resume
 for the one you pick. AI resumes need a free account: 3 a day, reset at midnight IST; Pro gets 25 a day plus a
-referral message and cold email with each. Resume Fix (₹199) is a
+referral message and cold email with each. Resume Fix (₹149) is a
 done-for-you rewrite delivered by email. Payments go through Razorpay when its keys are set, otherwise by
 direct UPI (`UPI_ID`): the buyer enters their UTR and you approve it in the "Needs you" queue on `/#/admin`.
 

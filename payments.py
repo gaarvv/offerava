@@ -23,12 +23,14 @@ import requests
 
 from db import conn, track
 
+# Priced for students who aren't earning yet. Orders keep the amount they were made at, so changing a price here
+# never touches an order already started.
 PLANS = {
-    "pro_week":    {"name": "Sprint · 7 days",           "amount": 9900,   "days": 7},
-    "pro_season":  {"name": "Placement season · 90 days", "amount": 29900,  "days": 90},
-    "pro_year":    {"name": "Pro · 1 year",              "amount": 99900,  "days": 365},
+    "pro_week":    {"name": "Sprint · 7 days",           "amount": 4900,   "days": 7},
+    "pro_season":  {"name": "Placement season · 90 days", "amount": 14900,  "days": 90},
+    "pro_year":    {"name": "Pro · 1 year",              "amount": 39900,  "days": 365},
     # Done-for-you: we rewrite the resume by hand and email it. Comes with 30 days of Pro.
-    "resume_fix":  {"name": "Resume Fix · done for you",  "amount": 19900,  "days": 30, "service": True},
+    "resume_fix":  {"name": "Resume Fix · done for you",  "amount": 14900,  "days": 30, "service": True},
     # Retired plans: kept so orders created before the switch can still be fulfilled by the webhook.
     "pro_month":   {"name": "Pro · Monthly",   "amount": 19900, "days": 30, "retired": True},
     "pro_quarter": {"name": "Pro · 3 Months",  "amount": 49900, "days": 90, "retired": True},

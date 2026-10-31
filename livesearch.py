@@ -237,9 +237,7 @@ def title_fit(job_title: str, wanted: list[str]) -> float:
             hit = min(hit, 0.4)  # React Native is mobile, not web React
         # The same role family by roles.py's patterns: "Frontend Developer" also means "UI Engineer" and "Angular
         # Developer". The broad SDE family only counts when nothing narrower fits, and named technologies must match.
-        fam = roles.of_title(w)
-        if len(fam) > 1:
-            fam = [f for f in fam if f != "sde"]
+        fam = [f for f in roles.ROLES if f in _families(w)]
         job_fam = set(roles.of_title(job_title)) - {"sde"}
         # ...and only when the job isn't also in a family they didn't ask for ("Quality Analyst" is QA, not data)
         if (fam and roles.matches(job_title, fam) and (core & _TECH) <= jt and job_fam <= set(fam) | {"sde"}
@@ -250,6 +248,49 @@ def title_fit(job_title: str, wanted: list[str]) -> float:
 
 
 TITLE_OK = 0.75
+# Titles near enough to show, ranked after the exact ones: someone who wants "Frontend Developer" should also see
+# "Software Engineer", "SDE I (UI)" and "Full Stack Developer" openings, which is most of what a fresher gets.
+_NEAR = {"frontend": {"fullstack"}, "backend": {"fullstack"}, "fullstack": {"frontend", "backend"}, "ai": {"data_sci"},
+         "data_sci": {"ai", "data_an"}, "data_an": {"data_sci"}, "data_eng": {"data_sci", "backend"}, "devops": {"backend"}}
+_SOFTWARE_FAMILIES = {"sde", "frontend", "backend", "fullstack", "mobile"}
+_GENERIC = {"ENG", "software", "application", "app", "associate", "graduate", "trainee", "member", "technical", "staff",
+            "it", "ui", "web", "product", "engineering", "development", "team", "sde", "swe", "mts"}
+# Technologies that belong to a family: "Full Stack Developer (MERN)" is near a frontend job, "Salesforce Developer" isn't.
+_FAMILY_TECH = {"frontend": {"react", "angular", "vue", "nextjs", "typescript", "javascript", "mern", "mean"},
+                "backend": {"node", "java", "python", "golang", "go", "spring", "django", "typescript", "sql"},
+                "fullstack": {"react", "angular", "vue", "nextjs", "node", "java", "python", "typescript", "javascript",
+                              "mern", "mean", "django", "spring"},
+                "mobile": {"android", "ios", "kotlin", "swift", "flutter", "reactnative"},
+                "data_an": {"sql", "tableau", "python"}, "data_sci": {"python", "sql"}, "ai": {"python"},
+                "data_eng": {"spark", "sql", "python", "kafka", "snowflake", "aws", "gcp", "azure"},
+                "devops": {"aws", "azure", "gcp"}}
+
+
+def _families(title: str) -> set[str]:
+    """roles.py's families for a title, without the catch-alls ("Developer" is sde, "Analyst" is data) when a
+    narrower one also fits: a "Cybersecurity Analyst" is security work."""
+    fam = set(roles.of_title(title))
+    return fam - {"sde", "data_an"} or fam - {"sde"} or fam
+
+
+def title_match(job_title: str, wanted: list[str]) -> str:
+    """"exact" (the title they asked for), "related" (the same kind of work), or "" (a different job)."""
+    if title_fit(job_title, wanted) >= TITLE_OK:
+        return "exact"
+    want = set().union(*(_families(w) for w in wanted))
+    if not want:
+        return ""
+    near = want | {n for f in want for n in _NEAR.get(f, ())}
+    jt, asked = _tokens(job_title), set().union(*(_tokens(w) for w in wanted))
+    if (jt & _OTHER_FIELD) - asked:
+        return ""
+    if (jt & _TECH) - asked - set().union(*(_FAMILY_TECH.get(f, set()) for f in near)):
+        return ""  # it names a technology outside this kind of work
+    fam = _families(job_title)
+    if fam - {"sde"}:
+        return "related" if fam <= near else ""
+    # a plain software title, "Software Engineer" or "SDE I (UI)", for someone after software work
+    return "related" if fam == {"sde"} and want <= _SOFTWARE_FAMILIES and not jt - _GENERIC - asked else ""
 # How senior a title can be for someone with N years: seniority words that are too far above them are dropped.
 _SENIORITY = [(re.compile(r"\b(director|vice president|vp|head of|chief|cto|ceo|avp|distinguished|fellow)\b", re.I), 10),
               (re.compile(r"\b(principal|staff|architect|manager|head)\b", re.I), 7),
@@ -274,6 +315,18 @@ def too_junior(job: Job, yoe: float) -> bool:
     if yoe >= 2 and (lv == "intern" or INTERN.search(job.title)):
         return True
     return yoe >= 4 and lv == "fresher" and (job.extra.get("min_years") or 0) == 0
+
+
+_PART_TIME = re.compile(r"\bpart[\s-]?time\b", re.I)
+_CONTRACT = re.compile(r"\b(contract(ual)?|freelance|temporary|c2h)\b", re.I)
+
+
+def job_type(job: Job) -> str:
+    """internship | part-time | contract | full-time. From the level and the title: live results keep no description,
+    and a description saying "contract" is as often about smart contracts."""
+    if job.extra.get("level") == "intern" or INTERN.search(job.title):
+        return "internship"
+    return "part-time" if _PART_TIME.search(job.title) else "contract" if _CONTRACT.search(job.title) else "full-time"
 
 
 def exp_ok(job: Job, yoe: float) -> bool:
@@ -310,7 +363,7 @@ def prefs_key(p: dict) -> str:
 
 def wanted(job: Job, p: dict) -> bool:
     """Does a job pass every filter this person set? (Experience is labelled on the page, not filtered here.)"""
-    if title_fit(job.title, p["titles"]) < TITLE_OK:
+    if not title_match(job.title, p["titles"]):
         return False
     if not place_ok(job, p["cities"], p["work"]):
         return False
@@ -428,8 +481,13 @@ def hirist(title: str, deadline: float, pages: int = 2) -> list[Job]:
                     description="Skills: " + ", ".join(tags),
                     posted=time.strftime("%Y-%m-%d", time.gmtime((x.get("createdTime") or 0) / 1000)) if x.get("createdTime") else "")
             j.extra.update(tags=tags, src_min=x.get("min"), src_max=x.get("max"), partial=True)
-            if x.get("workFromHome") or any(REMOTE_RX.search(l) for l in locs):
+            # workFromHome is the string "0" or "1" (so "0" is truthy). "1" at named offices is work from home some
+            # days; it's remote only when the posting names no city.
+            wfh = str(x.get("workFromHome") or "0") == "1"
+            if any(REMOTE_RX.search(l) for l in locs) or (wfh and not any(city_of(l) for l in locs)):
                 j.extra["workplace"] = "remote"
+            elif wfh:
+                j.extra["workplace"] = "hybrid"
             if not x.get("hideSal") and x.get("minSal") and x.get("maxSal"):
                 j.extra["salary"] = f"₹{x['minSal']}–{x['maxSal']} LPA"
             out.append(j)
@@ -438,10 +496,41 @@ def hirist(title: str, deadline: float, pages: int = 2) -> list[Job]:
     return out
 
 
+# ----------------------------------------------------------------------------- what to ask each site for
+# Instahyre's and Internshala's keyword searches match loosely: "Frontend Developer" brings back Salesforce admins on
+# one and maths content writers on the other. A skill (Instahyre) or a category page (Internshala) brings back the
+# right kind of job, and title_match() then keeps the titles that fit. A technology named in the title wins over
+# the role family; a title that maps to neither falls back to the keyword search.
+_INSTA_TECH = {"react": "React", "angular": "Angular", "vue": "Vue.js", "node": "Node.js", "java": "Java",
+               "python": "Python", "flutter": "Flutter", "android": "Android", "django": "Python", "spring": "Java"}
+_INSTA_FAMILY = {"frontend": "React", "fullstack": "Node.js", "backend": "Java", "sde": "JavaScript", "mobile": "Flutter",
+                 "ai": "Machine Learning", "data_sci": "Data Science", "data_an": "Data Science",
+                 "data_eng": "Data Science", "devops": "DevOps"}
+_ISHALA_TECH = {"python": "python-django-jobs", "django": "python-django-jobs", "java": "java-jobs",
+                "node": "node-js-development-jobs", "android": "android-app-development-jobs",
+                "flutter": "mobile-app-development-jobs", "reactnative": "mobile-app-development-jobs",
+                "web": "web-development-jobs"}
+_ISHALA_FAMILY = {"frontend": ("front-end-development-jobs", "javascript-development-jobs"),
+                  "fullstack": ("full-stack-development-jobs",), "backend": ("back-end-development-jobs",),
+                  "sde": ("software-development-jobs",), "mobile": ("mobile-app-development-jobs",),
+                  "ai": ("machine-learning-jobs",), "data_sci": ("data-science-jobs",), "data_an": ("data-analytics-jobs",),
+                  "qa": ("software-testing-jobs",), "devops": ("cloud-computing-jobs",)}
+
+
+def site_queries(title: str) -> tuple[str, list[str]]:
+    """(Instahyre skill, Internshala listing paths) for one job title."""
+    toks = _tokens(title)
+    fam = [f for f in roles.ROLES if f in _families(title)]
+    skill = next((v for k, v in _INSTA_TECH.items() if k in toks), None) \
+        or next((_INSTA_FAMILY[f] for f in fam if f in _INSTA_FAMILY), title)
+    paths = [v for k, v in _ISHALA_TECH.items() if k in toks] + [p for f in fam for p in _ISHALA_FAMILY.get(f, ())]
+    return skill, list(dict.fromkeys(paths))[:2] or [f"keywords-{_slug(title)}"]
+
+
 # ----------------------------------------------------------------------------- Instahyre
-def instahyre(title: str, yoe: float, deadline: float) -> list[Job]:
+def instahyre(skill: str, yoe: float, deadline: float) -> list[Job]:
     d = _get("https://www.instahyre.com/api/v1/job_search?company_size=0&isLandingPage=true&job_type=0&search=true"
-             f"&skills={quote_plus(title)}&years={int(yoe)}&limit=40", as_json=True, deadline=deadline,
+             f"&skills={quote_plus(skill)}&years={int(yoe)}&limit=40", as_json=True, deadline=deadline,
              headers={"Accept": "application/json"})
     out = []
     for x in (d or {}).get("objects") or []:
@@ -506,8 +595,9 @@ def _slug(s: str) -> str:
 _IS_EXP = re.compile(r"(\d+)\s*(?:-\s*(\d+))?\s*year", re.I)
 
 
-def internshala(title: str, deadline: float) -> list[Job]:
-    page = _get(f"https://internshala.com/jobs/keywords-{_slug(title)}/", deadline=deadline)
+def internshala(path: str, deadline: float) -> list[Job]:
+    """One listing page: a category such as "front-end-development-jobs", or "keywords-<title>" (see site_queries)."""
+    page = _get(f"https://internshala.com/jobs/{path}/", deadline=deadline)
     out = []
     for c in BeautifulSoup(page or "", "html.parser").select(".individual_internship"):
         a = c.select_one(".job-title-href")
@@ -670,8 +760,13 @@ def search(p: dict, budget: float = 24.0) -> tuple[list[Job], dict]:
         tasks += [("LinkedIn", linkedin, (t, c if c != "Delhi NCR" else "Delhi", work, yoe, list_deadline, pages))
                   for t, c in combos]
     tasks += [("Hirist", hirist, (t, list_deadline)) for t in titles]
-    tasks += [("Instahyre", instahyre, (t, yoe, list_deadline)) for t in titles]
-    tasks += [("Internshala", internshala, (t, list_deadline)) for t in titles]
+    skills, paths = {}, {}  # titles in the same family share a request
+    for t in titles:
+        s, ps = site_queries(t)
+        skills.setdefault(s, t)
+        paths.update(dict.fromkeys(ps))
+    tasks += [("Instahyre", instahyre, (s, yoe, list_deadline)) for s in list(skills)[:4]]
+    tasks += [("Internshala", internshala, (pth, list_deadline)) for pth in list(paths)[:5]]
     if JSEARCH_API_KEY:
         tasks += [("JSearch", jsearch, (t, c, work, yoe, list_deadline)) for t in titles[:2] for c in places[:2]]
     if ADZUNA_APP_ID and ADZUNA_APP_KEY:

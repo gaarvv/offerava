@@ -1,24 +1,32 @@
-/* Landing hero: glossy 3D bubbles in orbit. The big one is your resume; the small ones circling it are openings.
-   Raw WebGL, no library: each frame one fragment shader ray-marches up to 9 spheres joined by a smooth minimum, so
+/* Landing page: glossy 3D bubbles. In the hero the big one is your resume and the small ones circling it are openings;
+   as the page scrolls they peel off one by one and travel with the reader down the whole page, swinging from side to
+   side and passing behind the text column (smaller and fainter there, so it stays readable). Four more join on the
+   way down.
+   Raw WebGL, no library: each frame one fragment shader ray-marches up to 12 spheres joined by a smooth minimum, so
    bubbles that touch run together like liquid and pull apart again. With a mouse a bubble can be dragged and flung;
-   on touch, a tap sets one wobbling. The scene is laid out in CSS pixels around the hero's .lp-orbit box, so the CSS
-   decides where the cluster sits at every width.
-   Bubbles.mount(hero) returns { tags(jobs), stop() }; the router stops it when the landing page is left. Without
-   WebGL the bubbles are flat CSS discs; with reduced motion one still frame is drawn and nothing moves. */
+   on touch, a tap sets one wobbling. The hero's cluster sits around its .lp-orbit box, so the CSS decides where.
+   Bubbles.mount(hero) returns { tags(jobs), stop() }; the router stops it when the landing page is left. With reduced
+   motion one still frame is drawn in the hero; without WebGL the hero shows flat discs. */
 window.Bubbles = (() => {
-  const MAX = 9;
+  const MAX = 12;
   const BLUE = [.137, .259, .878], SKY = [.56, .64, 1], PEARL = [.94, .945, .97], INK = [.11, .11, .14];
-  // One row per bubble: orbit radius, start angle, speed (rad/s), size, colour, tilt of the orbit away from the
-  // screen, turn of the orbit within it. Lengths are fractions of half the .lp-orbit box; the first is your resume.
+  // One row per bubble. In the hero: orbit radius, start angle, speed (rad/s), size, colour, tilt of the orbit away
+  // from the screen, turn of the orbit within it; lengths are fractions of half the .lp-orbit box, and an orbit radius
+  // of -1 means the bubble only appears once the page scrolls. Down the page: the height it travels at (share of the
+  // screen), where on its swing it starts, swings per 1000 px scrolled, and how far it swings from the middle.
   const SPEC = [
-    [0, 0, 0, .44, BLUE, 0, 0],
-    [.84, .5, .14, .19, PEARL, 1.05, -.25],
-    [.8, 2.3, .11, .23, SKY, 1.15, .2],
-    [.95, 3.6, .1, .13, INK, 1, -.12],
-    [.76, 4.6, .13, .16, BLUE, 1.1, .35],
-    [1.02, 5.6, .085, .095, SKY, 1.2, -.3],
-    [.56, 1.2, .22, .085, PEARL, .9, .5],  // these two skim the big bubble, running into it and out again
-    [.58, 4.2, .19, .075, INK, .8, -.6],
+    [0, 0, 0, .44, BLUE, 0, 0, null],  // your resume: stays with the hero
+    [.84, .5, .14, .19, PEARL, 1.05, -.25, [.22, 0.3, .55, .92]],
+    [.8, 2.3, .11, .23, SKY, 1.15, .2, [.7, 2.2, .42, .86]],
+    [.95, 3.6, .1, .13, INK, 1, -.12, [.45, 4.1, .7, .95]],
+    [.76, 4.6, .13, .16, BLUE, 1.1, .35, [.84, 1.2, .5, .9]],
+    [1.02, 5.6, .085, .095, SKY, 1.2, -.3, [.12, 5.0, .8, .97]],
+    [.56, 1.2, .22, .085, PEARL, .9, .5, [.58, 3.3, .62, .8]],  // these two skim the big bubble in the hero
+    [.58, 4.2, .19, .075, INK, .8, -.6, [.33, 5.9, .9, .85]],
+    [-1, 0, 0, .21, BLUE, 0, 0, [.5, 0.9, .36, .9]],
+    [-1, 0, 0, .12, PEARL, 0, 0, [.9, 2.7, .75, .96]],
+    [-1, 0, 0, .15, SKY, 0, 0, [.28, 4.6, .48, .88]],
+    [-1, 0, 0, .1, INK, 0, 0, [.65, 0.2, .85, .94]],
   ];
   const TAGGED = [1, 2, 4];  // the satellites that carry an opening's name (only the first on narrow screens)
 
@@ -26,16 +34,17 @@ window.Bubbles = (() => {
   const FRAG = `precision highp float;
 uniform vec3 uRes;     // css width, css height, device pixels per css pixel
 uniform vec4 uB[${MAX}];    // x, y (css px from the top left), z (towards the viewer), radius
-uniform vec3 uC[${MAX}];    // colour
+uniform vec4 uC[${MAX}];    // colour, opacity
 uniform int uN;
 uniform float uK;      // how close two bubbles get before they run together (css px)
 uniform float uD;      // camera distance
 uniform float uT;
 uniform vec3 uBg;      // the page colour, seen in the reflections
-float map(vec3 q, out vec3 col) {
-  float d = 1e5; col = vec3(0.);
+float map(vec3 q, out vec4 col) {
+  float d = 1e5; col = vec4(0.);
   for (int i = 0; i < ${MAX}; i++) {
     if (i >= uN) break;
+    if (uB[i].w <= 0.) continue;
     float di = length(q - uB[i].xyz) - uB[i].w;
     float h = clamp(.5 + .5 * (d - di) / uK, 0., 1.);
     d = mix(d, di, h) - uK * h * (1. - h);
@@ -43,15 +52,16 @@ float map(vec3 q, out vec3 col) {
   }
   return d;
 }
-float dist(vec3 q) { vec3 c; return map(q, c); }
+float dist(vec3 q) { vec4 c; return map(q, c); }
 void main() {
   vec2 px = vec2(gl_FragCoord.x, uRes.y * uRes.z - gl_FragCoord.y) / uRes.z;
   vec3 ro = vec3(uRes.xy * .5, uD);
   vec3 rd = normalize(vec3(px - ro.xy, -uD));
-  // march only between the first and last bounding-sphere hits; most of the hero is empty and costs one test
+  // march only between the first and last bounding-sphere hits; most of the screen is empty and costs one test each
   float t0 = 1e9, t1 = -1.;
   for (int i = 0; i < ${MAX}; i++) {
     if (i >= uN) break;
+    if (uB[i].w <= 0.) continue;
     vec3 oc = ro - uB[i].xyz;
     float r = uB[i].w + uK, b = dot(oc, rd), h = b * b - dot(oc, oc) + r * r;
     if (h > 0.) { h = sqrt(h); t0 = min(t0, -b - h); t1 = max(t1, -b + h); }
@@ -66,7 +76,8 @@ void main() {
   }
   float a = 1. - smoothstep(.25, 1.25, dm);  // the edge fades over about a pixel instead of stepping
   if (a <= 0.) { gl_FragColor = vec4(0.); return; }
-  vec3 q = ro + rd * tm, base;
+  vec3 q = ro + rd * tm;
+  vec4 base;
   map(q, base);
   vec2 e = vec2(.5, -.5);
   vec3 n = normalize(e.xyy * dist(q + e.xyy) + e.yyx * dist(q + e.yyx) + e.yxy * dist(q + e.yxy) + e.xxx * dist(q + e.xxx));
@@ -80,49 +91,74 @@ void main() {
   vec3 env = mix(uBg * .88, vec3(1.), 1. - smoothstep(-.6, .3, r.y));  // a white studio above, the page below
   float box = smoothstep(.74, .93, dot(r, normalize(vec3(-.45, -.75, .5))));  // the softbox window
   float spec = pow(clamp(dot(r, L), 0., 1.), 90.);
-  vec3 c = base * (.3 + .82 * dif * dif) * occ;
+  vec3 c = base.rgb * (.3 + .82 * dif * dif) * occ;
   c = mix(c, env, fre * .55) + box * .42 + spec * .85;
   c += (.5 + .5 * cos(6.2831 * (fre * 1.2 + vec3(0., .33, .67)) + uT * .3)) * fre * .14;  // thin-film shimmer
+  a *= base.a;
   gl_FragColor = vec4(min(c, 1.) * a, a);
 }`;
 
   const easeBack = u => u <= 0 ? 0 : u >= 1 ? 1 : 1 + 2.2 * (u - 1) ** 3 + 1.2 * (u - 1) ** 2;
+  const ease = u => u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u);
+  const clamp01 = u => Math.max(0, Math.min(1, u));
 
   function mount(hero) {
-    const layer = hero.querySelector('.lp-bubbles'), box = hero.querySelector('.lp-orbit');
-    if (!layer || !box) return { tags() {}, stop() {} };
+    const heroLayer = hero.querySelector('.lp-bubbles'), box = hero.querySelector('.lp-orbit');
+    if (!heroLayer || !box) return { tags() {}, stop() {} };
     const still = matchMedia('(prefers-reduced-motion: reduce)').matches, mouse = matchMedia('(pointer: fine)').matches;
+    const root = hero.parentElement;  // the landing page: bubbles can be poked anywhere on it that isn't text
     const canvas = document.createElement('canvas');
-    layer.prepend(canvas);
-    const B = SPEC.map((s, i) => ({ i, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, r: 0, r0: 0, p: 0, pv: 0, sx: 0, sy: 0, sr: 0 }));
+    const B = SPEC.map((s, i) => ({ i, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, r: 0, r0: 0, p: 0, pv: 0, sx: 0, sy: 0, sr: 0, a: 1, e: 0 }));
     let W = 1, H = 1, C = { x: 0, y: 0 }, S = 1, D = 1, T = 0, boxL = 0, q = Math.min(devicePixelRatio || 1, 2);
-    let gl, prog, U = {}, raf = 0, last = 0, seen = true, held = -1, slow = 0, frames = 0, flat = null, tagEls = [];
+    let gl, prog, U = {}, raf = 0, last = 0, held = -1, slow = 0, frames = 0, flat = null, tagEls = [], layer, page = false;
+    let lastScroll = scrollY, journey = 0;
     const ptr = { x: 0, y: 0, on: false, down: null };
-    const uB = new Float32Array(MAX * 4), uC = new Float32Array(MAX * 3);
+    const uB = new Float32Array(MAX * 4), uC = new Float32Array(MAX * 4);
 
+    // Where a bubble belongs in the hero, circling the resume...
     function orbit(i, t) {
       const [R, a0, w, , , tau, rho] = SPEC[i], th = a0 + w * t;
       const ox = Math.cos(th) * R, oy = Math.sin(th) * R * Math.cos(tau), oz = Math.sin(th) * R * Math.sin(tau);
       return [C.x + (ox * Math.cos(rho) - oy * Math.sin(rho)) * S,
               C.y + (ox * Math.sin(rho) + oy * Math.cos(rho)) * S + Math.sin(t * .7 + i * 1.7) * .025 * S, oz * S];
     }
+    // ...and where it belongs once it travels with the reader: swinging from one side of the page to the other as the
+    // page scrolls. It lingers at the sides and crosses quickly, smaller and further back, behind the text. On a phone,
+    // where the text is the full width, it rides the screen's edges.
+    function travel(i, s, t) {
+      const [lane, ph, k, swing] = SPEC[i][7], th = ph + s / 1000 * k * 6.2832 + t * .06, sn = Math.sin(th);
+      const side = Math.sign(sn) * Math.abs(sn) ** .4 * (W < 700 ? 1 : swing);
+      return [W / 2 + side * W / 2, H * lane + Math.sin(th * .5 + i) * H * .07, -Math.abs(Math.cos(th)) * .35 * D];
+    }
     const project = b => {
       const k = D / (D - b.z);
       b.sx = W / 2 + (b.x - W / 2) * k; b.sy = H / 2 + (b.y - H / 2) * k; b.sr = b.r * k;
     };
+    // How far each bubble has left the hero: 0 while the hero fills the screen, 1 once it has scrolled away. The
+    // satellites go one after another; the resume never leaves.
+    const progress = () => {
+      if (!page) return 0;
+      const r = hero.getBoundingClientRect();
+      return clamp01(-r.top / (r.height * .7));
+    };
+    const leaving = (b, pr) => !SPEC[b.i][7] ? 0 : ease((pr - (b.i - 1) * .045) / .55);
 
+    function measure() {  // the cluster's centre and size, in the layer's own pixels
+      const o = box.getBoundingClientRect(), l = page ? { left: 0, top: 0 } : hero.getBoundingClientRect();
+      C = { x: o.left - l.left + o.width / 2, y: o.top - l.top + o.height / 2 };
+      boxL = o.left - l.left;
+      return o;
+    }
     function layout() {
-      const r = hero.getBoundingClientRect(), o = box.getBoundingClientRect();
       const first = S === 1;
-      W = Math.max(1, r.width); H = Math.max(1, r.height);
-      C = { x: o.left - r.left + o.width / 2, y: o.top - r.top + o.height / 2 };
-      boxL = o.left - r.left;
+      const o = measure();
+      W = Math.max(1, page ? innerWidth : hero.clientWidth); H = Math.max(1, page ? innerHeight : hero.clientHeight);
       S = Math.max(40, Math.min(o.width / 2, o.height / 1.3));  // the orbits are wider than they are tall
       D = H / 2 / Math.tan(16 * Math.PI / 180);
       B.forEach(b => {
         b.r0 = SPEC[b.i][3] * S;
-        if (first || still) [b.x, b.y, b.z] = orbit(b.i, T);
-        if (still || flat) b.r = b.r0;
+        if (first || still) [b.x, b.y, b.z] = SPEC[b.i][0] < 0 ? travel(b.i, scrollY, T) : orbit(b.i, T);
+        if (still || flat) b.r = SPEC[b.i][0] < 0 ? 0 : b.r0;
         project(b);
       });
       if (gl) {
@@ -131,30 +167,41 @@ void main() {
       }
       tagEls.forEach(t => { t.w = t.el.offsetWidth; t.h = t.el.offsetHeight; });
       if (flat) drawFlat();
-      if (still) draw();
+      if (still && gl) draw();
+      if (page) measureTexts();
       placeTags();
     }
 
     function step(dt) {
       T += dt;
+      measure();
+      const pr = progress(), dy = scrollY - lastScroll;
+      lastScroll = scrollY;
+      journey += Math.abs(dy);  // the bubbles drift a little further every time the page moves
       for (const b of B) {
+        const e = b.e = leaving(b, pr);
+        b.y -= dy * (1 - e);  // the part still held by the hero moves with the page exactly
         let hx, hy, hz;
         if (b.i === held) { const k = (D - b.z) / D; hx = W / 2 + (ptr.x - W / 2) * k; hy = H / 2 + (ptr.y - H / 2) * k; hz = .3 * S; }
-        else [hx, hy, hz] = orbit(b.i, T);
+        else {
+          const away = SPEC[b.i][7] ? travel(b.i, scrollY + journey * .15, T) : null;
+          const home = SPEC[b.i][0] < 0 ? away : orbit(b.i, T);
+          [hx, hy, hz] = e && away ? home.map((v, k) => v + (away[k] - v) * e) : home;
+        }
         const k = b.i === held ? 240 : 24, c = b.i === held ? 28 : 6.5;
         b.vx += (k * (hx - b.x) - c * b.vx) * dt;
         b.vy += (k * (hy - b.y) - c * b.vy) * dt;
         b.vz += (k * (hz - b.z) - c * b.vz) * dt;
         if (ptr.on && held < 0) {  // the cursor parts the bubbles it passes through
-          const dx = b.sx - ptr.x, dy = b.sy - ptr.y, reach = b.sr + 90, d = Math.hypot(dx, dy);
-          if (d < reach && d > .01) { const f = (1 - d / reach) ** 2 * 2600 * dt; b.vx += dx / d * f; b.vy += dy / d * f; }
+          const dx = b.sx - ptr.x, dy2 = b.sy - ptr.y, reach = b.sr + 90, d = Math.hypot(dx, dy2);
+          if (d < reach && d > .01) { const f = (1 - d / reach) ** 2 * 2600 * dt; b.vx += dx / d * f; b.vy += dy2 / d * f; }
         }
       }
       for (let i = 0; i < B.length; i++) for (let j = i + 1; j < B.length; j++) {  // overlapping bubbles push apart
-        const a = B[i], b = B[j], dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z, d = Math.hypot(dx, dy, dz);
+        const a = B[i], b = B[j], dx = b.x - a.x, dy3 = b.y - a.y, dz = b.z - a.z, d = Math.hypot(dx, dy3, dz);
         const min = (a.r + b.r) * .9;
         if (d >= min || d < .01) continue;
-        const ma = a.r ** 3, mb = b.r ** 3, wa = mb / (ma + mb || 1), o = min - d, nx = dx / d, ny = dy / d, nz = dz / d;
+        const ma = a.r ** 3, mb = b.r ** 3, wa = mb / (ma + mb || 1), o = min - d, nx = dx / d, ny = dy3 / d, nz = dz / d;
         a.x -= nx * o * wa; a.y -= ny * o * wa; a.z -= nz * o * wa;
         b.x += nx * o * (1 - wa); b.y += ny * o * (1 - wa); b.z += nz * o * (1 - wa);
         const rv = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny + (b.vz - a.vz) * nz;
@@ -164,20 +211,46 @@ void main() {
         }
       }
       for (const b of B) {
-        b.x += b.vx * dt; b.y += b.vy * dt; b.z = Math.max(-.8 * S, Math.min(.8 * S, b.z + b.vz * dt));
+        b.x += b.vx * dt; b.y += b.vy * dt; b.z = Math.max(-.6 * D, Math.min(.8 * S, b.z + b.vz * dt));
         b.pv += (-150 * b.p - 7 * b.pv) * dt; b.p += b.pv * dt;  // the wobble after a tap or a throw
-        b.r = b.r0 * easeBack((T - .1 - b.i * .07) / .9) * (1 + b.p);
+        const grow = SPEC[b.i][0] < 0 ? b.e : easeBack((T - .1 - b.i * .07) / .9);
+        b.r = b.r0 * grow * (1 + b.p) * (1 - b.e * (W < 700 ? .3 : 0));  // a little smaller at a phone's edges
         project(b);
+        // A travelling bubble that drifts over text is nudged to the nearer side of it, and fades by how much of it
+        // still covers words, so it never fights the text in front of it.
+        let cover = 0;
+        if (b.e > 0 && b.sr > 1) for (const t of texts) {
+          const top = t.t - scrollY, bot = t.b - scrollY;
+          if (b.sy + b.sr < top || b.sy - b.sr > bot) continue;
+          const w = Math.min(b.sx + b.sr, t.r) - Math.max(b.sx - b.sr, t.l);
+          if (w <= 0) continue;
+          const f = w / (2 * b.sr);
+          cover = Math.max(cover, f);
+          if (f > .2 && b.i !== held) b.vx += (b.sx < (t.l + t.r) / 2 ? -1 : 1) * 1500 * dt * b.e;
+        }
+        const target = 1 - .82 * b.e * ease((cover - .12) / .38);
+        b.a += (target - b.a) * Math.min(1, dt * 8);
       }
+    }
+
+    // The words on the page, in page coordinates, so each frame only subtracts the scroll. Text inside a card isn't
+    // listed: the card's own background already hides whatever passes behind it.
+    let texts = [], textsAt = 0;
+    const CARDS = '.lp-demo,.lp-frag,.lp-step-ui,.lp-texpage,.plan,.fix-band,.lp-close,.bub-tag,.lp-stage';
+    function measureTexts() {
+      textsAt = performance.now();
+      texts = [...root.querySelectorAll('h1,h2,h3,p,li,dt,dd,wa-details')].filter(el => !el.closest(CARDS) && el.offsetParent)
+        .map(el => { const r = el.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top + scrollY, b: r.bottom + scrollY }; })
+        .filter(t => t.r > t.l && t.b > t.t);
     }
 
     function draw() {
       B.forEach((b, i) => {
         uB.set([b.x, b.y, b.z, Math.max(0, b.r)], i * 4);
-        uC.set(SPEC[i][4], i * 3);
+        uC.set([...SPEC[i][4], b.a], i * 4);
       });
       gl.uniform3f(U.uRes, W, H, canvas.width / W);
-      gl.uniform4fv(U.uB, uB); gl.uniform3fv(U.uC, uC);
+      gl.uniform4fv(U.uB, uB); gl.uniform4fv(U.uC, uC);
       gl.uniform1i(U.uN, B.length);
       gl.uniform1f(U.uK, .075 * S); gl.uniform1f(U.uD, D); gl.uniform1f(U.uT, T);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -185,12 +258,13 @@ void main() {
 
     function placeTags() {
       for (const t of tagEls) {
-        // A label hangs under its bubble, and shows only while the bubble is on the near side of its orbit: the lower
-        // arc, so the space under it is clear of the big bubble. It never leaves the orbit box (or covers the copy).
+        // A label hangs under its bubble while it circles the resume, and only on the near side of its orbit (the
+        // lower arc, clear of the big bubble). It never leaves the orbit box or covers the copy, and it goes once the
+        // bubble leaves the hero.
         const b = B[t.i], x = Math.max(Math.max(8, boxL), Math.min(W - 8 - t.w, b.sx - t.w / 2));
         const front = Math.max(0, Math.min(1, b.z / (.15 * S) + .3)), grown = b.r0 ? Math.min(1, b.r / b.r0) : 0;
         t.el.style.transform = `translate3d(${x.toFixed(1)}px,${(b.sy + b.sr + 6).toFixed(1)}px,0)`;
-        t.el.style.opacity = (front * grown).toFixed(2);
+        t.el.style.opacity = (front * grown * (1 - b.e)).toFixed(2);
       }
     }
 
@@ -204,16 +278,17 @@ void main() {
 
     function frame(now) {
       raf = 0;
-      if (!seen || document.hidden) return;
+      if (document.hidden) return;
       raf = requestAnimationFrame(frame);
       const ms = last ? now - last : 16;
       last = now;
+      if (now - textsAt > 2000) measureTexts();  // the page reflows as fonts arrive and the motion rearranges it
       step(Math.min(ms, 34) / 1000);
       draw(); placeTags();
       // keep it smooth on slow GPUs: if frames run long, draw fewer pixels (down to half resolution)
       if (++frames > 20 && ms > 26 && ++slow > 12 && q > .55) { q = Math.max(.5, q * .8); slow = 0; layout(); }
     }
-    const run = () => { if (!raf && !still && !flat && seen && !document.hidden) { last = 0; raf = requestAnimationFrame(frame); } };
+    const run = () => { if (!raf && page && !document.hidden) { last = 0; raf = requestAnimationFrame(frame); } };
 
     function setup() {
       gl = canvas.getContext('webgl', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false, powerPreference: 'low-power' });
@@ -231,71 +306,71 @@ void main() {
       ['uRes', 'uB', 'uC', 'uN', 'uK', 'uD', 'uT', 'uBg'].forEach(k => { U[k] = gl.getUniformLocation(prog, k); });
       const bg = (getComputedStyle(document.documentElement).getPropertyValue('--bg').trim().match(/^#([0-9a-f]{6})$/i) || [, 'f3f3f0'])[1];
       gl.uniform3f(U.uBg, ...[0, 2, 4].map(k => parseInt(bg.slice(k, k + 2), 16) / 255));
-      canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); cancelAnimationFrame(raf); raf = 0; gl = null; flat = []; });
+      canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); cancelAnimationFrame(raf); raf = 0; gl = null; page = false; });
       return true;
     }
-    if (!setup()) {
-      gl = null; canvas.remove();
-      flat = B.map(() => layer.appendChild(Object.assign(document.createElement('i'), { className: 'bub-flat' })));
-    }
+    if (setup() && !still) {  // live bubbles: a layer over the whole viewport, behind the page's content
+      page = true;
+      layer = document.body.appendChild(Object.assign(document.createElement('div'), { className: 'bub-layer' }));
+      layer.setAttribute('aria-hidden', 'true');
+    } else layer = heroLayer;  // a still frame or flat discs: they stay in the hero and scroll with it
+    if (gl) layer.prepend(canvas);
+    else flat = B.map(() => layer.appendChild(Object.assign(document.createElement('i'), { className: 'bub-flat' })));
+    document.documentElement.classList.add('bubbles-on');  // the bubbles are this page's 3D; the wireframes step back
 
-    // Pointer: drag and fling with a mouse; a tap on touch screens just sets the bubble wobbling.
-    const local = e => { const r = hero.getBoundingClientRect(); ptr.x = e.clientX - r.left; ptr.y = e.clientY - r.top; };
+    // Pointer: drag and fling with a mouse; a tap on a touch screen sets a bubble wobbling. Anywhere on the landing
+    // page that isn't text or a control.
+    const local = e => { const r = page ? { left: 0, top: 0 } : hero.getBoundingClientRect(); ptr.x = e.clientX - r.left; ptr.y = e.clientY - r.top; };
+    const busy = t => t.closest('a,button,input,label,select,textarea,summary,p,h1,h2,h3,h4,li,dt,dd,figure,wa-details,.plan,.lp-close');
     const hit = () => {
       let best = -1, bz = -1e9;
-      for (const b of B) if (Math.hypot(b.sx - ptr.x, b.sy - ptr.y) < b.sr + 6 && b.z > bz) { best = b.i; bz = b.z; }
+      for (const b of B) if (b.r > 4 && Math.hypot(b.sx - ptr.x, b.sy - ptr.y) < b.sr + 6 && b.z > bz) { best = b.i; bz = b.z; }
       return best;
     };
     const onMove = e => {
       if (e.pointerType !== 'mouse') return;
       local(e); ptr.on = true;
-      hero.style.cursor = held >= 0 ? 'grabbing' : hit() >= 0 && !e.target.closest('a,button') ? 'grab' : '';
+      root.style.cursor = held >= 0 ? 'grabbing' : hit() >= 0 && !busy(e.target) ? 'grab' : '';
     };
     const onDown = e => {
-      if (still || flat || e.button > 0 || e.target.closest('a,button,input,label,summary')) return;
+      if (e.button > 0 || busy(e.target)) return;
       local(e);
       const i = hit();
       if (i < 0) return;
       if (e.pointerType === 'mouse') {
         e.preventDefault();
         held = i; ptr.down = { x: ptr.x, y: ptr.y, t: performance.now() };
-        hero.setPointerCapture(e.pointerId); hero.style.cursor = 'grabbing';
+        root.setPointerCapture(e.pointerId); root.style.cursor = 'grabbing';
       } else {
         const b = B[i], a = Math.random() * 6.28;
         b.vx += Math.cos(a) * 260; b.vy += Math.sin(a) * 260; b.pv += 2.4;
       }
-      run();
     };
     const onUp = e => {
       if (held < 0) return;
       const b = B[held], d = ptr.down;
       if (d && Math.hypot(ptr.x - d.x, ptr.y - d.y) < 6 && performance.now() - d.t < 350) b.pv += 2.4;  // a click: boing
-      held = -1; ptr.down = null; hero.style.cursor = '';
-      if (hero.hasPointerCapture?.(e.pointerId)) hero.releasePointerCapture(e.pointerId);
+      held = -1; ptr.down = null; root.style.cursor = '';
+      if (root.hasPointerCapture?.(e.pointerId)) root.releasePointerCapture(e.pointerId);
     };
     const onLeave = () => { ptr.on = false; };
-    if (gl && !still) {  // only live bubbles can be moved, and then the caption says how
-      hero.addEventListener('pointermove', onMove);
-      hero.addEventListener('pointerdown', onDown);
-      hero.addEventListener('pointerup', onUp);
-      hero.addEventListener('pointercancel', onUp);
-      hero.addEventListener('pointerleave', onLeave);
+    const events = { pointermove: onMove, pointerdown: onDown, pointerup: onUp, pointercancel: onUp, pointerleave: onLeave };
+    if (page) {  // only live bubbles can be moved, and then the caption says how
+      Object.entries(events).forEach(([t, f]) => root.addEventListener(t, f));
       hero.querySelector('.lp-orbit-note')?.append(mouse ? ' Drag one.' : ' Tap one.');
     }
 
     const ro = new ResizeObserver(() => layout());
     ro.observe(hero); ro.observe(box);
-    // While the hero is on screen the bubbles are the 3D; the wireframe backdrop (gl.js) steps back until it's gone.
-    const io = new IntersectionObserver(([e]) => { seen = e.isIntersecting; document.documentElement.classList.toggle('bubbles-on', seen); run(); });
-    io.observe(hero);
+    const onResize = () => layout();
+    if (page) addEventListener('resize', onResize);
     const onVis = () => run();
     document.addEventListener('visibilitychange', onVis);
     layout();
-    if (still && gl) { B.forEach(b => { b.r = b.r0; }); draw(); }
     run();
 
     return {
-      tags(jobs) {  // name the openings: "Frontend Developer · Acme"
+      tags(jobs) {  // name the openings: a title and its company
         tagEls.forEach(t => t.el.remove());
         tagEls = (jobs || []).slice(0, W < 600 ? 1 : TAGGED.length).map((j, n) => {
           const el = document.createElement('span');
@@ -309,12 +384,14 @@ void main() {
       },
       stop() {
         cancelAnimationFrame(raf); raf = 0;
-        ro.disconnect(); io.disconnect();
-        document.documentElement.classList.remove('bubbles-on');
+        ro.disconnect();
+        removeEventListener('resize', onResize);
         document.removeEventListener('visibilitychange', onVis);
-        ['pointermove', 'pointerdown', 'pointerup', 'pointercancel', 'pointerleave'].forEach((t, k) =>
-          hero.removeEventListener(t, [onMove, onDown, onUp, onUp, onLeave][k]));
+        Object.entries(events).forEach(([t, f]) => root.removeEventListener(t, f));
+        root.style.cursor = '';
+        document.documentElement.classList.remove('bubbles-on');
         gl?.getExtension('WEBGL_lose_context')?.loseContext();
+        if (page) layer.remove();
       },
     };
   }

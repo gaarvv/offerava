@@ -735,28 +735,57 @@ def profile(request: Request):
             "ai": _ai_usage(a.user if a else None)}
 
 
+def _store_reading(a: Actor, filename: str, text: str, u: dict) -> dict:
+    parsed = json.dumps(u)
+    if a.kind == "user":
+        _save_resume(a.row["id"], filename, text, parsed=parsed)
+    else:
+        conn().execute("UPDATE guests SET filename=?, text=?, skills=?, parsed=?, updated=? WHERE token=?",
+                       (filename[:200], text, json.dumps(u["skills"]), parsed, time.time(), a.row["token"]))
+    return _understood({"filename": filename, "text": text, "skills": set(u["skills"]), "parsed": u, "updated": time.time()})
+
+
 @app.post("/api/profile/resume")
 async def profile_resume(request: Request, response: Response, file: UploadFile = File(...)):
-    """Step one for everyone: upload a resume; we read it and suggest titles, experience and cities."""
+    """Step one for everyone: upload a resume; we read it and suggest titles, experience and cities. The rule-based
+    reading comes back at once; the page then sends the same file to /api/profile/resume/read, and the AI's closer
+    reading (tens of seconds on a busy model) replaces it when it's ready."""
     _rate_limit(f"upload:{request.client.host if request.client else ''}", limit=12, window=600)
     text = await _read_upload(file)
+    a = _actor(request, response, create=True)
+    if a.kind == "user":
+        track("resume_upload", user_id=a.row["id"])
+    else:
+        track("resume_upload", visitor=_visitor(request), utm="guest")
+    return {"resume": _store_reading(a, file.filename or "resume", text, resumeai.understand(text, ai=False)),
+            "ai_pending": resumeai.ai_enabled()}
+
+
+@app.post("/api/profile/resume/read")
+async def profile_resume_read(request: Request, file: UploadFile = File(...)):
+    """The AI's reading of the resume just uploaded. It replaces the quick reading only if that resume is still the
+    one on file, and keeps a name the visitor corrected by hand meanwhile."""
+    _rate_limit(f"read:{request.client.host if request.client else ''}", limit=12, window=600)
+    a = _actor(request)
+    res = a.resume() if a else None
+    text = await _read_upload(file)
+    if not res or res["text"] != text:
+        raise HTTPException(409, "A different resume is on file now")
     pdf = None
     if (file.filename or "").lower().endswith(".pdf"):  # the AI reads the file itself, which extraction mangles
         await file.seek(0)
         pdf = await file.read(MAX_UPLOAD + 1)
     u = resumeai.understand(text, pdf)
+    if not u.get("ai"):
+        return {"resume": _understood(res)}  # the model was unavailable: the quick reading stands
+    old = res["parsed"] or {}
+    if old.get("name_set") and old.get("resume"):
+        u["resume"].setdefault("basics", {})["name"] = old["resume"].get("basics", {}).get("name", "")
+        u["name_set"] = True
+    if a.resume()["text"] != text:  # replaced while the model was reading
+        raise HTTPException(409, "A different resume is on file now")
     text = u.pop("text", None) or text  # the AI's clean reading, when it has one, is the resume's text from here on
-    parsed = json.dumps(u)
-    a = _actor(request, response, create=True)
-    if a.kind == "user":
-        _save_resume(a.row["id"], file.filename or "resume", text, parsed=parsed)
-        track("resume_upload", user_id=a.row["id"])
-    else:
-        conn().execute("UPDATE guests SET filename=?, text=?, skills=?, parsed=?, updated=? WHERE token=?",
-                       ((file.filename or "resume")[:200], text, json.dumps(u["skills"]), parsed, time.time(), a.row["token"]))
-        track("resume_upload", visitor=_visitor(request), utm="guest")
-    return {"resume": _understood({"filename": file.filename or "resume", "text": text, "skills": set(u["skills"]),
-                                   "parsed": u, "updated": time.time()})}
+    return {"resume": _store_reading(a, file.filename or "resume", text, u)}
 
 
 class NameIn(BaseModel):
@@ -773,6 +802,7 @@ def profile_name(body: NameIn, request: Request):
         raise HTTPException(400, "Upload your resume first")
     p = res["parsed"]
     p["resume"].setdefault("basics", {})["name"] = body.name.strip()
+    p["name_set"] = True  # a closer reading arriving later keeps this name
     if a.kind == "user":
         conn().execute("UPDATE resumes SET parsed=? WHERE user_id=?", (json.dumps(p), a.row["id"]))
     else:
@@ -864,6 +894,7 @@ def _results(a: Actor, key: str, p: dict) -> dict:
                     "work": j.extra.get("workplace") or livesearch.workplace(j), "salary": j.extra.get("salary", ""),
                     "min_years": j.extra.get("min_years"), "level": j.extra.get("level", ""),
                     "exp_ok": livesearch.exp_ok(j, yoe), "partial": bool(j.extra.get("partial")),
+                    "related": livesearch.title_match(j.title, p["titles"]) == "related", "type": livesearch.job_type(j),
                     "score": s["score"], "parts": s["parts"], "matched": s["matched"], "missing": s["missing"],
                     "potential": pot["score"], "potential_parts": pot["parts"], "can_add": pot["can_add"],
                     "cities": livesearch.city_of(j.location), "status": tracked.get(j.key, "")})
