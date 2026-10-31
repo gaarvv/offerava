@@ -1,6 +1,7 @@
 /* Landing page: glossy 3D bubbles. In the hero the big one is your resume and the small ones circling it are openings.
-   As the page scrolls most of them shrink away with the hero, and a few small ones stay with the reader down the
-   page, out in the side margins, drawing slow little loops as the page moves.
+   As the page scrolls most of them shrink away with the hero, and a few stay with the reader down the page, out in
+   the side margins, drawing slow little loops as the page moves. Two of them carry a live opening inside, a new one
+   every screen or so.
    Raw WebGL, no library: each frame one fragment shader ray-marches up to 8 spheres joined by a smooth minimum, so
    bubbles that touch run together like liquid and pull apart again. With a mouse a bubble can be dragged and flung;
    on touch, a tap sets one wobbling. The hero's cluster sits around its .lp-orbit box, so the CSS decides where.
@@ -12,11 +13,11 @@ window.Bubbles = (() => {
   // One row per bubble. In the hero: orbit radius, start angle, speed (rad/s), size, colour, tilt of the orbit away
   // from the screen, turn of the orbit within it; lengths are fractions of half the .lp-orbit box. Down the page: null
   // stays with the hero (your resume), false shrinks away as the hero leaves, or [height on the screen, start of its
-  // loop, loops per 1000 px scrolled, left (-1) or right (1) margin, also on phones].
+  // loop, loops per 1000 px scrolled, left (-1) or right (1) margin, also on phones, carries an opening inside].
   const SPEC = [
     [0, 0, 0, .44, BLUE, 0, 0, null],  // your resume
-    [.84, .5, .14, .19, PEARL, 1.05, -.25, [.3, .3, .35, -1, true]],
-    [.8, 2.3, .11, .23, SKY, 1.15, .2, [.68, 2.2, .3, 1, true]],
+    [.84, .5, .14, .19, PEARL, 1.05, -.25, [.3, .3, .35, -1, true, true]],
+    [.8, 2.3, .11, .23, SKY, 1.15, .2, [.62, 2.2, .3, 1, true, true]],
     [.95, 3.6, .1, .13, INK, 1, -.12, false],
     [.76, 4.6, .13, .16, BLUE, 1.1, .35, false],
     [1.02, 5.6, .085, .095, SKY, 1.2, -.3, [.84, 4.1, .4, -1, false]],
@@ -103,9 +104,10 @@ void main() {
     const still = matchMedia('(prefers-reduced-motion: reduce)').matches, mouse = matchMedia('(pointer: fine)').matches;
     const root = hero.parentElement;  // the landing page: bubbles can be poked anywhere on it that isn't text
     const canvas = document.createElement('canvas');
-    const B = SPEC.map((s, i) => ({ i, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, r: 0, r0: 0, p: 0, pv: 0, sx: 0, sy: 0, sr: 0, a: 1, e: 0 }));
+    const B = SPEC.map((s, i) => ({ i, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, r: 0, r0: 0, p: 0, pv: 0, sx: 0, sy: 0, sr: 0, a: 1, e: 0, fade: 0 }));
     let W = 1, H = 1, C = { x: 0, y: 0 }, S = 1, D = 1, T = 0, boxL = 0, q = Math.min(devicePixelRatio || 1, 2);
     let gl, prog, U = {}, raf = 0, last = 0, held = -1, slow = 0, frames = 0, flat = null, tagEls = [], layer, page = false;
+    let jobs = [], jobEls = [];  // the openings the hero names, and the labels inside the bubbles that carry them on
     let lastScroll = scrollY;
     const ptr = { x: 0, y: 0, on: false, down: null };
     const uB = new Float32Array(MAX * 4), uC = new Float32Array(MAX * 4);
@@ -120,9 +122,14 @@ void main() {
     // ...and, for the few that stay with the reader, where it belongs down the page: in the middle of a side margin
     // (on a phone, half off the screen's edge), drawing a small loop as the page scrolls.
     const travels = i => !!SPEC[i][7] && (W >= 700 || SPEC[i][7][4]);
+    const gutter = () => (W - Math.min(W, 1200)) / 2;
+    // A bubble carrying an opening is just big enough for its name, and fits the margin where there's room for it.
+    const carries = i => W >= 700 && !!SPEC[i][7]?.[5] && jobs.length > 0;
+    const jobR = () => Math.max(46, Math.min(64, gutter() / 2 - 6));
     function travel(i, s, t) {
       const [lane, ph, k, side] = SPEC[i][7], th = ph + s / 1000 * k * 6.2832 + t * .12;
-      const gutter = (W - Math.min(W, 1200)) / 2, inset = W < 700 ? 0 : gutter > 80 ? gutter / 2 : 16, loop = W < 700 ? 8 : 16;
+      const job = carries(i), loop = W < 700 ? 8 : job ? 6 : 16;
+      const inset = W < 700 ? 0 : job ? Math.max(gutter() / 2, jobR() + 16) : gutter() > 80 ? gutter() / 2 : 16;
       return [(side < 0 ? inset : W - inset) + Math.cos(th) * loop, H * lane + Math.sin(th) * loop * .7, 0];
     }
     const project = b => {
@@ -206,35 +213,47 @@ void main() {
       for (const b of B) {
         b.x += b.vx * dt; b.y += b.vy * dt; b.z = Math.max(-.6 * D, Math.min(.8 * S, b.z + b.vz * dt));
         b.pv += (-150 * b.p - 7 * b.pv) * dt; b.p += b.pv * dt;  // the wobble after a tap or a throw
-        // the ones that stay with the reader settle at half their size; the rest shrink away with the hero
-        b.r = b.r0 * easeBack((T - .1 - b.i * .07) / .9) * (1 + b.p) * (1 - b.e * (travels(b.i) ? .5 : 1));
+        // the ones that stay with the reader settle at half their size (or the size of the opening they carry); the
+        // rest shrink away with the hero
+        const away = carries(b.i) ? jobR() : travels(b.i) ? b.r0 * .5 : 0;
+        b.r = (b.r0 + (away - b.r0) * b.e) * easeBack((T - .1 - b.i * .07) / .9) * (1 + b.p);
         project(b);
         // A travelling bubble that drifts over text is nudged to the nearer side of it, and fades by how much of it
         // still covers words, so it never fights the text in front of it.
         let cover = 0;
-        if (b.e > 0 && b.sr > 1) for (const t of texts) {
+        const job = carries(b.i);  // a bubble carrying an opening also steps back behind cards, where its name would hide
+        if (b.e > 0 && b.sr > 1) for (const t of job ? texts.concat(cards, pinned()) : texts) {
           const top = t.t - scrollY, bot = t.b - scrollY;
           if (b.sy + b.sr < top || b.sy - b.sr > bot) continue;
           const w = Math.min(b.sx + b.sr, t.r) - Math.max(b.sx - b.sr, t.l);
           if (w <= 0) continue;
           const f = w / (2 * b.sr);
           cover = Math.max(cover, f);
-          if (f > .2 && b.i !== held) b.vx += (b.sx < (t.l + t.r) / 2 ? -1 : 1) * 1500 * dt * b.e;
+          if (f > .2 && b.i !== held && !job) b.vx += (b.sx < (t.l + t.r) / 2 ? -1 : 1) * 1500 * dt * b.e;
         }
-        const target = 1 - b.e * (.3 + .55 * ease((cover - .12) / .38));  // a touch see-through once out of the hero
-        b.a += (target - b.a) * Math.min(1, dt * 8);
+        b.fade += (ease((cover - (job ? .05 : .12)) / .38) - b.fade) * Math.min(1, dt * 8);
+        b.a = 1 - b.e * ((job ? .06 : .3) + .55 * b.fade);  // see-through once out of the hero; an opening's a little less
       }
     }
 
     // The words on the page, in page coordinates, so each frame only subtracts the scroll. Text inside a card isn't
     // listed: the card's own background already hides whatever passes behind it.
-    let texts = [], textsAt = 0;
+    let texts = [], cards = [], textsAt = 0, pinAt = -1, pinRect = [];
+    // "How it works" pins its panel while the steps scroll past, so that one is measured on the screen each frame
+    const stage = root.querySelector('.lp-stage');
+    const pinned = () => {
+      if (pinAt === T) return pinRect;
+      pinAt = T;
+      const r = stage?.offsetParent ? stage.getBoundingClientRect() : null;
+      return pinRect = r && r.height ? [{ l: r.left, r: r.right, t: r.top + scrollY, b: r.bottom + scrollY }] : [];
+    };
     const CARDS = '.lp-demo,.lp-frag,.lp-step-ui,.lp-texpage,.plan,.fix-band,.lp-close,.bub-tag,.lp-stage';
     function measureTexts() {
       textsAt = performance.now();
+      const rect = el => { const r = el.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top + scrollY, b: r.bottom + scrollY }; };
       texts = [...root.querySelectorAll('h1,h2,h3,p,li,dt,dd,wa-details')].filter(el => !el.closest(CARDS) && el.offsetParent)
-        .map(el => { const r = el.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top + scrollY, b: r.bottom + scrollY }; })
-        .filter(t => t.r > t.l && t.b > t.t);
+        .map(rect).filter(t => t.r > t.l && t.b > t.t);
+      cards = [...root.querySelectorAll('.lp-demo,.lp-frag,.lp-step-ui,.lp-texpage,.plan,.fix-band')].filter(el => el.offsetParent && !el.closest('.lp-stage')).map(rect);
     }
 
     function draw() {
@@ -261,6 +280,35 @@ void main() {
       }
     }
 
+    // The openings carried down the page: each label sits inside its bubble, fades in once the bubble has left the
+    // hero (taking over from the chip that hung under it there), fades with the bubble over text, and moves on to the
+    // next opening every 800 px or so, the bubble wobbling as it takes it on.
+    function placeJobs() {
+      if (!page) return;
+      const turn = Math.floor(Math.max(0, scrollY - hero.offsetHeight * .5) / 800);
+      B.filter(b => SPEC[b.i][7]?.[5]).forEach((b, k) => {
+        let j = jobEls[k];
+        if (!j) {
+          const el = layer.appendChild(Object.assign(document.createElement('span'), { className: 'bub-job' }));
+          el.append(document.createElement('b'), document.createElement('span'));
+          j = jobEls[k] = { el, idx: -1, w: 0, h: 0 };
+        }
+        const show = carries(b.i) ? clamp01((b.e - .55) / .35) * (1 - b.fade) : 0;
+        j.el.style.opacity = show.toFixed(2);
+        if (!show) return;
+        const idx = (k + 2 * turn) % jobs.length;
+        if (idx !== j.idx) {
+          if (j.idx >= 0) b.pv += 1.6;
+          j.idx = idx; j.h = 0;
+          j.el.firstChild.textContent = jobs[idx].title; j.el.lastChild.textContent = jobs[idx].company;
+        }
+        const w = Math.round(b.sr * 1.62);
+        if (Math.abs(w - j.w) > 3) { j.w = w; j.el.style.width = w + 'px'; j.h = 0; }
+        j.h ||= j.el.offsetHeight;
+        j.el.style.transform = `translate3d(${(b.sx - j.w / 2).toFixed(1)}px,${(b.sy - j.h / 2).toFixed(1)}px,0)`;
+      });
+    }
+
     function drawFlat() {  // no WebGL: flat discs where the bubbles would be
       flat.forEach((el, i) => {
         const b = B[i];
@@ -277,7 +325,7 @@ void main() {
       last = now;
       if (now - textsAt > 2000) measureTexts();  // the page reflows as fonts arrive and the motion rearranges it
       step(Math.min(ms, 34) / 1000);
-      draw(); placeTags();
+      draw(); placeTags(); placeJobs();
       // keep it smooth on slow GPUs: if frames run long, draw fewer pixels (down to half resolution)
       if (++frames > 20 && ms > 26 && ++slow > 12 && q > .55) { q = Math.max(.5, q * .8); slow = 0; layout(); }
     }
@@ -363,9 +411,10 @@ void main() {
     run();
 
     return {
-      tags(jobs) {  // name the openings: a title and its company
+      tags(list) {  // name the openings: a title and its company, under the hero's bubbles and inside the travellers
+        jobs = list || [];
         tagEls.forEach(t => t.el.remove());
-        tagEls = (jobs || []).slice(0, W < 600 ? 1 : TAGGED.length).map((j, n) => {
+        tagEls = jobs.slice(0, W < 600 ? 1 : TAGGED.length).map((j, n) => {
           const el = document.createElement('span');
           el.className = 'bub-tag';
           el.append(Object.assign(document.createElement('b'), { textContent: j.title }),

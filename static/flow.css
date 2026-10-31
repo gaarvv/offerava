@@ -366,6 +366,11 @@ html.lp-motion .lp-close{transform-origin:50% 0}
 /* live bubbles travel with the reader: one layer over the viewport, behind the page's content (.view is above it) */
 .bub-layer{position:fixed;inset:0;z-index:0;pointer-events:none}
 .bub-layer canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+/* an opening carried inside a bubble down the page: dark text on the pale glass */
+.bub-job{position:absolute;left:0;top:0;display:grid;gap:2px;text-align:center;opacity:0;pointer-events:none;will-change:transform,opacity;
+  font:600 11.5px/1.15 Geist,Inter,sans-serif;letter-spacing:-.01em;color:#141412}
+.bub-job b{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;font-weight:600}
+.bub-job span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10.5px;font-weight:500;color:#3a3a44}
 html.bubbles-on #gl{opacity:0!important}
 @media (max-width:900px){
   .lp-hero{min-height:0;padding:64px 0 8px}
