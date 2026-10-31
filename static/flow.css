@@ -448,3 +448,44 @@ body{overflow-x:clip}  /* hidden made body a scroll box, so nothing inside it co
   .tex-builder .preview-col{position:sticky;top:84px;max-height:calc(100svh - 100px);overflow:auto;overscroll-behavior:contain;
     scrollbar-width:thin;padding:0 6px 0 2px}
 }
+
+/* ---------- resume builder: section bar, entry titles, compact skill rows, line notes, match-a-job panel ---------- */
+#formFs{display:grid;gap:12px;border:0;margin:0;padding:0;min-width:0}
+.tex-builder .sec{scroll-margin-top:132px}
+.b-nav{position:sticky;top:62px;z-index:6;display:flex;gap:6px;margin:0 0 4px;padding:10px 2px;background:var(--bg);overflow-x:auto;scrollbar-width:none}
+.b-nav::-webkit-scrollbar{display:none}
+.b-nav button{all:unset;box-sizing:border-box;flex:0 0 auto;cursor:pointer;height:32px;padding:0 11px;border-radius:999px;font:500 13px Geist,Inter,sans-serif;
+  color:var(--mute);background:var(--surface);box-shadow:inset 0 0 0 1px var(--line-2);transition:color .15s var(--ease),box-shadow .15s var(--ease)}
+.b-nav button:hover{color:var(--fg);box-shadow:inset 0 0 0 1px var(--fg)}
+.b-nav button.done{color:var(--acc-ink);background:var(--acc-soft);box-shadow:none}
+.b-nav button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.b-import{margin-bottom:6px}
+.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.item-head .item-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:600 14px Geist,Inter,sans-serif;color:var(--fg)}
+.skill-row{display:grid;grid-template-columns:minmax(0,.75fr) minmax(0,2fr) auto auto;gap:8px;align-items:center}
+.skill-row .icon-btn{width:30px;height:30px;margin:0}
+.coach{list-style:none;margin:-2px 0 0;padding:0;display:grid;gap:4px;font-size:13px;line-height:1.45;color:var(--mute)}
+.coach:empty{display:none}
+.coach li{position:relative;padding-left:16px}
+.coach li::before{content:"";position:absolute;left:3px;top:.5em;width:6px;height:6px;border-radius:50%;background:var(--mid)}
+.coach li.ok::before{background:var(--hi)}
+.b-match{margin-bottom:12px}
+.m-pick{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin:10px 0}
+.m-pick select{flex:1 1 220px;min-width:0;height:36px;background-color:var(--surface);color:var(--fg)}
+#mPaste{display:grid;gap:8px;margin-bottom:10px}
+#mPaste[hidden]{display:none}
+#mPaste .btn{justify-self:start}
+.b-match .score-line{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:baseline;margin:6px 0 10px;font-size:14px;color:var(--mute)}
+.b-match .score-line b{font:700 22px Geist,Inter,sans-serif;color:var(--fg);font-variant-numeric:tabular-nums}
+.m-row{margin:0 0 8px;line-height:2}
+.m-row > span:first-child{display:block;margin-bottom:2px;font-size:13px;font-weight:600;line-height:1.4;color:var(--fg)}
+.chip.add{cursor:pointer;border:0;font:inherit;font-size:12.5px;background:var(--acc-soft);color:var(--acc-ink)}
+.chip.add:hover{background:var(--acc);color:#fff}
+.chip.add:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media (max-width:1050px){.b-nav{top:60px}}
+@media (max-width:560px){
+  .three{grid-template-columns:1fr 1fr}
+  .skill-row{grid-template-columns:minmax(0,1fr) auto auto}
+  .skill-row input:nth-child(2){grid-column:1/-1;grid-row:2}
+}
+#toMatch{font-size:13.5px;margin-left:auto}

@@ -1393,9 +1393,10 @@ const fileBase = R => ((R.basics?.name || 'Resume').trim().replace(/[^\w\- ]+/g,
 async function renderBuilder() {
   Scene.setMode('app');
   view.innerHTML = `<div class="app wrap page-in"><div class="spinner"></div></div>`;
-  let R;
+  let R, imported = '';
   try {
-    const blank = blankResume(state.me), saved = (await api('/api/builder')).data || {};
+    const got = await api('/api/builder'), blank = blankResume(state.me), saved = got.data || {};
+    imported = got.imported || '';  // nothing saved yet: their uploaded resume, read into these sections
     // Merge with defaults so drafts saved by older versions (or partial API writes) still load.
     R = { ...blank, ...saved, basics: { ...blank.basics, ...(saved.basics || {}) } };
     for (const k of ['experience', 'projects', 'education', 'skills', 'extras']) if (!Array.isArray(R[k]) || !R[k].length) R[k] = blank[k];
@@ -1404,8 +1405,8 @@ async function renderBuilder() {
   let mode = store.get('oo.texMode', 'form'), editor = null, lastOut = null;
 
   view.innerHTML = `<div class="app wrap page-in">
-    <div class="app-head"><div><h1>Resume, <span class="grad-text">typeset in LaTeX</span></h1>
-      <div class="sub">Fill in the form or write LaTeX yourself. Your resume is typeset as you type, in the Jake’s Resume format recruiters know. Saved automatically.</div></div>
+    <div class="app-head"><div><h1>Resume builder</h1>
+      <div class="sub">Typeset in LaTeX as you type, in the Jake’s Resume format recruiters know. Saved automatically.</div></div>
       <div class="right"><span class="hint" id="saveState"></span>
         <button class="btn sm" id="texDl" title="Download the LaTeX source">⬇ .tex</button>
         <button class="btn sm" id="overleaf" title="Open this LaTeX as a new Overleaf project">Open in Overleaf</button>
@@ -1415,16 +1416,21 @@ async function renderBuilder() {
       <div class="editor-col">
         <div class="seg" role="tablist" aria-label="Edit with">
           <button role="tab" data-mode="form">Form</button><button role="tab" data-mode="tex">LaTeX</button><button role="tab" data-mode="preview" class="narrow-only">Preview</button></div>
-        <div id="formWrap"><div class="tex-note" id="formNote" hidden></div><form class="form" id="form" onsubmit="return false"></form></div>
+        <div id="formWrap"><div class="tex-note" id="formNote" hidden></div>
+          ${imported ? `<div class="tex-note b-import" id="importNote"><b>Filled in from ${esc(imported)}.</b> Check each section: PDFs sometimes split words or put a line under the wrong heading.</div>` : ''}
+          <nav class="b-nav" id="bNav" aria-label="Resume sections"></nav>
+          <form class="form" id="form" onsubmit="return false"></form></div>
         <div id="texWrap" hidden><div class="tex-note" id="texNote"></div>
           <div class="tex-editor"><textarea id="texArea" spellcheck="false" autocapitalize="off" aria-label="LaTeX source"></textarea></div></div>
       </div>
       <div class="preview-col">
         <div class="fit-row"><button class="tex-status" id="texStatus" type="button"></button>
           <label class="switch inline" title="Tunes line spacing and gaps so the text ends exactly at the bottom of one page">
-            <input type="checkbox" id="fitOn"><span></span><div>Fill exactly one page</div></label></div>
+            <input type="checkbox" id="fitOn"><span></span><div>Fill exactly one page</div></label>
+          <button type="button" class="linkish" id="toMatch">Match a job</button></div>
         <div class="tex-log" id="texLog" hidden></div>
         <div class="preview-stage flat" id="stage"><div class="sheet tex-sheet" id="sheet"><div class="sheet-inner" id="sheetInner"></div></div></div>
+        <section class="panel b-match" id="bMatch" aria-labelledby="bMatchH"></section>
         <div class="panel ats" id="ats"></div>
       </div>
     </div></div>`;
@@ -1442,44 +1448,112 @@ async function renderBuilder() {
     const top = key === 'basics' || !h ? 0 : h.getBoundingClientRect().top - col.getBoundingClientRect().top + col.scrollTop - 16;
     if (key === 'basics' || h) col.scrollTo({ top, behavior: reduce ? 'auto' : 'smooth' });
   });
-  const sec = (title, body, open = true) => `<details class="sec" ${open ? 'open' : ''}><summary>${title}</summary><div class="body">${body}</div></details>`;
+  const sec = (id, title, body, open = true) => `<details class="sec" id="bs-${id}" ${open ? 'open' : ''}><summary>${title}</summary><div class="body">${body}</div></details>`;
   const fld = (path, label, v, opts = {}) => `<div class="field"><label for="bf-${path}">${label}</label>${opts.area
     ? `<textarea class="input" id="bf-${path}" data-p="${path}" rows="${opts.rows || 4}" placeholder="${esc(opts.ph || '')}">${esc(v)}</textarea>`
     : `<input class="input" id="bf-${path}" data-p="${path}" value="${esc(v)}" placeholder="${esc(opts.ph || '')}">`}</div>`;
-  const listSec = (key, title, fields, addLabel) => sec(title,
-    R[key].map((it, i) => `<div class="item"><div class="item-head">#${i + 1}
-      <button type="button" class="icon-btn" data-up="${key}:${i}" title="Move up" aria-label="Move up">↑</button>
-      <button type="button" class="icon-btn" data-del="${key}:${i}" title="Remove" aria-label="Remove">✕</button></div>
+  // An entry is headed by what it is ("SDE Intern · Zeta Labs"), so a long list reads at a glance.
+  const ITEM_TITLE = { education: it => it.school || it.degree, experience: it => [it.role, it.company].filter(Boolean).join(' · '),
+                       projects: it => it.name, skills: it => it.group, extras: it => it.title };
+  const itemTitle = (key, it) => (ITEM_TITLE[key](it) || '').replace(/\*\*/g, '').trim() || 'New entry';
+  const tools = (key, i) => `<button type="button" class="icon-btn" data-up="${key}:${i}" title="Move up" aria-label="Move up">↑</button>
+      <button type="button" class="icon-btn" data-del="${key}:${i}" title="Remove" aria-label="Remove">✕</button>`;
+  const listSec = (key, title, fields, addLabel) => sec(key, title,
+    R[key].map((it, i) => `<div class="item" data-item="${key}:${i}"><div class="item-head"><span class="item-title">${esc(itemTitle(key, it))}</span>${tools(key, i)}</div>
       ${fields(it, i)}</div>`).join('') + `<button type="button" class="btn sm" data-add="${key}">+ ${addLabel}</button>`);
+  const coachBox = (key, i, text) => `<ul class="coach" id="coach-${key}-${i}" aria-live="polite">${coach(text)}</ul>`;
 
   function drawForm() {
     const b = R.basics;
     form.innerHTML = `<fieldset id="formFs" ${R.tex ? 'disabled' : ''}>` +
-      sec('Basics', `<div class="two">${fld('basics.name', 'Full name', b.name)}${fld('basics.role', 'Headline (optional)', b.role, { ph: 'Software Engineer · Full-Stack Developer' })}</div>
+      sec('basics', 'Basics', `<div class="two">${fld('basics.name', 'Full name', b.name)}${fld('basics.role', 'Headline (optional)', b.role, { ph: 'Software Engineer · Full-Stack Developer' })}</div>
         <div class="two">${fld('basics.email', 'Email', b.email)}${fld('basics.phone', 'Phone', b.phone, { ph: '+91 98765 43210' })}</div>
         <div class="two">${fld('basics.location', 'Location', b.location, { ph: 'Bengaluru, India' })}${fld('basics.links', 'Links', b.links, { ph: 'github.com/you · linkedin.com/in/you' })}</div>`) +
-      sec('Summary', fld('summary', '2–3 sentences: who you are, what you build, one proof point', R.summary, { area: true, rows: 3 })) +
+      sec('summary', 'Summary', fld('summary', '2–3 sentences: who you are, what you build, one proof point', R.summary, { area: true, rows: 3, ph: 'Frontend developer who builds fast React apps; cut load time 35% at Zeta Labs…' })) +
       listSec('education', 'Education', (it, i) => `
         <div class="two">${fld(`education.${i}.school`, 'College / school', it.school)}${fld(`education.${i}.degree`, 'Degree', it.degree, { ph: 'B.Tech in Computer Science' })}</div>
-        <div class="two">${fld(`education.${i}.start`, 'Start', it.start, { ph: '2022' })}${fld(`education.${i}.end`, 'End', it.end, { ph: '2026' })}</div>
-        ${fld(`education.${i}.score`, 'CGPA / % (optional)', it.score, { ph: 'CGPA 8.4' })}`, 'Add education') +
+        <div class="three">${fld(`education.${i}.start`, 'Start', it.start, { ph: '2022' })}${fld(`education.${i}.end`, 'End', it.end, { ph: '2026' })}${fld(`education.${i}.score`, 'CGPA / % (optional)', it.score, { ph: 'CGPA 8.4' })}</div>`, 'Add education') +
       listSec('experience', 'Experience & internships', (it, i) => `
         <div class="two">${fld(`experience.${i}.role`, 'Role', it.role, { ph: 'SDE Intern' })}${fld(`experience.${i}.company`, 'Company', it.company)}</div>
-        <div class="two">${fld(`experience.${i}.start`, 'Start', it.start, { ph: 'May 2026' })}${fld(`experience.${i}.end`, 'End', it.end, { ph: 'Present' })}</div>
-        ${fld(`experience.${i}.location`, 'Location', it.location, { ph: 'Bengaluru' })}
-        ${fld(`experience.${i}.bullets`, 'Achievements, one per line. Start with a verb, add a number. **Bold** works.', it.bullets, { area: true, rows: 5, ph: 'Built a payments workflow handling 2k orders/day…' })}`, 'Add experience') +
+        <div class="three">${fld(`experience.${i}.start`, 'Start', it.start, { ph: 'May 2026' })}${fld(`experience.${i}.end`, 'End', it.end, { ph: 'Present' })}${fld(`experience.${i}.location`, 'Location', it.location, { ph: 'Bengaluru' })}</div>
+        ${fld(`experience.${i}.bullets`, 'What you did, one point per line. Start with a verb, add a number. **Bold** works.', it.bullets, { area: true, rows: 5, ph: 'Built a payments workflow handling 2k orders/day…' })}
+        ${coachBox('experience', i, it.bullets)}`, 'Add experience') +
       listSec('projects', 'Projects', (it, i) => `
         <div class="two">${fld(`projects.${i}.name`, 'Project', it.name)}${fld(`projects.${i}.stack`, 'Tech stack', it.stack, { ph: 'React, FastAPI, PostgreSQL' })}</div>
         ${fld(`projects.${i}.link`, 'Link', it.link, { ph: 'github.com/you/project' })}
-        ${fld(`projects.${i}.bullets`, 'What it does and what you did, one per line. **Bold** works.', it.bullets, { area: true, rows: 3 })}`, 'Add project') +
-      listSec('skills', 'Technical skills', (it, i) => `<div class="two">${fld(`skills.${i}.group`, 'Group', it.group)}${fld(`skills.${i}.items`, 'Skills (comma separated)', it.items)}</div>`, 'Add skill group') +
+        ${fld(`projects.${i}.bullets`, 'What it does and what you did, one point per line. **Bold** works.', it.bullets, { area: true, rows: 3 })}
+        ${coachBox('projects', i, it.bullets)}`, 'Add project') +
+      sec('skills', 'Technical skills', `<p class="hint">One group per row: a short name, then its skills, comma separated.</p>` +
+        R.skills.map((it, i) => `<div class="skill-row" data-item="skills:${i}">
+          <input class="input" id="bf-skills.${i}.group" data-p="skills.${i}.group" value="${esc(it.group)}" placeholder="Group" aria-label="Skill group name">
+          <input class="input" id="bf-skills.${i}.items" data-p="skills.${i}.items" value="${esc(it.items)}" placeholder="React, TypeScript, Node.js" aria-label="Skills in ${esc(it.group || 'this group')}">
+          ${tools('skills', i)}</div>`).join('') + `<button type="button" class="btn sm" data-add="skills">+ Add skill group</button>`) +
       listSec('extras', 'Other sections: certifications, achievements, positions…', (it, i) => `${fld(`extras.${i}.title`, 'Section title', it.title, { ph: 'Achievements' })}
         ${fld(`extras.${i}.items`, 'One item per line. **Bold** works.', it.items, { area: true, rows: 3, ph: 'Winner, Smart India Hackathon 2025…' })}`, 'Add a section') +
       '</fieldset>';
+    drawNav();
   }
 
+  // Notes on a list of points, line by line, the way a recruiter reads them: how each line starts, whether it says
+  // "I", whether it runs long, and whether the points carry numbers.
+  const WEAK = /^(responsible for|worked on|working on|helped( with| to)?|assisted( in| with)?|involved in|participated in|tasked with|duties included|handled)\b/i;
+  function coach(text) {
+    const lines = (text || '').split('\n').map(l => l.replace(/\*\*/g, '').trim()).filter(Boolean);
+    if (!lines.length) return '';
+    const notes = [], at = i => `Line ${i + 1}`, list = v => v.length === 2 ? `${v[0]} and ${v[1]}` : v.join(', ');
+    lines.forEach((l, i) => {
+      if (WEAK.test(l)) notes.push(`${at(i)} starts with “${l.match(WEAK)[0]}”: start with what you did (Built, Led, Cut…).`);
+      else if (!VERBS.test(l)) notes.push(`${at(i)}: start with an action verb, such as Built, Designed or Reduced.`);
+      if (/\b(I|my|me|we|our)\b/.test(l)) notes.push(`${at(i)}: leave out “I” and “my”; resume lines speak without them.`);
+      if (l.length > 210) notes.push(`${at(i)} runs past two lines on the page: cut it down to what changed.`);
+    });
+    const bare = lines.map((l, i) => /\d/.test(l) ? 0 : i + 1).filter(Boolean);
+    if (bare.length && bare.length / lines.length > .5) notes.push(`${bare.length === 1 ? `Line ${bare[0]}` : `Lines ${list(bare)}`}: add a number where you have one (users, %, time saved, size).`);
+    const starts = {};
+    lines.forEach((l, i) => { const w = (l.match(/^[A-Za-z]+/) || [''])[0].toLowerCase(); if (w) (starts[w] ||= []).push(i + 1); });
+    const rep = Object.entries(starts).find(([, v]) => v.length > 1);
+    if (rep) notes.push(`Lines ${list(rep[1])} ${rep[1].length === 2 ? 'both' : 'all'} start with “${rep[0][0].toUpperCase() + rep[0].slice(1)}”: vary the verb.`);
+    return notes.length ? notes.slice(0, 4).map(t => `<li>${esc(t)}</li>`).join('')
+      : `<li class="ok">Every line starts with a verb${bare.length ? '' : ' and carries a number'}.</li>`;
+  }
+
+  // The section bar: a jump to each part, filled in once it has what a recruiter looks for.
+  const NAV = [['basics', 'Basics'], ['summary', 'Summary'], ['education', 'Education'], ['experience', 'Experience'], ['projects', 'Projects'], ['skills', 'Skills'], ['extras', 'Other']];
+  const filled = v => (v || '').trim().length > 0;
+  const DONE = {
+    basics: () => filled(R.basics.name) && filled(R.basics.email),
+    summary: () => (R.summary || '').split(/\s+/).filter(Boolean).length >= 20,
+    education: () => R.education.some(e => filled(e.school) || filled(e.degree)),
+    experience: () => R.experience.some(e => filled(e.role) && filled(e.bullets)),
+    projects: () => R.projects.some(p => filled(p.name) && filled(p.bullets)),
+    skills: () => R.skills.some(g => filled(g.items)),
+    extras: () => R.extras.some(x => filled(x.title) && filled(x.items)),
+  };
+  function drawNav() {
+    $('#bNav').innerHTML = NAV.map(([k, t]) => {
+      const ok = DONE[k]();
+      return `<button type="button" data-jump="${k}" class="${ok ? 'done' : ''}" aria-label="${t}, ${ok ? 'done' : 'to do'}">${t}</button>`;
+    }).join('');
+  }
+  $('#bNav').addEventListener('click', e => {
+    const k = e.target.closest('[data-jump]')?.dataset.jump, el = k && $(`#bs-${k}`);
+    if (!el) return;
+    el.open = true;
+    el.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+    el.querySelector('input, textarea')?.focus({ preventScroll: true });
+  });
+
   const setPath = (path, v) => { const ks = path.split('.'); let o = R; ks.slice(0, -1).forEach(k => o = o[k]); o[ks.at(-1)] = v; };
-  form.addEventListener('input', e => { const p = e.target.dataset.p; if (p) { setPath(p, e.target.value); update(); } });
+  form.addEventListener('input', e => {
+    const p = e.target.dataset.p;
+    if (!p) return;
+    setPath(p, e.target.value); update();
+    const [key, i, field] = p.split('.');
+    if (field === 'bullets') $(`#coach-${key}-${i}`).innerHTML = coach(e.target.value);
+    const head = ITEM_TITLE[key] && $(`[data-item="${key}:${i}"] .item-title`);
+    if (head) head.textContent = itemTitle(key, R[key][+i]);
+    drawNav();
+  });
   form.addEventListener('click', e => {
     const add = e.target.closest('[data-add]')?.dataset.add, del = e.target.closest('[data-del]')?.dataset.del, up = e.target.closest('[data-up]')?.dataset.up;
     if (add) { R[add].push(Object.fromEntries(Object.keys(blankResume()[add][0]).map(k => [k, '']))); }
@@ -1576,6 +1650,7 @@ async function renderBuilder() {
     $('#texLog').innerHTML = w.map(x => `<button type="button" data-line="${x.line}">${esc(x.msg)}</button>`).join('');
     if (!w.length) $('#texLog').hidden = true;
     drawATS(pg, pages);
+    drawMatch();
   }
   $('#texStatus').onclick = () => { if (lastOut?.warnings.length) $('#texLog').hidden = !$('#texLog').hidden; };
   $('#texLog').onclick = e => { const b = e.target.closest('[data-line]'); if (b) goLine(+b.dataset.line); };
@@ -1611,6 +1686,67 @@ async function renderBuilder() {
       <p class="hint" style="margin:12px 0 0">The PDF keeps real, selectable text, so applicant tracking systems read every word.</p>
       ${gaps.length ? `<p class="hint" style="margin:10px 0 0">Employers matching you also ask for: ${gaps.map(g => `<span class="chip miss">${esc(g)}</span>`).join(' ')}. Add them if you genuinely know them.</p>` : ''}`;
   }
+
+  /* Match a job, the panel Teal and Rezi put beside the editor: one posting's keywords, the ones this resume names,
+     the ones its work already shows (one click adds them to Skills), and the ones it doesn't (add only what's true).
+     Picked from the person's own search results or pasted; it follows the resume as it's edited. */
+  let target = null, picks = null;
+  const norm = s => ` ${(s || '').toLowerCase().replace(/\.js\b/g, 'js').replace(/[^a-z0-9+#]+/g, ' ').trim()} `;
+  const names = (text, kw) => { const k = norm(kw).trim(); return !!k && [k, k.replace(/js$/, '').trim()].some(v => v && text.includes(` ${v} `)); };
+  function drawMatchShell() {
+    $('#bMatch').innerHTML = `<h3 id="bMatchH">Match a job</h3>
+      <p class="hint">Pick one of your jobs, or paste a job description, to see which of its keywords your resume names.</p>
+      <div class="m-pick"><select class="input" id="mJob" aria-label="One of your jobs"><option value="">${picks?.length ? 'Choose one of your jobs…' : picks ? 'No jobs yet: run a search first' : 'Loading your jobs…'}</option>
+        ${(picks || []).map((j, i) => `<option value="${i}">${esc(j.title)} · ${esc(j.company)}</option>`).join('')}</select>
+        <button type="button" class="linkish" id="mPasteBtn" aria-expanded="false" aria-controls="mPaste">Paste a description</button></div>
+      <div id="mPaste" hidden><label class="sr-only" for="mPasteTxt">Job description</label>
+        <textarea class="input" id="mPasteTxt" rows="5" placeholder="Paste the job description…"></textarea>
+        <button type="button" class="btn sm" id="mPasteGo">Check its keywords</button></div>
+      <div id="mOut" aria-live="polite"></div>`;
+    $('#mJob').onchange = e => { const j = picks?.[+e.target.value]; target = j ? { label: `${j.title} at ${j.company}`, keys: [...j.matched, ...j.missing], canAdd: j.can_add || [] } : null; drawMatch(); };
+    $('#mPasteBtn').onclick = e => { const box = $('#mPaste'); box.hidden = !box.hidden; e.target.setAttribute('aria-expanded', !box.hidden); if (!box.hidden) $('#mPasteTxt').focus(); };
+    $('#mPasteGo').onclick = async e => {
+      const text = $('#mPasteTxt').value.trim();
+      if (text.length < 80) { $('#mOut').innerHTML = '<p class="err">Paste the whole description: its requirements are where the keywords are.</p>'; return; }
+      e.target.disabled = true;
+      try { const r = await api('/api/keywords', { method: 'POST', json: { text } }); target = { label: 'the pasted job', keys: r.skills, canAdd: [] }; $('#mJob').value = ''; drawMatch(); }
+      catch (err) { $('#mOut').innerHTML = `<p class="err">${esc(err.message)}</p>`; }
+      e.target.disabled = false;
+    };
+  }
+  function drawMatch() {
+    const out = $('#mOut');
+    if (!out) return;
+    if (!target) { out.innerHTML = ''; return; }
+    if (!target.keys.length) { out.innerHTML = '<p class="hint">This posting doesn’t name skills we recognise. Read it for the duties it stresses instead.</p>'; return; }
+    const text = norm($('#sheetInner .tex-body')?.innerText || '');
+    const have = target.keys.filter(k => names(text, k)), rest = target.keys.filter(k => !names(text, k));
+    const add = rest.filter(k => target.canAdd.includes(k)), lack = rest.filter(k => !target.canAdd.includes(k));
+    const chips = (ks, cls) => ks.map(k => `<span class="chip ${cls}">${esc(k)}</span>`).join(' ');
+    out.innerHTML = `<div class="score-line"><b>${have.length} of ${target.keys.length}</b><span>keywords from ${esc(target.label)} are on your resume</span></div>
+      ${have.length ? `<p class="m-row"><span>Named</span>${chips(have, '')}</p>` : ''}
+      ${add.length ? `<p class="m-row"><span>Your work shows these; add them</span>${add.map(k => `<button type="button" class="chip add" data-kw="${esc(k)}">+ ${esc(k)}</button>`).join(' ')}</p>` : ''}
+      ${lack.length ? `<p class="m-row"><span>Not on your resume</span>${chips(lack, 'miss')}</p><p class="hint">Add one only if you’ve used it and can talk about it in an interview.</p>` : ''}`;
+    $$('[data-kw]', out).forEach(b => b.onclick = () => addSkill(b.dataset.kw));
+  }
+  function addSkill(kw) {  // into the first skill group, or a new "Skills" group
+    if (R.tex) { toast('You’re editing the LaTeX directly: add it to your skills there.'); return; }
+    const g = R.skills.find(x => filled(x.items)) || R.skills[0] || (R.skills.push({ group: 'Skills', items: '' }), R.skills[0]);
+    g.group ||= 'Skills';
+    g.items = [g.items, kw].filter(filled).join(', ');
+    const open = $$('.sec', form).map(s => s.open);
+    drawForm(); $$('.sec', form).forEach((s, i) => s.open = open[i]); update();
+    toast(`Added ${kw} to ${g.group}`);
+  }
+  $('#toMatch').onclick = () => {
+    const col = $('.preview-col'), panel = $('#bMatch');
+    if (getComputedStyle(col).overflowY === 'auto') col.scrollTo({ top: panel.offsetTop - col.offsetTop - 8, behavior: reduce ? 'auto' : 'smooth' });
+    else panel.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+    $('#mJob')?.focus({ preventScroll: true });
+  };
+  drawMatchShell();
+  api('/api/results').then(d => { picks = (d.jobs || []).slice().sort((a, b) => b.score - a.score).slice(0, 40); }, () => { picks = []; })
+    .finally(() => { const keep = target; drawMatchShell(); target = keep; drawMatch(); });
 
   $('#pdf').onclick = () => printResume(R);
   $('#texDl').onclick = () => downloadTeX(R);

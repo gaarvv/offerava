@@ -95,7 +95,7 @@ def refresh(cfg: dict, linkedin: bool = True, budget: float | None = None) -> di
         deadline = t0 + (budget if budget is not None else float(os.environ.get("REFRESH_BUDGET", "1800")))
         db = conn()
         cached = {r["key"]: r for r in db.execute(
-            "SELECT key, description, seniority, posted FROM jobs WHERE description != ''")}
+            "SELECT key, description, seniority, posted, skills, min_years FROM jobs WHERE description != ''")}
         live = tuple(s for s in LIVE_SOURCES if s != "LinkedIn" or not linkedin)  # sources this refresh doesn't scrape
         marks = ",".join("?" * len(live))
         prev_count = db.execute(f"SELECT COUNT(*) FROM jobs WHERE source NOT IN ({marks})", live).fetchone()[0]
@@ -147,6 +147,11 @@ def refresh(cfg: dict, linkedin: bool = True, budget: float | None = None) -> di
         now = time.time()
         rows = []
         for j in found:
+            c = cached.get(j.key)
+            if c and "skills" not in j.extra and c["skills"] and c["description"] == j.description:
+                # unchanged since the last run: its skills are as they were (reading them again is ~15 ms a job,
+                # about a minute for the whole pool, and Vercel stops the refresh at 300 s)
+                j.extra["skills"], j.extra["min_years"] = json.loads(c["skills"]), c["min_years"]
             analyze(j)
             rows.append((j.key, j.source, j.id, j.title, j.company, j.location, j.url, j.description,
                          j.posted[:10], j.seniority, json.dumps(j.extra["skills"]), j.extra["min_years"],

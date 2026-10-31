@@ -579,8 +579,27 @@ def _builder_text(d: dict) -> str:
 
 @app.get("/api/builder")
 def get_builder(user=Depends(current_user)):
+    """The resume in the builder. Until one is saved there, the resume they uploaded, read into the builder's
+    sections, so nobody retypes a resume we already have."""
     r = conn().execute("SELECT builder FROM resumes WHERE user_id=?", (user["id"],)).fetchone()
-    return {"data": json.loads(r["builder"]) if r and r["builder"] else None}
+    if r and r["builder"]:
+        return {"data": json.loads(r["builder"])}
+    res = Actor("user", user).resume()
+    if not res or not (res.get("text") or "").strip():
+        return {"data": None}
+    parsed = (res.get("parsed") or {}).get("resume")
+    return {"data": parsed or resumeai.to_builder(resumeai.rule_read(res["text"])), "imported": res["filename"]}
+
+
+class KeywordsIn(BaseModel):
+    text: str = Field(max_length=30000)
+
+
+@app.post("/api/keywords")
+def keywords(body: KeywordsIn, request: Request, user=Depends(current_user)):
+    """The skills a pasted job description asks for, for the builder's "match a job" panel."""
+    _rate_limit(f"kw:{user['id']}", limit=30, window=600)
+    return {"skills": sorted(extract_skills(body.text))}
 
 
 @app.put("/api/builder")

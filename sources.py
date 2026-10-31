@@ -565,16 +565,49 @@ def html_to_text_lines(s: str) -> str:
     return re.sub(r"[ \t\xa0]+", " ", re.sub(r"\n\s*\n+", "\n", soup.get_text(""))).strip()
 
 
+_YEARS_RANGE = re.compile(r"(\d+)\s*(?:-|to|–)?\s*(\d+)?\s*(?:\+\s*)?(?:years?|yrs?)", re.I)
+
+
+def keka(spec: str) -> list[Job]:
+    """A Keka career portal, the HR suite many Indian startups hire through: "slug:portal id" (tools/discover_boards.py
+    finds both). One request returns every open posting in full, with the experience it asks for as a field. Keka's
+    robots.txt allows /careers, and this is the endpoint Keka gives companies to embed their jobs."""
+    slug, _, portal = spec.partition(":")
+    data = get(f"https://{slug}.keka.com/careers/api/embedjobs/default/active/{portal}", as_json=True) or []
+    out = []
+    for j in data if isinstance(data, list) else []:
+        locs = j.get("jobLocations") or []
+        where = " · ".join(dict.fromkeys(", ".join(filter(None, [l.get("city") or l.get("name"), l.get("countryName")]))
+                                         for l in locs if isinstance(l, dict)))
+        m = _YEARS_RANGE.search(j.get("experience") or "")
+        skills = [s for s in j.get("skillNames") or [] if isinstance(s, str)]
+        out.append(Job(
+            source="Keka", id=str(j.get("id", "")), title=(j.get("title") or "").strip(), company=slug.title(),
+            location=where or "India", url=f"https://{slug}.keka.com/careers/jobdetails/{j.get('id', '')}",
+            description=html_to_text(j.get("description") or "") + ("\nSkills: " + ", ".join(skills) if skills else ""),
+            posted=(j.get("publishedOn") or "")[:10],
+            extra={"src_min": int(m.group(1))} if m else {},
+        ))
+    return out
+
+
 CAREER_SITES = {"amazon": amazon, "google": google, "microsoft": microsoft, "apple": apple, "ibm": ibm,
                 "atlassian": atlassian, "oracle": oracle_hcm}
 
 BOARDS = {"greenhouse_companies": greenhouse, "lever_companies": lever, "ashby_companies": ashby,
-          "workable_companies": workable, "smartrecruiters_companies": smartrecruiters, "workday_sites": workday}
+          "workable_companies": workable, "smartrecruiters_companies": smartrecruiters, "workday_sites": workday,
+          "keka_companies": keka}
 
 
 def fetch_boards(cfg: dict) -> list[Job]:
-    """Entries are "slug" or "slug|Display Name" (Workday: "tenant|wdN|site|Display Name")."""
+    """Entries are "slug" or "slug|Display Name" (Workday: "tenant|wdN|site|Display Name"; Keka: "slug:portal|Name")."""
+    # The big career sites page through hundreds of postings one request at a time (Microsoft's asks for 3 s between
+    # calls), so they start first and the many one-request boards share the other workers alongside them.
     tasks = []
+    for entry in cfg.get("career_sites", []):  # "amazon", "google", ... or "oracle|host|site|location|Name"
+        kind, _, rest = entry.partition("|")
+        if kind in CAREER_SITES:
+            tasks.append((CAREER_SITES[kind], rest, ""))
     for key, fn in BOARDS.items():
         for entry in cfg.get(key, []):
             if fn is workday:
@@ -582,10 +615,6 @@ def fetch_boards(cfg: dict) -> list[Job]:
             else:
                 slug, _, name = entry.partition("|")
                 tasks.append((fn, slug, name))
-    for entry in cfg.get("career_sites", []):  # "amazon", "google", ... or "oracle|host|site|location|Name"
-        kind, _, rest = entry.partition("|")
-        if kind in CAREER_SITES:
-            tasks.append((CAREER_SITES[kind], rest, ""))
     if cfg.get("remote_boards", {}).get("enabled"):
         tasks += [(remotive, None, ""), (remoteok, None, "")]
 
@@ -602,5 +631,5 @@ def fetch_boards(cfg: dict) -> list[Job]:
         log(f"  {fn.__name__:<15} {(arg or '')[:40]:<40} {len(res):>4} jobs")
         return res
 
-    with ThreadPoolExecutor(max_workers=12) as ex:
+    with ThreadPoolExecutor(max_workers=24) as ex:  # waiting on the network, not the CPU
         return [j for batch in ex.map(run, tasks) for j in batch]
