@@ -30,8 +30,6 @@ h1,h2,h3,.brand,.price,.kpi b,.jtitle,.proof b,.t,.pill,.barrow b,.big-ring b,.r
 .nav{top:0;left:0;transform:none;width:100%;border-radius:0;padding:12px max(20px,calc((100% - 1240px)/2 + 20px));
   background:rgba(243,243,240,.96);backdrop-filter:none;-webkit-backdrop-filter:none;border:0;border-bottom:1px solid var(--line);box-shadow:none;animation:none}
 .brand{font-weight:700;font-size:18px;letter-spacing:-.02em}
-.orb{width:18px;height:18px;border-radius:5px;background:var(--acc);box-shadow:none}
-.orb::after{display:none}
 .links a{border-radius:8px;font-weight:500}
 .links a:hover,.links a.on{background:var(--tone);color:var(--fg)}
 .pro-pill,.badge,.pro-tag{background:var(--fg);color:#fff;border-radius:6px}

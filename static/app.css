@@ -33,11 +33,6 @@ button{font:inherit}
   border:1px solid var(--line);box-shadow:0 20px 50px -20px rgba(0,0,0,.8);animation:dropIn .9s var(--ease) both}
 @keyframes dropIn{from{opacity:0;transform:translate(-50%,-30px) rotateX(-40deg)}}
 .brand{display:flex;align-items:center;gap:10px;font:700 19px Geist,Inter,sans-serif;text-decoration:none;letter-spacing:-.01em}
-.orb{width:22px;height:22px;border-radius:50%;background:radial-gradient(circle at 30% 30%,#fff 0,var(--c) 25%,var(--v) 70%);
-  box-shadow:0 0 18px var(--v);position:relative}
-.orb::after{content:"";position:absolute;inset:-6px -9px;border:2px solid rgba(34,211,238,.8);border-radius:50%;transform:rotate(-25deg) scaleY(.38);
-  animation:spinOrb 6s linear infinite}
-@keyframes spinOrb{to{transform:rotate(335deg) scaleY(.38)}}
 .links{display:flex;gap:4px;margin-left:12px}
 .links a{text-decoration:none;color:var(--mute);padding:8px 12px;border-radius:10px;font-size:14px;transition:color .2s,background .2s}
 .links a:hover,.links a.on{color:var(--fg);background:rgba(255,255,255,.06)}
