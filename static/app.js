@@ -439,7 +439,7 @@ function planCard(p, yes, no = [], tag = '', sub = '') {
 }
 
 function footerHTML() {
-  return `<footer><div class="wrap"><div><a class="brand" href="#/" style="margin-bottom:8px"><span class="orb"></span>OfferOrbit</a>
+  return `<footer><div class="wrap"><div><a class="brand" href="#/" style="margin-bottom:8px" aria-label="OfferOrbit home"><svg class="brand-logo" viewBox="0 0 1126.28 150" aria-hidden="true" focusable="false"><use href="#oo-logo"/></svg></a>
     <div>© ${new Date().getFullYear()} OfferOrbit. Jobs link to their original postings.</div></div>
     <div><a href="/jobs">Browse jobs</a><a href="#/drives">Drives</a><a href="/legal#terms">Terms</a><a href="/legal#privacy">Privacy</a><a href="/legal#refunds">Refunds</a><a href="/legal#shipping">Delivery</a><a href="/legal#contact">Contact</a></div></div></footer>`;
 }

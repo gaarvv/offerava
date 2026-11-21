@@ -105,8 +105,7 @@ a{color:inherit}
 :focus-visible{outline:2px solid var(--acc-text);outline-offset:2px}
 .bar{display:flex;align-items:center;justify-content:space-between;gap:16px;max-width:1240px;margin:0 auto;padding:14px 20px}
 .brand{display:flex;align-items:center;gap:10px;font-weight:600;font-size:19px;text-decoration:none;letter-spacing:-.01em}
-.brand i{position:relative;width:18px;height:18px;border-radius:50%;box-shadow:inset 0 0 0 2px currentColor}
-.brand i::after{content:"";position:absolute;top:-1px;right:-1px;width:6px;height:6px;border-radius:50%;background:var(--acc)}
+.brand svg{display:block;height:24px;width:auto}
 .btn{display:inline-flex;align-items:center;min-height:44px;padding:0 20px;border-radius:999px;background:var(--acc);color:#fff;
   font-weight:600;font-size:15px;text-decoration:none;white-space:nowrap;transition:background .15s}
 .btn:hover{background:var(--acc-ink)}
@@ -133,9 +132,14 @@ a{color:inherit}
 footer{max-width:880px;margin:0 auto;padding:0 20px 48px;color:var(--mute);font-size:14px}
 @media (max-width:560px){.bar .btn{padding:0 16px;font-size:14px}.seo{padding-top:32px}}
 """
-FAVICON = ("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' "
-           "height='64' rx='14' fill='%2305060a'/%3E%3Ccircle cx='32' cy='32' r='13' fill='none' stroke='%23fff' "
-           "stroke-width='6'/%3E%3Ccircle cx='44' cy='20' r='5' fill='%234d6bff'/%3E%3C/svg%3E")
+# The logo, inline so the page needs no extra request: the planet stays Orbit Blue, the ring and name take the text colour.
+_LOGO_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "brand", "svg", "offerorbit-logo.svg")
+with open(_LOGO_FILE, encoding="utf-8") as _f:
+    LOGO = re.sub(r' width="[^"]*" height="[^"]*" role="img" aria-label="OfferOrbit"><title>OfferOrbit</title>',
+                  ' aria-hidden="true" focusable="false">', _f.read().strip(), count=1).replace("#0c0d11", "currentColor")
+ICONS = ('<link rel="icon" href="/static/brand/favicon.ico" sizes="32x32">'
+         '<link rel="icon" href="/static/brand/favicon.svg" type="image/svg+xml">'
+         '<link rel="apple-touch-icon" href="/static/brand/png/apple-touch-icon.png">')
 
 
 def render_page(slug: str | None) -> str:
@@ -167,10 +171,10 @@ def render_page(slug: str | None) -> str:
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{e(h1)} · OfferOrbit</title><meta name="description" content="{e(desc)}"><link rel="canonical" href="{canonical}">
 <meta name="theme-color" content="#05060a">{og_tags(h1 + " · OfferOrbit", desc, canonical)}
-<link rel="icon" href="{FAVICON}">
+{ICONS}
 <link rel="preload" href="/static/fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin>
 <style>{SEO_CSS}</style></head><body><canvas id="stars" aria-hidden="true"></canvas>
-<header class="bar"><a class="brand" href="/"><i aria-hidden="true"></i>OfferOrbit</a>
+<header class="bar"><a class="brand" href="/" aria-label="OfferOrbit home">{LOGO}</a>
 <a class="btn" href="{start}">Score my resume</a></header>
 <main class="seo"><h1>{e(h1)}</h1><p class="lead">{e(desc)} <b>{len(jobs)}</b> openings right now.</p>
 <nav class="seo-links" aria-label="Browse jobs">{links}</nav>

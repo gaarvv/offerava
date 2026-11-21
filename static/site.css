@@ -57,9 +57,7 @@ a{color:inherit}
   box-sizing:border-box}
 html[data-nav="dark"] .nav{background:var(--ground);color:var(--ink)}
 .brand{display:inline-flex;align-items:center;gap:10px;font-weight:650;font-size:18px;letter-spacing:-.02em;text-decoration:none;color:inherit}
-.orb{position:relative;width:20px;height:20px;border-radius:50%;background:none;box-shadow:inset 0 0 0 2px currentColor}
-.orb::after{content:"";display:block!important;position:absolute;width:6px;height:6px;border-radius:50%;background:var(--acc);
-  top:-1px;right:-1px;border:0;transform:none;inset:auto -1px auto auto}
+.brand-logo{display:block;height:22px;width:auto;flex:none}  /* the logo: planet in Orbit Blue, ring and name in currentColor */
 .links{display:flex;gap:2px;margin-left:20px}
 .links a{color:inherit;opacity:.7;padding:8px 12px;border-radius:999px;font-size:15px;font-weight:500;text-decoration:none;transition:opacity .15s,background .15s}
 .links a:hover,.links a.on{opacity:1;background:var(--s3)}
@@ -480,3 +478,15 @@ dl.keys dt{margin:0}dl.keys dd{margin:0;color:var(--ink-2)}
 .goal progress::-moz-progress-bar{background:var(--acc);border-radius:99px}
 /* the builder on a phone: one column that never grows past the screen (a bare 1fr widens to its widest child) */
 @media (max-width:1050px){.builder{grid-template-columns:minmax(0,1fr)}}
+
+/* phones: the nav keeps the logo, search, the action and Menu on one line. Under 375 px the logo is the planet alone
+   (the nav's logo is cropped to it: preserveAspectRatio slice in index.html). */
+.nav .nav-search{flex:none}
+@media (max-width:480px){
+  .nav{gap:6px;padding:0 14px}
+  .nav .brand-logo{height:19px}
+  .nav .btn.sm{padding:0 13px}
+  .nav .btn.nav-menu{padding:0 12px}
+}
+@media (max-width:400px){.nav .brand-logo{height:17px}}
+@media (max-width:374px){.nav .brand-logo{height:22px;width:36px}}
