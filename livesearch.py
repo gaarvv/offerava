@@ -1,17 +1,13 @@
 """Live job search for one person's titles, experience, cities and work types.
 
-The company-board pool (jobstore.py) is scraped on a schedule. This module searches the big job sites at the moment
-someone asks, so results cover any role and any experience level, not only the companies in config.json:
+The US product reads one source of truth: the company-board pool (jobstore.py), scraped from companies' own career
+sites on a schedule, so a search answers in milliseconds and every job links to the company's own posting. These
+sources can be added on top at search time:
 
-    LinkedIn      guest job search + posting pages (only when ENABLE_LINKEDIN=1: LinkedIn's terms prohibit scraping)
-    Hirist        hirist.tech's public search API (tech jobs in India, with the experience range and skills)
-    Instahyre     instahyre.com's public search API; descriptions from each posting's schema.org data
-    Internshala   internshala.com job listings (fresher and early-career jobs), descriptions from the posting page
-    JSearch       Google for Jobs via RapidAPI, which carries Indeed, Naukri and Glassdoor listings (JSEARCH_API_KEY)
-    Adzuna        Adzuna's India job API (ADZUNA_APP_ID + ADZUNA_APP_KEY)
-
-Naukri and Indeed can't be searched directly: Naukri's search API demands a reCAPTCHA token and Indeed answers
-scripts with a Cloudflare block, so their listings come through JSearch, which licenses them from Google.
+    JSearch       Google for Jobs via RapidAPI (JSEARCH_API_KEY), country=us
+    Adzuna        Adzuna's US job API (ADZUNA_APP_ID + ADZUNA_APP_KEY)
+    LinkedIn      guest job search (only when ENABLE_LINKEDIN=1: LinkedIn's terms prohibit scraping)
+    Hirist, Instahyre, Internshala   Indian job sites from the India version, off unless ENABLE_INDIA_SITES=1
 
 Every result is checked against what the person asked for (title, city or remote, work type, experience) before it
 is shown. A posting that doesn't say how much experience it wants is kept and labelled, never guessed.
@@ -30,6 +26,7 @@ from urllib.parse import quote_plus
 import requests
 from bs4 import BeautifulSoup
 
+import region
 import roles
 from scorer import INTERN, batches, level, placeholder, required_years, too_old
 from skills import extract_skills
@@ -45,7 +42,7 @@ WORK_TYPES = ("remote", "hybrid", "onsite")
 LIVE_SOURCES = ("LinkedIn", "Hirist", "Instahyre", "Internshala", "JSearch", "Adzuna")
 
 _http = requests.Session()
-_http.headers.update({"User-Agent": UA, "Accept-Language": "en-IN,en;q=0.9"})
+_http.headers.update({"User-Agent": UA, "Accept-Language": "en-US,en;q=0.9"})
 
 
 def _get(url: str, *, as_json: bool = False, timeout: float = 10, headers: dict | None = None, deadline: float = 0):
@@ -70,75 +67,33 @@ def _get(url: str, *, as_json: bool = False, timeout: float = 10, headers: dict 
 
 
 # ----------------------------------------------------------------------------- places
-# Canonical city -> words that mean it in a job's location. "Delhi NCR" covers the whole region.
-CITIES = {
-    "Bengaluru": ("bengaluru", "bangalore", "bengalooru"),
-    "Hyderabad": ("hyderabad", "secunderabad"),
-    "Pune": ("pune", "pimpri", "chinchwad", "hinjewadi"),
-    "Chennai": ("chennai", "madras"),
-    "Mumbai": ("mumbai", "bombay", "navi mumbai", "thane", "powai"),
-    "Delhi NCR": ("delhi", "new delhi", "noida", "greater noida", "gurugram", "gurgaon", "ghaziabad", "faridabad", "ncr"),
-    "Kolkata": ("kolkata", "calcutta"),
-    "Ahmedabad": ("ahmedabad", "gandhinagar"),
-    "Kochi": ("kochi", "cochin", "ernakulam"),
-    "Thiruvananthapuram": ("thiruvananthapuram", "trivandrum", "technopark"),
-    "Coimbatore": ("coimbatore",),
-    "Jaipur": ("jaipur",),
-    "Indore": ("indore",),
-    "Chandigarh": ("chandigarh", "mohali", "panchkula"),
-    "Bhubaneswar": ("bhubaneswar",),
-    "Nagpur": ("nagpur",),
-    "Lucknow": ("lucknow",),
-    "Vadodara": ("vadodara", "baroda"),
-    "Surat": ("surat",),
-    "Mysuru": ("mysuru", "mysore"),
-    "Mangaluru": ("mangaluru", "mangalore"),
-    "Visakhapatnam": ("visakhapatnam", "vizag"),
-    "Bhopal": ("bhopal",),
-    "Dehradun": ("dehradun",),
-}
-_STATES = ("karnataka", "maharashtra", "telangana", "tamil nadu", "kerala", "gujarat", "haryana", "uttar pradesh",
-           "west bengal", "rajasthan", "madhya pradesh", "punjab", "odisha", "andhra pradesh", "uttarakhand", "goa")
-_ABROAD = re.compile(r"\b(usa|united states|u\.s\.|canada|uk|united kingdom|london|germany|berlin|france|paris|"
-                     r"netherlands|amsterdam|ireland|dublin|poland|spain|portugal|singapore|australia|sydney|"
-                     r"melbourne|japan|tokyo|dubai|uae|saudi|qatar|philippines|vietnam|indonesia|malaysia|brazil|"
-                     r"mexico|argentina|new york|san francisco|seattle|austin|boston|toronto|vancouver|europe|emea|"
-                     r"latam|americas|north america|south africa|nigeria|kenya|israel|tel aviv|us|eu|cet|est|pst)\b", re.I)
-REMOTE_RX = re.compile(r"\bremote\b|work[\s-]from[\s-]home|\bwfh\b|anywhere in india|\btelecommute|fully distributed", re.I)
+# The geography lives in region.py: US metro areas, states, and what counts as abroad.
+CITIES = region.METROS
+REMOTE_RX = region.REMOTE
 HYBRID_RX = re.compile(r"\bhybrid\b", re.I)
 HYBRID_DESC = re.compile(r"\bhybrid\b(?:\s+\w+){0,3}\s+(?:work|mode|model|role|setup|arrangement|policy|schedule)|"
                          r"(?:work|mode|model|role|setup)\W+(?:\w+\W+){0,2}hybrid\b|\b\d\s*days?\s+(?:a|per)\s+week\s+"
                          r"(?:in|from|at)\s+(?:the\s+)?office", re.I)
-_CITY_RX = {c: re.compile(r"\b(?:" + "|".join(re.escape(k) for k in keys) + r")\b") for c, keys in CITIES.items()}
-
-
-@functools.lru_cache(maxsize=20000)
-def _city_cached(low: str) -> tuple[str, ...]:
-    return tuple(c for c, rx in _CITY_RX.items() if rx.search(low))
 
 
 def city_of(loc: str) -> list[str]:
-    return list(_city_cached((loc or "").lower()))
-
-
-def in_india(loc: str) -> bool:
-    low = (loc or "").lower()
-    if "india" in low or city_of(low) or any(s in low for s in _STATES):
-        return True
-    return False
+    return region.metros_of(loc)
 
 
 def workplace(job: Job) -> str:
     """remote | hybrid | onsite, from what the source says, then the location and title, then the description."""
-    w = job.extra.get("workplace")
+    w = job.extra.get("workplace") or job.extra.get("_wp")  # _wp: worked out once per job (finish() clears it)
     if w in WORK_TYPES:
         return w
     head = f"{job.location} {job.title}"
     if REMOTE_RX.search(head):
-        return "remote"
-    if HYBRID_RX.search(head) or HYBRID_DESC.search((job.description or "")[:4000]):
-        return "hybrid"
-    return "onsite"
+        w = "remote"
+    elif HYBRID_RX.search(head) or HYBRID_DESC.search((job.description or "")[:4000]):
+        w = "hybrid"
+    else:
+        w = "onsite"
+    job.extra["_wp"] = w
+    return w
 
 
 def place_ok(job: Job, cities: list[str], work: list[str]) -> bool:
@@ -147,13 +102,11 @@ def place_ok(job: Job, cities: list[str], work: list[str]) -> bool:
     if work and w not in work:
         return False
     loc = job.location or ""
-    if w == "remote":
-        # Remote jobs: open to India, or the posting doesn't tie it to another country.
-        return in_india(loc) or not _ABROAD.search(loc)
+    if w == "remote":  # open to someone in the US, or tied to no other country
+        return region.open_to_us(loc, True)
     if not cities:
-        return in_india(loc)
-    mine = set(city_of(loc))
-    return bool(mine & set(cities))
+        return region.in_us(loc)
+    return bool(set(city_of(loc)) & set(cities))
 
 
 # ----------------------------------------------------------------------------- titles
@@ -222,6 +175,11 @@ _TECH = {"react", "reactnative", "angular", "vue", "nextjs", "node", "java", "py
 
 def title_fit(job_title: str, wanted: list[str]) -> float:
     """0..1: how closely a job's title matches the best of the titles someone asked for."""
+    return _title_fit(job_title, tuple(wanted))
+
+
+@functools.lru_cache(maxsize=100000)  # a search asks this of every title in the pool; titles repeat across searches
+def _title_fit(job_title: str, wanted: tuple[str, ...]) -> float:
     jt = _tokens(job_title)
     best = 0.0
     for w in wanted:
@@ -266,10 +224,11 @@ _FAMILY_TECH = {"frontend": {"react", "angular", "vue", "nextjs", "typescript", 
                 "devops": {"aws", "azure", "gcp"}}
 
 
-def _families(title: str) -> set[str]:
+@functools.lru_cache(maxsize=50000)
+def _families(title: str) -> frozenset[str]:
     """roles.py's families for a title, without the catch-alls ("Developer" is sde, "Analyst" is data) when a
     narrower one also fits: a "Cybersecurity Analyst" is security work."""
-    fam = set(roles.of_title(title))
+    fam = frozenset(roles.of_title(title))
     return fam - {"sde", "data_an"} or fam - {"sde"} or fam
 
 
@@ -393,6 +352,7 @@ def posted_from_ago(s: str) -> str:
 
 def finish(j: Job) -> Job:
     """Skills, experience, level and work type, with the source's own experience figure winning when it gives one."""
+    j.extra.pop("_wp", None)  # the description may have changed: work the work type out again
     j.title = html.unescape(re.sub(r"\s+", " ", j.title or "")).strip()
     j.company = html.unescape(re.sub(r"\s+", " ", j.company or "")).strip()
     j.location = re.sub(r"\s+", " ", j.location or "").strip(" ,·")
@@ -656,7 +616,7 @@ def internshala_detail(j: Job, deadline: float) -> None:
 # ----------------------------------------------------------------------------- JSearch (Google for Jobs) and Adzuna
 def jsearch(title: str, where: str, work: list[str], yoe: float, deadline: float) -> list[Job]:
     q = f"{title} jobs in {where}"
-    params = f"query={quote_plus(q)}&page=1&num_pages=1&country=in&date_posted=month"
+    params = f"query={quote_plus(q)}&page=1&num_pages=1&country=us&date_posted=month"
     if work == ["remote"]:
         params += "&work_from_home=true"
     if yoe < 1:
@@ -681,8 +641,8 @@ def jsearch(title: str, where: str, work: list[str], yoe: float, deadline: float
 
 
 def adzuna(title: str, where: str, deadline: float) -> list[Job]:
-    w = "" if where == "India" else f"&where={quote_plus(where)}"
-    d = _get(f"https://api.adzuna.com/v1/api/jobs/in/search/1?app_id={ADZUNA_APP_ID}&app_key={ADZUNA_APP_KEY}"
+    w = "" if where == "United States" else f"&where={quote_plus(where)}"
+    d = _get(f"https://api.adzuna.com/v1/api/jobs/us/search/1?app_id={ADZUNA_APP_ID}&app_key={ADZUNA_APP_KEY}"
              f"&results_per_page=40&max_days_old=21&what={quote_plus(title)}{w}&content-type=application/json",
              as_json=True, deadline=deadline)
     out = []
@@ -693,7 +653,7 @@ def adzuna(title: str, where: str, deadline: float) -> list[Job]:
                 description=html_to_text(x.get("description") or ""), posted=(x.get("created") or "")[:10])
         j.extra["partial"] = True  # Adzuna gives the first few lines of the description
         if x.get("salary_min") and x.get("salary_max") and not x.get("salary_is_predicted") in (1, "1"):
-            j.extra["salary"] = f"₹{int(x['salary_min']):,}–{int(x['salary_max']):,} a year"
+            j.extra["salary"] = f"${int(x['salary_min']):,}–${int(x['salary_max']):,} a year"
         out.append(j)
     return out
 
@@ -725,8 +685,13 @@ def fill_now(j: Job, timeout: float = 9.0) -> bool:
     return True
 
 
+# Hirist, Instahyre and Internshala list Indian jobs only; the US search reads the company-board pool instead.
+INDIA_SITES = os.environ.get("ENABLE_INDIA_SITES", "0") == "1"
+
+
 def enabled_sources() -> list[str]:
-    return [s for s, on in (("LinkedIn", ENABLE_LINKEDIN), ("Hirist", True), ("Instahyre", True), ("Internshala", True),
+    return [s for s, on in (("LinkedIn", ENABLE_LINKEDIN), ("Hirist", INDIA_SITES), ("Instahyre", INDIA_SITES),
+                            ("Internshala", INDIA_SITES),
                             ("JSearch", bool(JSEARCH_API_KEY)), ("Adzuna", bool(ADZUNA_APP_ID and ADZUNA_APP_KEY))) if on]
 
 
@@ -757,25 +722,28 @@ def search(p: dict, budget: float = 24.0) -> tuple[list[Job], dict]:
     t0 = time.time()
     list_deadline, deadline = t0 + budget * 0.55, t0 + budget
     titles, cities, work, yoe = p["titles"], p["cities"], p["work"], p["yoe"]
-    places = (cities or ["India"])[:3] if work != ["remote"] else ["India"]
+    # A metro's name as job sites' location boxes take it ("SF Bay Area" isn't a city they know).
+    as_place = {"SF Bay Area": "San Francisco, CA", "Washington DC": "Washington, DC", "Raleigh-Durham": "Raleigh, NC"}
+    places = [as_place.get(c, c) for c in cities][:3] if cities and work != ["remote"] else ["United States"]
     tasks = []
     if ENABLE_LINKEDIN:
         combos = [(t, c) for t in titles for c in places][:6]
         pages = max(1, min(3, 12 // len(combos)))  # about a dozen requests per search keeps LinkedIn answering
-        tasks += [("LinkedIn", linkedin, (t, c if c != "Delhi NCR" else "Delhi", work, yoe, list_deadline, pages))
-                  for t, c in combos]
-    tasks += [("Hirist", hirist, (t, list_deadline)) for t in titles]
+        tasks += [("LinkedIn", linkedin, (t, c, work, yoe, list_deadline, pages)) for t, c in combos]
+    if INDIA_SITES:
+        tasks += [("Hirist", hirist, (t, list_deadline)) for t in titles]
     skills, paths = {}, {}  # titles in the same family share a request
     for t in titles:
         s, ps = site_queries(t)
         skills.setdefault(s, t)
         paths.update(dict.fromkeys(ps))
-    tasks += [("Instahyre", instahyre, (s, yoe, list_deadline)) for s in list(skills)[:4]]
-    tasks += [("Internshala", internshala, (pth, list_deadline)) for pth in list(paths)[:5]]
+    if INDIA_SITES:
+        tasks += [("Instahyre", instahyre, (s, yoe, list_deadline)) for s in list(skills)[:4]]
+        tasks += [("Internshala", internshala, (pth, list_deadline)) for pth in list(paths)[:5]]
     if JSEARCH_API_KEY:
         tasks += [("JSearch", jsearch, (t, c, work, yoe, list_deadline)) for t in titles[:2] for c in places[:2]]
     if ADZUNA_APP_ID and ADZUNA_APP_KEY:
-        tasks += [("Adzuna", adzuna, (t, c if c != "Delhi NCR" else "Delhi", list_deadline)) for t in titles[:3] for c in places[:2]]
+        tasks += [("Adzuna", adzuna, (t, c, list_deadline)) for t in titles[:3] for c in places[:2]]
 
     status: dict[str, dict] = {s: {"found": 0, "kept": 0, "error": ""} for s in enabled_sources()}
     found: list[Job] = []
@@ -829,7 +797,7 @@ def search(p: dict, budget: float = 24.0) -> tuple[list[Job], dict]:
     for s in status.values():
         if not s["found"] and not s["error"] and time.time() >= list_deadline:
             s["error"] = "slow"
-    log(f"live search {titles} @ {cities or 'India'} {work}: {len(found)} found, {len(out)} kept, "
+    log(f"live search {titles} @ {cities or 'US'} {work}: {len(found)} found, {len(out)} kept, "
         f"{time.time() - t0:.1f}s")
     return out, status
 
@@ -844,7 +812,7 @@ def pack(j: Job) -> dict:
     """What a search result needs to be scored and listed again without its description."""
     return {"key": j.key, "source": j.source, "id": j.id, "title": j.title, "company": j.company, "location": j.location,
             "url": j.url, "posted": j.posted[:10], "seniority": j.seniority,
-            "extra": {k: j.extra.get(k) for k in ("skills", "min_years", "level", "batches", "workplace", "salary", "via",
+            "extra": {k: j.extra.get(k) for k in ("skills", "min_years", "level", "batches", "workplace", "salary", "sponsor", "via",
                                                   "src_min", "src_max", "partial", "tags") if j.extra.get(k) not in (None, "", [])}}
 
 

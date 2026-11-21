@@ -2,23 +2,32 @@
 
 Live at **https://offerorbit.vercel.app**. Pushing to `main` deploys to Vercel automatically.
 
-Upload a resume (no account needed), say the titles, experience, cities and work type you want, and OfferOrbit
-searches job sites and company career pages, scores your resume against every opening, and writes a new resume
-for the one you pick. AI resumes need a free account: 3 a day, reset at midnight IST; Pro gets 25 a day plus a
-referral message and cold email with each. Resume Fix (₹149) is a
-done-for-you rewrite delivered by email. Payments go through Razorpay when its keys are set, otherwise by
-direct UPI (`UPI_ID`): the buyer enters their UTR and you approve it in the "Needs you" queue on `/#/admin`.
+**The `us-launch` branch is the US version** (the live site on `main` is still the India one). For US new grads and
+early-career tech: OfferOrbit reads US employers' own career pages every day (about 300 Greenhouse, Lever, Ashby and
+Workday boards plus the Amazon, Google, Microsoft, Apple, IBM, Atlassian and Oracle career sites), leaves out postings
+older than 90 days and recruiters' test listings, scores every opening against your resume out of 100 with the parts
+shown, reads each posting's own words for years of experience, visa sponsorship (`usfacts.py`) and pay, and writes a
+one-page LaTeX resume for the job you pick without inventing anything. US geography lives in `region.py`.
+AI resumes need a free account (1 a day, reset at midnight US Eastern); a paid pass raises that to 25.
+Payments are not wired for the US yet: the landing page shows the proposed passes ($12 / 2 weeks, $19 / 30 days,
+$39 / 3 months, none of them renewing) and its buttons lead to sign-up.
 
 ## Run locally
 
 ```
 pip install -r requirements.txt
 cp .env.example .env              # DEMO_PAYMENTS=1 gives a fake checkout for testing
-python main.py --no-linkedin --no-open   # first time only: fill the job pool (~1 min)
-uvicorn server:app --reload       # http://127.0.0.1:8000
+DB_PATH=data/us.db python -c "import json, jobstore; jobstore.refresh(json.load(open('config.json')), linkedin=False)"
+                                  # first time only: fill the US job pool (~13 min; a few once descriptions are saved)
+DB_PATH=data/us.db uvicorn server:app --reload   # http://127.0.0.1:8000
 ```
 
-The server also refreshes the job pool in the background every `REFRESH_HOURS`.
+Find more employers' boards with `python tools/discover_us_boards.py --write` (add names to its `SEED` list).
+
+**Refreshing in production.** A full US refresh takes longer than a Vercel function may run (300 s), so the daily
+refresh runs in GitHub Actions (`.github/workflows/refresh.yml`, 05:00 and 17:00 US Eastern) and writes straight to
+the database. Add the repository secret `DATABASE_URL` (the same Postgres URL as on Vercel); without it, the workflow
+falls back to calling the site's own `/api/cron/refresh`, which only gets through what fits in 300 seconds.
 
 ## How it works
 

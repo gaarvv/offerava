@@ -844,7 +844,7 @@ def suggest_titles(doc: dict, skills: set[str]) -> list[str]:
 
 
 # ----------------------------------------------------------------------------- reading a resume with Claude
-READ_SYSTEM = """You read resumes for a job-search app used mostly by students and early-career people in India.
+READ_SYSTEM = """You read resumes for a job-search app used mostly by students, new grads and early-career people in the United States.
 
 Transcribe the resume into the given structure exactly as written. Do not improve, shorten, reword or correct
 anything: every bullet, date, number, link and name must match the resume word for word (fix only broken spacing or
@@ -854,7 +854,7 @@ line breaks from PDF extraction). Put each line where it belongs:
 - summary: the summary or objective paragraph, else empty.
 - experience: jobs and internships, most recent first, with their bullets.
 - projects: with the tech stack (as written) and link if given.
-- education: every entry, including school (class X/XII) if present, with the score as written.
+- education: every entry, with the GPA or score as written.
 - skills: the resume's own groups; if it has one flat list, use one group named "Skills".
 - extras: every other section (certifications, achievements, positions of responsibility, publications, activities...)
   with its own title and its lines.
@@ -864,9 +864,9 @@ Then:
 - suggested_titles: 3-6 job titles this person could apply for now, most fitting first, as they'd appear in job posts
   ("Frontend Developer", "Data Analyst", "Software Engineer"). Base them on what the resume shows.
 - years_experience: full-time work experience in years (one decimal), from the dates. Internships, training and
-  student projects count as 0. A fresher is 0.
+  student projects count as 0. A new grad with no full-time job is 0.
 - experience_note: one short plain sentence, e.g. "Two internships, no full-time work yet" or "3 years at two companies".
-- cities: Indian cities the resume mentions for the person (where they live or worked), as plain names."""
+- cities: US cities the resume mentions for the person (where they live or worked), as plain names ("Austin", "New York")."""
 
 
 def understand(text: str, pdf: bytes | None = None, ai: bool = True) -> dict:
@@ -921,7 +921,7 @@ def _fallback(model: str) -> dict:
 
 
 # ----------------------------------------------------------------------------- writing the resume for a job
-WRITE_SYSTEM = """You are an expert resume writer and technical recruiter in India. You rewrite one candidate's resume
+WRITE_SYSTEM = """You are an expert resume writer and technical recruiter in the United States. You rewrite one candidate's resume
 for one specific job so it gets past the company's applicant tracking system and makes the hiring manager want to call.
 
 The candidate's original resume is the only source of facts. These rules are absolute:
@@ -929,7 +929,7 @@ The candidate's original resume is the only source of facts. These rules are abs
   team sizes, users or results. Never add a skill, tool or technology the original doesn't show, except the ones
   listed as allowed additions (the original plainly implies them).
 - If a bullet would be stronger with a number the original doesn't give, write it without the number and add an item
-  to to_fill_in, such as "Add how many students used HostelHub". Never write a placeholder like [X] in the resume.
+  to to_fill_in, such as "Add how many students used the course planner". Never write a placeholder like [X] in the resume.
 - Copy name, email, phone, links and location exactly. Keep every job and internship with its company, title, dates and
   location exactly as in the original. Keep education exactly as in the original.
 - You may: reword bullets in the posting's vocabulary where it's true, reorder bullets, projects and skills so the
@@ -948,7 +948,7 @@ What a strong result looks like:
   result, and uses the posting's exact words for skills they have (if the posting says "React.js", write "React.js").
 - Skills: grouped (Languages, Frameworks, Tools, Databases, Cloud, ... as fits), the job's skills first, using the
   posting's spelling. Only skills the original shows, plus the allowed additions.
-- Plain text only: no markdown, no emoji, no symbols for bullets, no tables. Indian English spelling.
+- Plain text only: no markdown, no emoji, no symbols for bullets, no tables. American English spelling.
 - extras: keep the original's other sections (certifications, achievements...) when they help for this job; trim
   lines that don't.
 
@@ -968,7 +968,7 @@ PASS_TASKS = {
     "facts": ("Fact check the current draft against the original resume, line by line. Remove or rewrite anything the "
               "original doesn't support: skills, tools, numbers, scope, titles, claims. Then proofread: grammar, tense "
               "(past for finished work, present for a current role), consistent dates, no repeated verbs at the start of "
-              "neighbouring bullets, no duplicated points, Indian English. Fix every problem in the checks. Return the "
+              "neighbouring bullets, no duplicated points, American English. Fix every problem in the checks. Return the "
               "final resume, the full list of changes from the original, what they should fill in, and a referral "
               "message (under 90 words, for LinkedIn, to an engineer at the company: friendly, specific to this role, one "
               "relevant thing they built, a clear ask, starting \"Hi [Name],\") plus a short cold email to the recruiter "

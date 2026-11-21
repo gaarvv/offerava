@@ -3,6 +3,7 @@
 A user's picks replace config.json's target_titles for their matches: titles of a picked role get the title-fit
 points and are always relevant, and the matches page can narrow to them ("My roles").
 """
+import functools
 import re
 
 # id -> (label, emoji, title regex). Regexes run on the lowercased title.
@@ -37,14 +38,16 @@ def clean(roles) -> list[str]:
     return [k for k in ROLES if k in picked][:5]
 
 
-def of_title(title: str) -> list[str]:
+@functools.lru_cache(maxsize=50000)
+def of_title(title: str) -> tuple[str, ...]:
+    """The role families a title belongs to. Cached: a search asks this of every title in the pool, many times."""
     t = (title or "").lower()
-    return [k for k, rx in _RX.items() if rx.search(t)]
+    return tuple(k for k, rx in _RX.items() if rx.search(t))
 
 
 def matches(title: str, roles: list[str]) -> bool:
-    t = (title or "").lower()
-    return any(_RX[r].search(t) for r in roles if r in _RX)
+    fams = of_title(title)
+    return any(r in fams for r in roles)
 
 
 def catalog(pool) -> list[dict]:

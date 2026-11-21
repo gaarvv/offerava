@@ -11,6 +11,7 @@ from urllib.parse import quote_plus
 
 import requests
 from bs4 import BeautifulSoup
+import usfacts
 
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/130.0 Safari/537.36")
@@ -173,17 +174,20 @@ def lever(company: str) -> list[Job]:
 
 
 def ashby(company: str) -> list[Job]:
-    data = get(f"https://api.ashbyhq.com/posting-api/job-board/{company}", as_json=True)
+    data = get(f"https://api.ashbyhq.com/posting-api/job-board/{company}?includeCompensation=true", as_json=True)
     out = []
     for j in (data or {}).get("jobs", []):
         locs = [j.get("location", "")] + [s.get("location", "") for s in j.get("secondaryLocations", [])]
         if j.get("isRemote"):
             locs.append("Remote")
+        pay = ((j.get("compensation") or {}).get("scrapeableCompensationSalarySummary")
+               or (j.get("compensation") or {}).get("compensationTierSummary") or "")
         out.append(Job(
             source="Ashby", id=j.get("id", ""), title=j.get("title", ""), company=company.title(),
-            location=", ".join(filter(None, locs)), url=j.get("jobUrl", ""),
+            location=" · ".join(filter(None, locs)), url=j.get("jobUrl", ""),
             description=j.get("descriptionPlain") or html_to_text(j.get("descriptionHtml", "")),
             posted=(j.get("publishedAt") or "")[:10],
+            extra={"salary": usfacts.pay(pay) or pay} if "$" in pay else {},
         ))
     return out
 
@@ -209,14 +213,14 @@ _SR_API = "https://api.smartrecruiters.com/v1/companies/{}/postings"
 
 
 def smartrecruiters(company: str) -> list[Job]:
-    """India postings only (the API filters by country). Descriptions come later from fill_details()."""
+    """US postings only (the API filters by country). Descriptions come later from fill_details()."""
     out, offset = [], 0
     while offset < 1000:
-        data = get(f"{_SR_API.format(company)}?country=in&limit=100&offset={offset}", as_json=True) or {}
+        data = get(f"{_SR_API.format(company)}?country=us&limit=100&offset={offset}", as_json=True) or {}
         items = data.get("content", [])
         for j in items:
             loc = j.get("location") or {}
-            where = ", ".join(filter(None, [loc.get("city"), "India"]))
+            where = ", ".join(filter(None, [loc.get("city"), (loc.get("region") or "").upper()[:2] or None, "United States"]))
             out.append(Job(
                 source="SmartRecruiters", id=str(j.get("id", "")), title=j.get("name", ""),
                 company=(j.get("company") or {}).get("name") or company,
@@ -241,37 +245,44 @@ def _wd_posted(s: str) -> str:
 
 
 def workday(spec: str) -> list[Job]:
-    """spec = "tenant|wdN|site|Company Name". Lists India results; descriptions come from fill_details()."""
+    """spec = "tenant|wdN|site|Company Name". Workday's search box ranks by text, so it is asked for the early-career
+    tech words, newest first; places are checked afterwards (location_ok). Descriptions come from fill_details()."""
     tenant, wd, site, name = (spec.split("|") + [""] * 4)[:4]
     host = f"https://{tenant}.{wd}.myworkdayjobs.com"
     api = f"{host}/wday/cxs/{tenant}/{site}"
-    out, offset, total = [], 0, 1
-    while offset < min(total, 200):
-        try:
-            r = session.post(f"{api}/jobs", timeout=20, headers={"Accept": "application/json"},
-                             json={"appliedFacets": {}, "limit": 20, "offset": offset, "searchText": "India"})
-            if r.status_code != 200:
+    out, seen = [], set()
+    for q in WORKDAY_QUERIES:
+        offset, total = 0, 1
+        while offset < min(total, 100):
+            try:
+                r = session.post(f"{api}/jobs", timeout=20, headers={"Accept": "application/json"},
+                                 json={"appliedFacets": {}, "limit": 20, "offset": offset, "searchText": q})
+                if r.status_code != 200:
+                    break
+                data = r.json()
+            except (requests.RequestException, ValueError):
                 break
-            data = r.json()
-        except (requests.RequestException, ValueError):
-            break
-        if offset == 0:
-            total = data.get("total") or 0
-        posts = data.get("jobPostings") or []
-        for p in posts:
-            path = p.get("externalPath", "")
-            if not path:
-                continue
-            out.append(Job(
-                source="Workday", id=f"{tenant}:{path.rsplit('/', 1)[-1]}", title=p.get("title", ""),
-                company=name or tenant.title(), location=p.get("locationsText", ""),
-                url=f"{host}/en-US/{site}{path}", posted=_wd_posted(p.get("postedOn", "")),
-                extra={"detail": ("workday", api + path)},
-            ))
-        if not posts:
-            break
-        offset += 20
+            if offset == 0:
+                total = data.get("total") or 0
+            posts = data.get("jobPostings") or []
+            for p in posts:
+                path = p.get("externalPath", "")
+                if not path or path in seen:
+                    continue
+                seen.add(path)
+                out.append(Job(
+                    source="Workday", id=f"{tenant}:{path.rsplit('/', 1)[-1]}", title=p.get("title", ""),
+                    company=name or tenant.title(), location=p.get("locationsText", ""),
+                    url=f"{host}/en-US/{site}{path}", posted=_wd_posted(p.get("postedOn", "")),
+                    extra={"detail": ("workday", api + path)},
+                ))
+            if not posts:
+                break
+            offset += 20
     return out
+
+
+WORKDAY_QUERIES = ("software engineer", "new grad", "data analyst", "data scientist")
 
 
 def _detail(j: Job) -> None:
@@ -358,17 +369,17 @@ def remoteok() -> list[Job]:
 
 
 # ----------------------------------------------------------------------------- Big Tech career sites
-# Each runs its own careers site. These read the same public data their own job-search pages load, for India only.
-def _in_india(*locs: str) -> bool:
-    return any("india" in (l or "").lower() or re.search(r"\bIN\b|\bIND\b", l or "") for l in locs)
+# Each runs its own careers site. These read the same public data their own job-search pages load, for the US only.
+_AMAZON_CATS = "".join(f"&category[]={c}" for c in ("software-development", "machine-learning-science", "data-science",
+                                                     "business-intelligence", "solutions-architect"))
 
 
 def amazon(_: str = "") -> list[Job]:
-    """amazon.jobs search: up to 1,000 Indian postings, each with its full description and qualifications."""
+    """amazon.jobs search: the 1,000 newest US tech postings, each with its full description and qualifications."""
     out = []
     for offset in range(0, 1000, 100):
-        d = get(f"https://www.amazon.jobs/en/search.json?base_query=&country=IND&result_limit=100&offset={offset}&sort=recent",
-                as_json=True) or {}
+        d = get(f"https://www.amazon.jobs/en/search.json?base_query=&normalized_country_code[]=USA{_AMAZON_CATS}"
+                f"&result_limit=100&offset={offset}&sort=recent", as_json=True) or {}
         jobs = d.get("jobs") or []
         for x in jobs:
             desc = "\n".join(html_to_text_lines(x.get(k) or "") for k in ("description", "basic_qualifications", "preferred_qualifications"))
@@ -388,10 +399,11 @@ _GOOGLE = "https://www.google.com/about/careers/applications/jobs/results/"
 
 
 def google(_: str = "") -> list[Job]:
-    """Google's careers search page carries each result's full text in its page data (20 a page)."""
+    """Google's careers search page carries each result's full text in its page data (20 a page). US roles at the
+    early-career and intern levels: the ones the product is for."""
     out = []
     for page in range(1, 41):
-        html_ = get(f"{_GOOGLE}?location=India&page={page}")
+        html_ = get(f"{_GOOGLE}?location=United%20States&target_level=EARLY&target_level=INTERN_AND_APPRENTICE&page={page}")
         m = re.search(r"AF_initDataCallback\(\{key: 'ds:1'.*?data:(\[.*?\]), sideChannel", html_ or "", re.S)
         if not m:
             break
@@ -438,12 +450,12 @@ def _ms_get(url: str):
 
 
 def microsoft(_: str = "") -> list[Job]:
-    """Microsoft's careers search (Eightfold): engineering, data and research roles in India. Descriptions come from
+    """Microsoft's careers search (Eightfold): engineering and data roles in the US. Descriptions come from
     fill_details(), a share every refresh, and when someone opens the job."""
     seen, out = set(), []
-    for q in ("engineer", "data"):  # most of its Indian tech roles; each page is a 3-second call
+    for q in ("software engineer", "data"):  # most of its US tech roles; each page is a 3-second call
         for start in range(0, 300, 10):
-            d = _ms_get(f"{_MS}/api/pcsx/search?domain=microsoft.com&query={q}&location=India&start={start}")
+            d = _ms_get(f"{_MS}/api/pcsx/search?domain=microsoft.com&query={quote_plus(q)}&location=United%20States&start={start}")
             pos = ((d or {}).get("data") or {}).get("positions") or []
             for x in pos:
                 if x.get("id") in seen:
@@ -464,10 +476,10 @@ def microsoft(_: str = "") -> list[Job]:
 
 
 def apple(_: str = "") -> list[Job]:
-    """jobs.apple.com search pages for India (20 a page); the summary is in the page, the rest on the posting."""
+    """jobs.apple.com search pages for the US (20 a page); the summary is in the page, the rest on the posting."""
     out = []
     for page in range(1, 31):
-        html_ = get(f"https://jobs.apple.com/en-in/search?location=india-INDC&sort=newest&page={page}")
+        html_ = get(f"https://jobs.apple.com/en-us/search?location=united-states-USA&sort=newest&page={page}")
         m = re.search(r"window\.__staticRouterHydrationData\s*=\s*JSON\.parse\((\".*?\")\);", html_ or "", re.S)
         if not m:
             break
@@ -479,23 +491,23 @@ def apple(_: str = "") -> list[Job]:
             locs = [", ".join(filter(None, [l.get("city"), l.get("countryName")])) or l.get("name", "") for l in x.get("locations") or []]
             pid = x.get("positionId") or x.get("id")
             out.append(Job(source="Apple", id=str(pid), title=x.get("postingTitle", ""), company="Apple",
-                           location=" · ".join(filter(None, locs)) or "India",
-                           url=f"https://jobs.apple.com/en-in/details/{pid}/{x.get('transformedPostingTitle', '')}",
+                           location=" · ".join(filter(None, locs)) or "United States",
+                           url=f"https://jobs.apple.com/en-us/details/{pid}/{x.get('transformedPostingTitle', '')}",
                            description=x.get("jobSummary", ""), posted=(x.get("postDateInGMT") or "")[:10],
-                           extra={"detail": ("apple", f"https://jobs.apple.com/en-in/details/{pid}")}))
+                           extra={"detail": ("apple", f"https://jobs.apple.com/en-us/details/{pid}")}))
         if len(rows) < 20:
             break
     return out
 
 
 def ibm(_: str = "") -> list[Job]:
-    """IBM's careers search index, India only. It returns the first lines of each description."""
+    """IBM's careers search index, US only. It returns the first lines of each description."""
     out = []
     for frm in range(0, 1000, 100):
         try:
             r = session.post("https://www-api.ibm.com/search/api/v2", timeout=20, json={
                 "appId": "careers", "scopes": ["careers2"], "size": 100, "from": frm, "lang": "zz", "localeSelector": {}, "p": 1,
-                "query": {"bool": {"must": [], "filter": [{"term": {"field_keyword_05": "India"}}]}},
+                "query": {"bool": {"must": [], "filter": [{"term": {"field_keyword_05": "United States"}}]}},
                 "sort": [{"_score": "desc"}],
                 "_source": ["title", "url", "description", "field_keyword_17", "field_keyword_18", "field_keyword_19"]})
             hits = (r.json().get("hits") or {}).get("hits") or [] if r.status_code == 200 else []
@@ -505,7 +517,7 @@ def ibm(_: str = "") -> list[Job]:
             x = h.get("_source") or {}
             jid = re.search(r"jobId=(\d+)", x.get("url", ""))
             j = Job(source="IBM", id=jid.group(1) if jid else h.get("_id", ""), title=x.get("title", ""), company="IBM",
-                    location=x.get("field_keyword_19") or "India", url=x.get("url", ""), description=x.get("description", ""),
+                    location=x.get("field_keyword_19") or "United States", url=x.get("url", ""), description=x.get("description", ""),
                     extra={"partial": True})
             if (x.get("field_keyword_17") or "").lower() == "remote":
                 j.extra["workplace"] = "remote"
@@ -516,26 +528,26 @@ def ibm(_: str = "") -> list[Job]:
 
 
 def atlassian(_: str = "") -> list[Job]:
-    """Atlassian publishes every opening in one list; keep the ones open in India."""
+    """Atlassian publishes every opening in one list; keep the ones open in the US."""
+    import region
     out = []
     for x in get("https://www.atlassian.com/endpoint/careers/listings", as_json=True, timeout=40) or []:
-        locs = x.get("locations") or []
-        if not any("india" in l.lower() for l in locs):
+        us = [re.sub(r"\s+", " ", l).strip() for l in x.get("locations") or [] if region.in_us(l)]
+        if not us:
             continue
         desc = "\n".join(html_to_text_lines(x.get(k) or "") for k in ("overview", "responsibilities", "qualifications"))
-        india = [re.sub(r"\s+", " ", l).strip() for l in locs if "india" in l.lower()]
         out.append(Job(source="Atlassian", id=str(x.get("id")), title=x.get("title", ""), company="Atlassian",
-                       location=" · ".join(india), url=(x.get("portalJobPost") or {}).get("portalUrl") or
+                       location=" · ".join(us), url=(x.get("portalJobPost") or {}).get("portalUrl") or
                        f"https://www.atlassian.com/company/careers/details/{x.get('id')}", description=desc,
                        posted=((x.get("portalJobPost") or {}).get("updatedDate") or "")[:10],
-                       extra={"workplace": "remote"} if all(l.lower().startswith("remote") for l in india) else {}))
+                       extra={"workplace": "remote"} if all(l.lower().startswith("remote") for l in us) else {}))
     return out
 
 
 def oracle_hcm(spec: str) -> list[Job]:
     """Oracle Recruiting Cloud sites (Oracle, JPMorgan Chase, ...). spec = "host|siteNumber|locationId or location|Name"."""
     host, site, where, name = (spec.split("|") + [""] * 4)[:4]
-    loc = f"locationId={where}" if where.isdigit() else f"location={quote_plus(where or 'India')}"
+    loc = f"locationId={where}" if where.isdigit() else f"location={quote_plus(where or 'United States')}"
     out = []
     for offset in range(0, 600, 100):
         d = get(f"https://{host}/hcmRestApi/resources/latest/recruitingCEJobRequisitions?onlyData=true"

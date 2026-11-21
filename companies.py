@@ -1,111 +1,82 @@
 """Company directory for the Companies page: every company we scrape live, plus top employers we can't.
 
-Big IT-services firms and Big Tech run their own career sites with no public job feed, so we can't list their
-openings, but people search for them more than anyone. They're listed with their official careers page.
+Some big employers run their own career sites with no public job feed, so we can't list their openings, but people
+search for them more than anyone. They're listed with their official careers page.
 Tracked companies get their careers board URL from config.json.
 """
 import re
 
-# (name, official careers page, kind). Links checked 2026-10-25.
+import region
+
+# (name, official careers page, kind). US employers people search for, including ones whose jobs we can't read
+# (their careers site has no public feed); those are listed with their careers page.
 DIRECTORY = [
-    # IT services and consulting: the biggest fresher hirers in India
-    ("TCS", "https://www.tcs.com/careers", "IT services"),
-    ("Infosys", "https://www.infosys.com/careers/", "IT services"),
-    ("Wipro", "https://careers.wipro.com/", "IT services"),
-    ("HCLTech", "https://www.hcltech.com/careers", "IT services"),
-    ("Tech Mahindra", "https://careers.techmahindra.com/", "IT services"),
-    ("Cognizant", "https://careers.cognizant.com/", "IT services"),
-    ("Accenture", "https://www.accenture.com/in-en/careers", "IT services"),
-    ("Capgemini", "https://www.capgemini.com/in-en/careers/", "IT services"),
-    ("IBM", "https://www.ibm.com/careers", "IT services"),
-    ("LTIMindtree", "https://www.ltimindtree.com/careers/", "IT services"),
-    ("Mphasis", "https://careers.mphasis.com/", "IT services"),
-    ("Persistent Systems", "https://www.persistent.com/careers/", "IT services"),
-    ("Hexaware", "https://hexaware.com/careers/", "IT services"),
-    ("Coforge", "https://www.coforge.com/careers", "IT services"),
-    ("Zensar", "https://www.zensar.com/careers", "IT services"),
-    ("Birlasoft", "https://www.birlasoft.com/careers", "IT services"),
-    ("L&T Technology Services", "https://www.ltts.com/careers", "IT services"),
-    ("Deloitte", "https://www.deloitte.com/in/en/careers.html", "Consulting"),
-    ("EY", "https://www.ey.com/en_in/careers", "Consulting"),
-    ("KPMG", "https://kpmg.com/in/en/careers.html", "Consulting"),
     # Big Tech
-    ("Google", "https://www.google.com/about/careers/applications/jobs/results/?location=India", "Big Tech"),
+    ("Google", "https://www.google.com/about/careers/applications/jobs/results/?location=United%20States", "Big Tech"),
     ("Microsoft", "https://careers.microsoft.com/", "Big Tech"),
-    ("Amazon", "https://www.amazon.jobs/en/search?base_query=&loc_query=India", "Big Tech"),
-    ("Apple", "https://jobs.apple.com/en-in/search", "Big Tech"),
+    ("Amazon", "https://www.amazon.jobs/en/search?country=USA", "Big Tech"),
+    ("Apple", "https://jobs.apple.com/en-us/search", "Big Tech"),
     ("Meta", "https://www.metacareers.com/", "Big Tech"),
+    ("Netflix", "https://explore.jobs.netflix.net/careers", "Big Tech"),
     ("Oracle", "https://careers.oracle.com/", "Big Tech"),
-    ("SAP", "https://jobs.sap.com/", "Big Tech"),
+    ("Salesforce", "https://careers.salesforce.com/", "Big Tech"),
+    ("Adobe", "https://careers.adobe.com/", "Big Tech"),
+    ("NVIDIA", "https://www.nvidia.com/en-us/about-nvidia/careers/", "Big Tech"),
+    ("IBM", "https://www.ibm.com/careers", "Big Tech"),
+    ("Uber", "https://www.uber.com/us/en/careers/", "Big Tech"),
     ("LinkedIn", "https://careers.linkedin.com/", "Big Tech"),
-    ("Uber", "https://www.uber.com/in/en/careers/", "Big Tech"),
-    ("Atlassian", "https://www.atlassian.com/company/careers", "Big Tech"),
     ("Intuit", "https://www.intuit.com/careers/", "Big Tech"),
-    ("Dell Technologies", "https://jobs.dell.com/", "Big Tech"),
-    ("Walmart Global Tech", "https://careers.walmart.com/", "Big Tech"),
-    ("Expedia Group", "https://careers.expediagroup.com/", "Big Tech"),
-    # Semiconductors and hardware
-    ("Qualcomm", "https://careers.qualcomm.com/careers", "Semiconductors"),
-    ("Texas Instruments", "https://careers.ti.com/", "Semiconductors"),
-    ("AMD", "https://careers.amd.com/", "Semiconductors"),
-    ("Synopsys", "https://careers.synopsys.com/", "Semiconductors"),
-    ("Arm", "https://careers.arm.com/", "Semiconductors"),
-    ("Samsung", "https://www.samsung.com/in/about-us/careers/", "Semiconductors"),
-    ("Siemens", "https://jobs.siemens.com/", "Engineering"),
-    ("Honeywell", "https://careers.honeywell.com/", "Engineering"),
-    # Banks and finance tech
-    ("JPMorgan Chase", "https://careers.jpmorgan.com/in/en/home", "Finance"),
+    ("Atlassian", "https://www.atlassian.com/company/careers", "Big Tech"),
+    # Finance and trading
+    ("JPMorgan Chase", "https://careers.jpmorgan.com/us/en/home", "Finance"),
     ("Goldman Sachs", "https://www.goldmansachs.com/careers/", "Finance"),
     ("Morgan Stanley", "https://www.morganstanley.com/careers", "Finance"),
+    ("Capital One", "https://www.capitalonecareers.com/", "Finance"),
     ("American Express", "https://www.americanexpress.com/en-us/careers/", "Finance"),
-    ("Barclays", "https://search.jobs.barclays/", "Finance"),
-    ("HSBC", "https://www.hsbc.com/careers", "Finance"),
-    ("Wells Fargo", "https://www.wellsfargojobs.com/", "Finance"),
-    # Indian product companies
-    ("Flipkart", "https://www.flipkartcareers.com/", "Indian product"),
-    ("Zomato", "https://www.zomato.com/careers", "Indian product"),
-    ("Myntra", "https://careers.myntra.com/", "Indian product"),
-    ("PhonePe", "https://www.phonepe.com/careers/", "Indian product"),
-    ("Zoho", "https://www.zoho.com/careers.html", "Indian product"),
-    ("Zerodha", "https://zerodha.com/careers/", "Indian product"),
-    ("Nykaa", "https://careers.nykaa.com/", "Indian product"),
-    ("MakeMyTrip", "https://careers.makemytrip.com/", "Indian product"),
-    ("Info Edge (Naukri)", "https://careers.infoedge.com/", "Indian product"),
-    ("Juspay", "https://juspay.io/careers", "Indian product"),
-    ("Postman", "https://www.postman.com/company/careers/", "Indian product"),
-    ("BrowserStack", "https://www.browserstack.com/careers", "Indian product"),
-    ("Dream11 (Dream Sports)", "https://www.dreamsports.group/careers/", "Indian product"),
-    ("Ola", "https://www.olacabs.com/careers", "Indian product"),
+    ("Citadel", "https://www.citadel.com/careers/", "Finance"),
+    ("Two Sigma", "https://www.twosigma.com/careers/", "Finance"),
+    ("Bloomberg", "https://www.bloomberg.com/company/what-we-do/careers/", "Finance"),
+    # Semiconductors
+    ("Intel", "https://jobs.intel.com/", "Semiconductors"),
+    ("AMD", "https://careers.amd.com/", "Semiconductors"),
+    ("Qualcomm", "https://careers.qualcomm.com/careers", "Semiconductors"),
+    ("Texas Instruments", "https://careers.ti.com/", "Semiconductors"),
+    # Consulting
+    ("Deloitte", "https://apply.deloitte.com/careers", "Consulting"),
+    ("Accenture", "https://www.accenture.com/us-en/careers", "Consulting"),
 ]
 
-# Categories for the Companies page filter. Directory entries carry their own; tracked boards default to Global tech.
+# Categories for the Companies page filter. Directory entries carry their own; tracked boards default to Tech.
 CATEGORY = {
-    **{n: "Big Tech" for n in ("Google", "Microsoft", "Amazon", "Apple", "Meta", "Oracle", "IBM", "Salesforce", "Adobe",
-                               "Atlassian", "Cisco", "SAP", "Uber", "NVIDIA", "Intel", "HPE", "Dell Technologies", "YouTube", "DeepMind")},
-    **{n: "Indian product" for n in ("Razorpay", "Groww", "Druva", "InMobi", "Glance", "Zenoti", "HighRadius", "CloudSEK",
-                                     "Observe.AI", "Sahaj Software", "Meesho", "CRED", "Zeta", "Paytm", "Hevo Data", "Mindtickle",
-                                     "Pocket FM", "Swiggy", "Freshworks", "ixigo", "Tekion", "Sarvam AI", "SpotDraft", "Atlan",
-                                     "apna.co", "Sigmoid", "HackerRank")},
-    **{n: "Finance" for n in ("Citi", "Deutsche Bank", "State Street", "BlackRock", "Mastercard", "Visa", "PayPal", "FIS",
-                              "Broadridge", "Morgan Stanley", "JPMorgan Chase", "Adyen", "Coinbase", "Wise", "Nium", "Stripe", "Toast")},
-    **{n: "Semiconductors" for n in ("Micron", "KLA", "Analog Devices", "NXP", "Cadence", "Marvell", "Broadcom",
-                                     "Applied Materials", "Ciena")},
+    **{n: "Big Tech" for n in ("Google", "Microsoft", "Amazon", "Apple", "Meta", "Netflix", "Oracle", "IBM", "Salesforce",
+                               "Adobe", "Atlassian", "Cisco", "Uber", "NVIDIA", "HPE", "Dell Technologies", "LinkedIn",
+                               "Intuit", "Workday", "ServiceNow")},
+    **{n: "AI" for n in ("OpenAI", "Anthropic", "Scale AI", "Perplexity", "Cohere", "Harvey", "Sierra", "Decagon", "Baseten",
+                         "Modal", "Cognition", "LangChain", "Hebbia", "Glean", "Runway", "ElevenLabs", "Character.AI",
+                         "Mistral", "Hugging Face", "Together AI", "Fireworks AI", "Anyscale", "Pinecone", "Weaviate")},
+    **{n: "Fintech" for n in ("Stripe", "Ramp", "Brex", "Plaid", "Affirm", "Robinhood", "Coinbase", "Chime", "SoFi", "Mercury",
+                              "Marqeta", "Toast", "Block", "Wealthfront", "Socure", "Alloy", "Modern Treasury", "Carta",
+                              "Gusto", "Rippling", "Adyen", "PayPal", "Visa", "Mastercard")},
+    **{n: "Finance" for n in ("Citi", "Morgan Stanley", "JPMorgan Chase", "Goldman Sachs", "BlackRock", "Jane Street",
+                              "Point72", "Citadel", "Two Sigma", "Hudson River Trading", "Bloomberg", "Capital One",
+                              "American Express", "State Street")},
+    **{n: "Space & mobility" for n in ("SpaceX", "Rocket Lab Corporation", "Relativity Space", "Astranis", "Vast", "Waymo",
+                                       "Zoox", "Nuro", "Motional", "Lucid Motors", "Applied Intuition", "Skydio", "Anduril",
+                                       "Boeing", "Joby", "Zipline", "Tesla", "Rivian")},
+    **{n: "Semiconductors" for n in ("Intel", "AMD", "Qualcomm", "Texas Instruments", "Micron", "KLA", "Analog Devices",
+                                     "NXP", "Cadence", "Marvell", "Broadcom", "Applied Materials")},
 }
-CATEGORIES = ["Big Tech", "Indian product", "Global tech", "IT services", "Finance", "Semiconductors", "Consulting", "Engineering"]
+CATEGORIES = ["Big Tech", "AI", "Fintech", "Finance", "Space & mobility", "Tech", "Semiconductors", "Consulting"]
 
 
 def category(name: str, kind: str = "") -> str:
     if name in CATEGORY:
         return CATEGORY[name]
-    return {"Tracked live": "Global tech", "": "Global tech"}.get(kind, kind)
+    return {"Tracked live": "Tech", "": "Tech"}.get(kind, kind)
 
 
-# City filter on the Companies page: label -> spellings seen in job locations.
-CITIES = {"Bengaluru": ("bengaluru", "bangalore"), "Hyderabad": ("hyderabad",), "Pune": ("pune",),
-          "Chennai": ("chennai",), "Mumbai": ("mumbai",), "Gurugram": ("gurugram", "gurgaon"), "Noida": ("noida",),
-          "Delhi": ("delhi",), "Kolkata": ("kolkata",), "Ahmedabad": ("ahmedabad",), "Kochi": ("kochi", "cochin"),
-          "Thiruvananthapuram": ("trivandrum", "thiruvananthapuram"), "Coimbatore": ("coimbatore",),
-          "Jaipur": ("jaipur",), "Indore": ("indore",), "Chandigarh": ("chandigarh", "mohali")}
+# City filter on the Companies page: the US metro areas (region.METROS holds their place words).
+CITIES = {m: keys for m, keys in region.METROS.items()}
 
 KIND_BY_BOARD = {"greenhouse_companies": "greenhouse", "lever_companies": "lever", "ashby_companies": "ashby",
                  "smartrecruiters_companies": "smartrecruiters", "workable_companies": "workable",

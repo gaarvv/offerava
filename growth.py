@@ -14,6 +14,7 @@ from datetime import datetime, timedelta, timezone
 import requests
 
 import jobstore
+import region
 from db import get_meta, set_meta
 from scorer import JUNIOR_TITLE, SENIOR_TITLE
 from sources import Job
@@ -22,9 +23,9 @@ SITE_URL = os.environ.get("SITE_URL", "http://127.0.0.1:8000").rstrip("/")
 IST = timezone(timedelta(hours=5, minutes=30))
 
 # slug -> (H1, meta description, filter)
-CITIES = {"bengaluru": ("Bengaluru", ("bengaluru", "bangalore")), "hyderabad": ("Hyderabad", ("hyderabad",)),
-          "pune": ("Pune", ("pune",)), "gurugram": ("Gurugram", ("gurugram", "gurgaon")),
-          "noida": ("Noida", ("noida",)), "chennai": ("Chennai", ("chennai",)), "mumbai": ("Mumbai", ("mumbai",))}
+# US metro pages: slug -> the metro's name in region.METROS (its place words live there).
+CITIES = {"san-francisco": "SF Bay Area", "new-york": "New York", "seattle": "Seattle", "austin": "Austin",
+          "boston": "Boston", "los-angeles": "Los Angeles", "washington-dc": "Washington DC", "chicago": "Chicago"}
 SKILL_PAGES = {"react-developer": ("React", "React"), "nodejs-developer": ("Node.js", "Node.js"),
                "python-developer": ("Python", "Python"), "java-developer": ("Java", "Java"),
                "full-stack-developer": ("Full Stack", None), "ai-ml-engineer": ("AI / ML Engineer", None)}
@@ -36,17 +37,17 @@ def _entry_level(j: Job) -> bool:
 
 
 def categories() -> dict[str, dict]:
-    cats = {"fresher-software-jobs-india": {
-        "label": "All fresher jobs",
-        "h1": "Fresher & entry-level software jobs in India",
-        "desc": "Fresh entry-level software engineering jobs in India from top company career pages, updated every few hours.",
+    cats = {"new-grad-software-jobs": {
+        "label": "All new grad jobs",
+        "h1": "New grad & entry-level software jobs in the US",
+        "desc": "Entry-level software engineering jobs in the US, straight from employers' own career pages, checked every day.",
         "match": lambda j: True}}
-    for slug, (name, keys) in CITIES.items():
+    for slug, name in CITIES.items():
         cats[f"software-jobs-{slug}"] = {
             "label": name,
             "h1": f"Entry-level software jobs in {name}",
-            "desc": f"Latest fresher and junior software developer jobs in {name}, updated every few hours.",
-            "match": lambda j, keys=keys: any(k in j.location.lower() for k in keys)}
+            "desc": f"New grad and junior software jobs in {name}, from employers' own career pages, checked every day.",
+            "match": lambda j, name=name: name in region.metros_of(j.location)}
     for slug, (name, skill) in SKILL_PAGES.items():
         if skill:
             fn = lambda j, skill=skill: skill in j.extra.get("skills", [])
@@ -54,10 +55,10 @@ def categories() -> dict[str, dict]:
             fn = lambda j: re.search(r"full[\s-]?stack|mern", j.title, re.I)
         else:
             fn = lambda j: re.search(r"\b(ai|ml|machine learning|llm|genai|gen ai|data scientist)\b", j.title, re.I)
-        cats[f"{slug}-jobs"] = {"label": name, "h1": f"{name} jobs for freshers & juniors", "skill": skill,
+        cats[f"{slug}-jobs"] = {"label": name, "h1": f"{name} jobs for new grads & juniors", "skill": skill,
                                 "desc": f"Entry-level {name} jobs from company career pages, refreshed every few hours.", "match": fn}
-    cats["remote-software-jobs"] = {"label": "Remote", "h1": "Remote entry-level software jobs (open to India)",
-                                    "desc": "Remote software jobs that hire from India or worldwide, for freshers and juniors.",
+    cats["remote-software-jobs"] = {"label": "Remote", "h1": "Remote entry-level software jobs (open to the US)",
+                                    "desc": "Remote software jobs open to people in the US, for new grads and juniors.",
                                     "match": lambda j: "remote" in j.location.lower()}
     return cats
 
@@ -144,8 +145,8 @@ def render_page(slug: str | None) -> str:
         lead = cat.get("skill")
     else:
         lead = None
-        h1, desc = "Fresh software jobs for freshers & juniors", "Browse entry-level software jobs in India by city and skill."
-        jobs = jobs_for("fresher-software-jobs-india", 30)
+        h1, desc = "Software jobs for new grads & juniors", "Browse entry-level software jobs in the US by city and skill."
+        jobs = jobs_for("new-grad-software-jobs", 30)
 
     def row(j: Job) -> str:
         when = _short_date(j.posted)

@@ -11,7 +11,7 @@ import time
 
 from db import conn, get_meta, set_meta
 from livesearch import LIVE_SOURCES, REMOTE_RX, city_of
-from scorer import JUNIOR_TITLE, analyze, keep, keep_any, location_ok, required_years
+from scorer import JUNIOR_TITLE, analyze, keep, keep_any, location_ok, placeholder, required_years, title_relevant, too_old
 from sources import Job, fetch_boards, fill_details, linkedin_fill_details, linkedin_search, log
 
 CLOSED_AFTER_HOURS = float(os.environ.get("CLOSED_AFTER_HOURS", "36"))
@@ -31,25 +31,29 @@ def _row_to_job(r) -> Job:
     j = Job(source=r["source"], id=r["id"], title=r["title"], company=r["company"],
             location=r["location"], url=r["url"], description=r["description"] or "",
             posted=r["posted"] or "", seniority=r["seniority"] or "",
-            # Experience is re-read from the title + description on load, so parser fixes apply without a re-scrape,
-            # unless the job site states it as a field (Hirist, Internshala), which wins.
-            # Skills are too slow for that (~15 ms a job); every refresh recomputes them for the postings it sees.
+            # What was read from the posting at refresh (experience, level, sponsorship, pay) is loaded as saved: reading
+            # it again for 8,000 postings costs a cold start several seconds. A job site's own experience field wins.
+            # REREAD_JOBS=1 reads every posting again on load, for trying a parser change without a refresh.
             extra={**src, "skills": json.loads(r["skills"] or "[]"),
                    "min_years": src["src_min"] if src.get("src_min") is not None
-                   else required_years(f"{r['title']}\n{r['description'] or ''}"),
+                   else required_years(f"{r['title']}\n{r['description'] or ''}") if _REREAD else r["min_years"],
                    "first_seen": r["first_seen"]})
+    if _REREAD:
+        for k in ("level", "batches", "sponsor"):
+            j.extra.pop(k, None)
     # Hirist rows saved before 2026-10-31 were all marked remote (its "0"/"1" flag was read as truthy). Hirist means
     # remote only when the posting names no city, so a stored "remote" with a city and no remote wording was that bug.
     if (j.source == "Hirist" and j.extra.get("workplace") == "remote" and city_of(j.location)
             and not REMOTE_RX.search(j.location)):
         j.extra["workplace"] = "onsite"
-    analyze(j)  # adds level + batch eligibility, which aren't stored
+    analyze(j)  # fills in level, sponsorship and pay for rows saved before they were stored
     return j
 
 
 LIVE_TTL = float(os.environ.get("LIVE_JOB_DAYS", "4")) * 86400
 MS_DETAILS_PER_REFRESH = 25
-_EXTRA_KEYS = ("workplace", "salary", "via", "src_min", "src_max", "partial", "tags")
+_EXTRA_KEYS = ("workplace", "salary", "sponsor", "level", "batches", "via", "src_min", "src_max", "partial", "tags")
+_REREAD = os.environ.get("REREAD_JOBS", "0") == "1"
 
 
 def save_live(jobs: list[Job]) -> None:
@@ -120,7 +124,12 @@ def refresh(cfg: dict, linkedin: bool = True, budget: float | None = None) -> di
             found += cards
 
         log("Fetching company boards ...")
-        boards = [j for j in fetch_boards(cfg) if keep_any(j) and (location_ok(j, cfg) or MULTI_LOC.search(j.location))]
+        fetched = fetch_boards(cfg)
+        boards = [j for j in fetched if keep_any(j) and (location_ok(j, cfg) or MULTI_LOC.search(j.location))]
+        # Counted for the landing page: tech postings in the US that were read and kept out, and why.
+        seen_us = [j for j in fetched if location_ok(j, cfg) and title_relevant(j.title)]
+        set_meta("left_out", json.dumps({"read": len(seen_us), "old": sum(1 for j in seen_us if too_old(j)),
+                                         "fake": sum(1 for j in seen_us if placeholder(j)), "at": time.time()}))
         need = []
         for j in boards:
             if "detail" not in j.extra:
@@ -155,7 +164,8 @@ def refresh(cfg: dict, linkedin: bool = True, budget: float | None = None) -> di
             analyze(j)
             rows.append((j.key, j.source, j.id, j.title, j.company, j.location, j.url, j.description,
                          j.posted[:10], j.seniority, json.dumps(j.extra["skills"]), j.extra["min_years"],
-                         now, now, json.dumps({k: j.extra[k] for k in _EXTRA_KEYS if j.extra.get(k) not in (None, "", [])})))
+                         now, now, json.dumps({k: j.extra[k] for k in _EXTRA_KEYS
+                                     if j.extra.get(k) not in (None, "", []) or (k == "sponsor" and k in j.extra)})))
         with _pool_lock:
             db.execute("BEGIN")
             try:
@@ -206,11 +216,20 @@ def pool() -> list[Job]:
                 _pool = None
         if _pool is None:
             _pool_version = get_meta("last_refresh", "")
-            _pool_all = [j for j in map(_row_to_job, conn().execute("SELECT * FROM jobs")) if keep_any(j)]
+            # US tech jobs only: a board can list a job abroad that was saved before a location rule changed
+            _pool_all = [j for j in map(_row_to_job, conn().execute("SELECT * FROM jobs")) if keep_any(j) and location_ok(j)]
             _pool = [j for j in _pool_all if keep(j)]
             _index = {j.key: j for j in _pool_all}
             _pool_checked = now
         return _pool
+
+
+def left_out() -> dict:
+    """What the last refresh read on company boards and kept out: postings older than MAX_AGE_DAYS, test listings."""
+    try:
+        return json.loads(get_meta("left_out", "") or "{}")
+    except ValueError:
+        return {}
 
 
 def pool_all() -> list[Job]:

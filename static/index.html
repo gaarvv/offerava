@@ -3,14 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>OfferOrbit · A new resume for every job you apply to</title>
-<meta name="description" content="Upload your resume once. OfferOrbit finds jobs that fit you on job sites and company career pages, scores your resume against each one, and rewrites it for the job you pick, using only what's true about you.">
-<meta name="theme-color" content="#f3f3f0">
+<title>OfferOrbit · Real jobs, ranked against your resume</title>
+<meta name="description" content="OfferOrbit reads US employers' own career pages every day, scores every opening against your resume, and rewrites your resume for the jobs you pick. No ghost jobs, nothing invented, nothing that renews.">
+<meta name="theme-color" content="#07080c">
 <!--OG-->
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%232342e0'/%3E%3Ccircle cx='32' cy='32' r='13' fill='none' stroke='%23fff' stroke-width='7'/%3E%3C/svg%3E">
 <!-- Everything the first screen needs comes from this origin: no font or stylesheet waits on another host. -->
 <link rel="preload" href="/static/fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
 <style>
 /* Geist and Inter (SIL Open Font Licence), self-hosted variable fonts: Latin, and Latin Extended for ₹ and accents */
 @font-face{font-family:Geist;font-style:normal;font-weight:400 700;font-display:swap;src:url("/static/fonts/geist-latin-ext.woff2") format("woff2");unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF}
@@ -24,13 +25,13 @@
 <link rel="stylesheet" href="/static/theme.css">
 <link rel="stylesheet" href="/static/latex.css">
 <link rel="stylesheet" href="/static/flow.css">
+<link rel="stylesheet" href="/static/site.css">
 <!-- async: a module script is otherwise queued with the deferred scripts below, and they'd all wait for jsdelivr -->
 <script type="module" async src="https://cdn.jsdelivr.net/npm/@awesome.me/webawesome@3.14.0/dist-cdn/webawesome.loader.js"></script>
 <!--ANALYTICS-->
 </head>
 <body>
 <a class="skip" href="#view">Skip to content</a>
-<canvas id="gl" aria-hidden="true"></canvas>
 
 <header class="nav" id="nav">
   <a class="brand" href="#/"><span class="orb"></span>OfferOrbit</a>
@@ -45,13 +46,12 @@
   <div class="wrap sf-grid">
     <div class="sf-brand">
       <a class="brand" href="#/"><span class="orb"></span>OfferOrbit</a>
-      <p>A new resume for every job you apply to, written from what’s true about you.</p>
+      <p>Real jobs from employers’ own career pages, ranked against your resume, with a resume written for each one you pick.</p>
     </div>
-    <nav aria-label="Product"><h2>Product</h2><a href="#/jobs">My jobs</a><a href="#/resumes">AI resumes</a><a href="#/tracker">Tracker</a><a href="#/builder">Resume builder</a><a href="#/drives">Campus drives</a><a href="#/billing">Pricing</a></nav>
-    <nav aria-label="Explore"><h2>Explore</h2><a href="/jobs">Browse all jobs</a><a href="/jobs/react-developer-jobs">React jobs</a><a href="/jobs/software-jobs-bengaluru">Bengaluru jobs</a><a href="#/#faq">FAQ</a></nav>
-    <nav aria-label="Legal"><h2>Legal</h2><a href="/legal#terms">Terms</a><a href="/legal#privacy">Privacy</a><a href="/legal#refunds">Refunds</a><a href="/legal#shipping">Delivery</a><a href="/legal#contact">Contact</a></nav>
+    <nav aria-label="Product"><h2>Product</h2><a href="#/start">Score my resume</a><a href="#/jobs">My jobs</a><a href="#/companies">Companies</a><a href="#/builder">Resume builder</a><a href="#/#pricing">Pricing</a><a href="#/#faq">Questions</a></nav>
+    <nav aria-label="Legal"><h2>Company</h2><a href="/legal#terms">Terms</a><a href="/legal#privacy">Privacy</a><a href="/legal#refunds">Refunds</a><a href="/legal#contact">Contact</a></nav>
   </div>
-  <div class="wrap sf-bottom"><span>&copy; <span id="sfYear"></span> OfferOrbit. Job listings link to their original postings.</span><span id="sfPay">Made in India</span></div>
+  <div class="wrap sf-bottom"><span>&copy; <span id="sfYear"></span> OfferOrbit. Every job links to the employer’s own posting.</span></div>
 </footer>
 <nav class="tabbar" id="tabbar" aria-label="App sections" hidden></nav>
 
@@ -64,22 +64,16 @@
 <script>window.Scene=new Proxy({ok:false},{get:(t,k)=>k in t?t[k]:()=>{}})</script>
 <script>document.getElementById("sfYear").textContent=new Date().getFullYear()</script>
 <!--BOOT-->
-<script>(function(m){var e=document.getElementById("sfPay");if(m==="upi")e.textContent="Pay by UPI · Made in India";else if(m==="razorpay")e.textContent="Payments by Razorpay · Made in India"})(((window.OO_BOOT||{}).plans||{}).mode)</script>
-<!-- Deferred: they download alongside the stylesheets and run in this order once the page is parsed. -->
+<!-- Deferred: they download alongside the stylesheets and run in this order once the page is parsed.
+     three.js draws the landing page's orbit; the page reads fine before (and without) it. -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" defer></script>
 <script src="/static/latex.js" defer></script>
-<script src="/static/scrollfx.js" defer></script>
-<script src="/static/bubbles.js" defer></script>
+<script src="/static/orbit.js" defer></script>
+<script src="/static/landing.js" defer></script>
 <script src="/static/app.js" defer></script>
 <script src="/static/ux.js" defer></script>
 <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js" defer></script>
 <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.4/dist/confetti.browser.min.js" defer></script>
 <script src="https://cdn.jsdelivr.net/npm/motion@12.23.12/dist/motion.js" defer></script>
-<script>
-// The wireframe backdrop (three.js, ~120 KB) only fades in behind the page, so it loads once the page is up and idle.
-addEventListener('load', () => (window.requestIdleCallback || setTimeout)(() => {
-  const add = (src, onload) => document.body.append(Object.assign(document.createElement('script'), { src, onload }));
-  add('https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js', () => add('/static/gl.js'));
-}, { timeout: 2500 }));
-</script>
 </body>
 </html>

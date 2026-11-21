@@ -47,6 +47,7 @@ NOT_EXP = re.compile(r"\b(?:old|of age|ago|anniversary|warranty|history|in a row
                      r"education|schooling|undergraduate|bachelor|master'?s|phd|course|curriculum|program(?:me)?\b|"
                      r"of (?:growth|innovation|excellence|existence|business)\b)", re.I)
 FRESHER_WORDS = re.compile(r"\b(?:freshers?|new[\s-]grad(?:uate)?s?|recent (?:college )?graduates?|entry[\s-]level|"
+                           r"university grad(?:uate)?s?|new college grad(?:uate)?s?|early[\s-]career|"
                            r"no (?:prior |previous )?(?:work )?experience (?:is )?(?:required|needed|necessary)|"
                            r"campus (?:hire|hiring|recruit\w*)|graduate (?:engineer|trainee|program\w*))\b", re.I)
 GLOBAL_REMOTE = re.compile(r"\b(worldwide|anywhere|global|apac|asia)\b", re.I)
@@ -58,7 +59,8 @@ NON_SOFTWARE = re.compile(r"\b(mechanical|civil|electrical|chemical|structural|p
                           r"process engineer|field service|sales engineer|instrumentation|"
                           r"mechatronics|tooling|plant engineer|commissioning|welding|"
                           r"analog|rf|layout|physical design|design verification|asic|fpga|silicon|vlsi|circuit|"
-                          r"pcb|hardware|industrial)\b", re.I)
+                          r"pcb|hardware|industrial|aerodynamics|propulsion|airbag|thermal engineer|structures engineer|"
+                          r"materials engineer|technician|machinist|composites|test stand)\b", re.I)
 INTERN = re.compile(r"\b(intern|internship|apprentice|trainee)\b", re.I)
 _YEARS = r"20[2-3]\d(?:\s*(?:/|,|&|and|or|-|–|to)\s*(?:20)?[2-3]\d)*"
 _BATCH_CTX = re.compile(rf"(?:batch|graduat\w*|pass(?:ing)?[\s-]?outs?|passed out|class of|yop|"
@@ -66,9 +68,14 @@ _BATCH_CTX = re.compile(rf"(?:batch|graduat\w*|pass(?:ing)?[\s-]?outs?|passed ou
                         rf"|({_YEARS})\s*(?:batch|graduates?|pass[\s-]?outs?)", re.I)
 
 
+_BATCH_CUE = re.compile(r"20[2-3]\d")
+
+
 def batches(text: str) -> list[int]:
     """Graduation years a posting is limited to ("2025/2026 batch", "graduating in 2027"), if it says."""
     years: set[int] = set()
+    if not _BATCH_CUE.search(text or ""):  # the full pattern is slow; most postings never name a year
+        return []
     for m in _BATCH_CTX.finditer(text or ""):
         span = m.group(1) or m.group(2)
         nums = [int(n) if len(n) == 4 else 2000 + int(n) for n in re.findall(r"20[2-3]\d|(?<!\d)[2-3]\d(?!\d)", span)]
@@ -141,19 +148,11 @@ class Scored:
     parts: dict = field(default_factory=dict)  # points per factor, for the UI breakdown
 
 
-def location_ok(job: Job, cfg: dict) -> bool:
-    loc = job.location.lower()
-    if job.source in ("Remotive", "RemoteOK"):
-        accept = cfg.get("remote_boards", {}).get("accept_locations", [])
-        tail = loc.replace("remote -", "").strip()
-        return not tail or any(a in tail for a in accept)
-    if any(a in loc for a in cfg["accepted_locations"] if a != "remote"):
-        return True
-    if "remote" in loc:
-        # Accept bare "Remote" or explicitly global/APAC remote; reject "Remote, Poland" etc.
-        rest = re.sub(r"[\W\d_]+", " ", loc.replace("remote", "")).strip()
-        return not rest or bool(GLOBAL_REMOTE.search(rest))
-    return False
+def location_ok(job: Job, cfg: dict | None = None) -> bool:
+    """Open to someone in the US: a US place, or remote and tied to no other country ("Remote", "Remote - Americas")."""
+    import region
+    loc = job.location or ""
+    return region.open_to_us(loc, bool(region.REMOTE.search(loc) or job.extra.get("workplace") == "remote"))
 
 
 def title_relevant(title: str) -> bool:
@@ -207,8 +206,14 @@ def analyze(job: Job) -> None:
         job.extra["skills"] = sorted(extract_skills(f"{job.title} {job.description}"))
         job.extra["min_years"] = required_years(f"{job.title}\n{job.description}")  # some titles say "2 to 4 years"
     if "level" not in job.extra:
+        import usfacts
         job.extra["batches"] = batches(job.description)
         job.extra["level"] = level(job)
+        # Pay is cheap to read on every load; sponsorship is saved at refresh (see jobstore._EXTRA_KEYS).
+        if "sponsor" not in job.extra:  # saved with the posting at refresh; read here for jobs saved before that
+            job.extra["sponsor"] = usfacts.sponsorship(job.description)
+        if not job.extra.get("salary"):
+            job.extra["salary"] = usfacts.pay(job.description)
 
 
 def score(job: Job, resume_skills: set[str], cfg: dict, yoe: float | None = None) -> Scored:

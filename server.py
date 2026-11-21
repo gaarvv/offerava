@@ -57,7 +57,7 @@ PRO_TAILORS_PER_DAY = int(os.environ.get("PRO_TAILORS_PER_DAY", "25"))  # cost g
 FREE_MATCHES = int(os.environ.get("FREE_MATCHES", "10"))  # free plan: full details for the top N fitting jobs
 # One free AI resume a day shows what it does; Pro is for applying in earnest. Every visitor also draws on the same
 # AI quota, so free use is what makes paying users wait (Gemini free tier).
-FREE_AI_PER_DAY = int(os.environ.get("FREE_AI_RESUMES_PER_DAY", "1"))   # AI-written resumes, reset at midnight IST
+FREE_AI_PER_DAY = int(os.environ.get("FREE_AI_RESUMES_PER_DAY", "1"))   # AI-written resumes, reset at midnight US Eastern
 PRO_AI_PER_DAY = int(os.environ.get("PRO_AI_RESUMES_PER_DAY", "25"))
 GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "")
 GOOGLE_CLIENT_SECRET = os.environ.get("GOOGLE_CLIENT_SECRET", "")
@@ -791,12 +791,19 @@ def _actor(request: Request, response: Response | None = None, create: bool = Fa
 
 
 def _ist_day_start(now: float | None = None) -> float:
+    """Midnight US Eastern today, when the daily AI allowance resets. (The name is from the India version.)"""
+    from datetime import datetime, timedelta, timezone
     now = time.time() if now is None else now
-    return (now + 19800) // 86400 * 86400 - 19800
+    try:
+        from zoneinfo import ZoneInfo
+        tz = ZoneInfo("America/New_York")
+    except Exception:  # no tz database (Windows without tzdata): Eastern standard time
+        tz = timezone(timedelta(hours=-5))
+    return datetime.fromtimestamp(now, tz).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
 
 
 def _ai_usage(user) -> dict:
-    """AI resumes written today (IST): the free plan gets FREE_AI_PER_DAY, Pro PRO_AI_PER_DAY; both reset at midnight."""
+    """AI resumes written today (US Eastern): the free plan gets FREE_AI_PER_DAY, Pro PRO_AI_PER_DAY; both reset at midnight."""
     if not user:
         return {"signed_in": False, "used": 0, "limit": FREE_AI_PER_DAY, "left": 0, "pro": False,
                 "resets_at": _ist_day_start() + 86400}
@@ -992,7 +999,7 @@ def _results(a: Actor, key: str, p: dict) -> dict:
                     # boards that give no date (IBM): when our scrape first saw it, shown as "found", never "posted"
                     "seen": "" if j.posted or not j.extra.get("first_seen")
                     else time.strftime("%Y-%m-%d", time.gmtime(j.extra["first_seen"])),
-                    "work": j.extra.get("workplace") or livesearch.workplace(j), "salary": j.extra.get("salary", ""),
+                    "work": j.extra.get("workplace") or livesearch.workplace(j), "salary": j.extra.get("salary", ""), "sponsor": j.extra.get("sponsor", ""),
                     "min_years": j.extra.get("min_years"), "level": j.extra.get("level", ""),
                     "exp_ok": livesearch.exp_ok(j, yoe), "partial": bool(j.extra.get("partial")),
                     "related": livesearch.title_match(j.title, p["titles"]) == "related", "type": livesearch.job_type(j),
@@ -1430,7 +1437,7 @@ def set_roles(body: RolesIn, user=Depends(current_user)):
 # ----------------------------------------------------------------------------- companies
 def _city(loc: str) -> list[str]:
     low = (loc or "").lower()
-    out = [label for label, keys in companies.CITIES.items() if any(k in low for k in keys)]
+    out = livesearch.city_of(loc)  # US metro areas, matched on whole words (region.py)
     if "remote" in low:
         out.append("Remote")
     return out
@@ -2171,27 +2178,66 @@ def _short_title(t: str) -> str:
     return t if 3 < len(t) <= 30 else ""
 
 
+# A fictional new grad the landing page scores today's openings against, so its orbit shows real jobs at real
+# distances without anyone's resume. The page says it's a sample.
+SAMPLE_RESUME = """Maya Chen
+maya.chen@example.com | github.com/mayachen-sample | linkedin.com/in/mayachen-sample
+Education
+University of Michigan, B.S. Computer Science, May 2026, GPA 3.7
+Experience
+Software Engineering Intern, Fintech startup, New York, NY (May 2025 - Aug 2025)
+- Built a React and TypeScript dashboard for payment disputes; cut review time from 6 minutes to 50 seconds
+- Wrote REST APIs in Python (FastAPI) backed by PostgreSQL; added tests that caught 3 production bugs
+Research Assistant, Michigan HCI Lab (Jan 2025 - Apr 2025)
+- Analyzed 40,000 survey responses in Python with pandas and SQL
+Projects
+- Course planner: Next.js, Node.js, PostgreSQL, deployed on AWS; 1,200 students used it in its first term
+- Distributed key-value store in Go for a systems course
+Skills
+Python, JavaScript, TypeScript, React, Next.js, Node.js, SQL, PostgreSQL, AWS, Docker, Git, Go, pandas"""
+
+
 @app.get("/api/sample")
 def sample(response: Response):
-    """A few fresh entry-level openings for the landing page's bubbles, their titles cut short enough to sit inside
-    one (no descriptions, no URLs)."""
+    """For the landing page: today's entry-level openings, each scored against a sample new grad's resume by the same
+    scorer everyone gets, and the live counts of what was read and what was left out. No descriptions, no URLs."""
     response.headers.update(SHARED_CACHE)
-    pool = sorted(jobstore.pool(), key=lambda j: j.posted or "", reverse=True)
-    out, seen = [], set()
-    for j in pool:
-        if j.company in seen or not re.search(r"engineer|developer|sde", j.title, re.I):
-            continue
-        if re.search(r"senior|lead|staff|principal|manager", j.title, re.I):
-            continue
+    text = SAMPLE_RESUME
+    skills = set(extract_skills(text))
+    # The last three weeks' openings for the roles this sample would search for, best fits first, one per company;
+    # a few weaker fits too, so the orbit shows a spread of distances.
+    roles = ["Software Engineer", "Full Stack Developer", "Frontend Developer", "Backend Developer", "Data Analyst"]
+    since = time.strftime("%Y-%m-%d", time.gmtime(time.time() - 21 * 86400))
+    fresh = [j for j in jobstore.pool() if (j.posted or "") >= since and livesearch.title_match(j.title, roles)
+             and not re.search(r"senior|lead|staff|principal|manager|\bii+\b|\b[2-9]\b", j.title, re.I)
+             and _short_title(j.title)]
+    scored = sorted(((resumeai.score(text, skills, 0, j), j) for j in fresh), key=lambda sj: -sj[0]["score"])
+    picks, seen = [], set()
+    for s, j in scored[:200] + scored[len(scored) // 2:]:
+        if j.company not in seen and len(picks) < (11 if len(picks) < 11 else 16):
+            seen.add(j.company)
+            picks.append((s, j))
+    out = []
+    for s, j in sorted(picks, key=lambda sj: -sj[0]["score"])[:16]:
         title = _short_title(j.title)
-        if not title:
-            continue
-        seen.add(j.company)
-        out.append({"title": title, "company": j.company[:40], "location": j.location[:40],
-                    "skills": j.extra.get("skills", [])[:4]})
-        if len(out) == 12:
-            break
-    return {"jobs": out}
+        pot = resumeai.potential(text, skills, 0, j, s)
+        metro = livesearch.city_of(j.location)
+        out.append({"title": title, "company": j.company[:40], "where": metro[0] if metro else
+                    ("Remote" if livesearch.workplace(j) == "remote" else j.location.split(",")[0][:24]),
+                    "posted": (j.posted or "")[:10], "source": livesearch.source_label(j),
+                    "salary": j.extra.get("salary", ""), "sponsor": j.extra.get("sponsor", ""),
+                    "score": s["score"], "after": pot["score"],
+                    "parts": s["parts"], "after_parts": pot["parts"], "matched": s["matched"][:6],
+                    "missing": s["missing"][:4], "can_add": pot["can_add"][:4]})
+    every = jobstore.pool_all()
+    day = time.time() - 86400
+    new_today = sum(1 for j in every if (j.extra.get("first_seen") or 0) > day)
+    return {"jobs": out, "resume": "sample", "stats": {
+        "jobs": len(every), "companies": len({j.company for j in every}),
+        # On a pool's first day everything is "new"; the number only means something once there's a yesterday.
+        "new_today": new_today if new_today < len(every) * .5 else None,
+        "with_pay": sum(1 for j in every if j.extra.get("salary")),
+        "left_out": jobstore.left_out()}}
 
 
 def _analytics_snippet() -> str:

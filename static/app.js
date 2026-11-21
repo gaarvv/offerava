@@ -6,7 +6,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const fine = matchMedia('(pointer: fine)').matches;
 const view = $('#view');
-const inr = paise => '₹' + (paise / 100).toLocaleString('en-IN');
+const inr = paise => '₹' + (paise / 100).toLocaleString('en-US');
 
 const store = {
   get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
@@ -64,33 +64,35 @@ function toast(msg) {
 }
 
 /* ------------------------------------------------------------------ nav */
-const APP_LINKS = [['#/jobs', 'Jobs'], ['#/resumes', 'AI resumes'], ['#/tracker', 'Tracker'],
-                   ['#/builder', 'Builder'], ['#/billing', 'Pricing'], ['#/settings', 'Account']];
+// Signed in: the four places people work in, then their account. The builder lives under Resumes.
+const APP_LINKS = [['#/jobs', 'Jobs'], ['#/resumes', 'Resumes'], ['#/tracker', 'Tracker'], ['#/companies', 'Companies'],
+                   ['#/settings', 'Account']];
 function renderNav() {
   const me = state.me, route = (location.hash || '#/').split('?')[0];
   const links = me
-    ? [...APP_LINKS.slice(0, 4), ['#/companies', 'Companies'], ['#/billing', 'Pricing'], ['#/settings', 'Account'], ...(me.admin ? [['#/admin', 'Dashboard']] : [])]
-    : [['#/#how', 'How it works'], ['#/jobs', 'My jobs'], ['#/#pricing', 'Pricing'], ['#/#faq', 'Questions']];
+    ? [...APP_LINKS.slice(0, 4), ...(me.admin ? [['#/admin', 'Dashboard']] : [])]
+    : [['#/#how', 'How it works'], ['#/companies', 'Companies'], ['#/#pricing', 'Pricing'], ['#/#faq', 'Questions']];
   const link = ([h, t]) => `<a href="${h}" class="${route === h ? 'on' : ''}"${route === h ? ' aria-current="page"' : ''}>${t}</a>`;
   $('#nav').classList.toggle('user', !!me);
   $('#navLinks').innerHTML = links.map(link).join('');
   $('#navCta').innerHTML = me
-    ? `${me.pro ? '<span class="pro-pill">PRO</span>' : '<a class="btn sm primary" href="#/billing">Go Pro</a>'}
+    ? `${me.pro ? '<span class="pro-pill">Pro</span>' : '<a class="btn sm primary" href="#/billing">Get a pass</a>'}
+       <a class="btn sm ghost nav-account" href="#/settings">Account</a>
        <button class="btn sm ghost nav-account" id="logout">Log out</button>`
     : `<button class="btn sm ghost nav-account" data-auth="login">Log in</button>${store.get('oo.resume', false)
       // a visitor whose resume is already on file: the next step is the free account that writes AI resumes
       ? '<button type="button" class="btn sm primary" data-auth="signup"><span class="cta-long">Create a free account</span><span class="cta-short">Sign up free</span></button>'
-      : '<a class="btn sm primary" href="#/start"><span class="cta-long">Start with my resume</span><span class="cta-short">Upload resume</span></a>'}`;
+      : '<a class="btn sm primary" href="#/start"><span class="cta-long">Score my resume</span><span class="cta-short">Score resume</span></a>'}`;
   $('#logout')?.addEventListener('click', logout);
   // Where the top links don't fit, they move into the Menu sheet, with Log in / Log out at the end.
-  $('#navSheet').innerHTML = links.map(link).join('') +
+  $('#navSheet').innerHTML = links.map(link).join('') + (me ? link(['#/settings', 'Account']) : '') +
     (me ? '<button type="button" id="logout3">Log out</button>' : '<button type="button" data-auth="login">Log in</button>');
   $('#logout3')?.addEventListener('click', logout);
   closeMenu();
   // Phones: signed-in users also get a bottom tab bar for the screens they use most.
   const bar = $('#tabbar');
   bar.hidden = !me;
-  bar.innerHTML = me ? APP_LINKS.filter(([h]) => h !== '#/billing').map(link).join('') : '';
+  bar.innerHTML = me ? APP_LINKS.map(link).join('') : '';
   document.body.classList.toggle('has-tabbar', !!me);
 }
 function closeMenu(focus = false) {
@@ -275,7 +277,7 @@ function inviteNote() {
 
 function invitePanelHTML(r) {
   const link = `${location.origin}/r/${r.code}`, d = daysOf(r.days);
-  const msg = `I’m using OfferOrbit to find fresher jobs and get a resume written for each one. Sign up with my link and you get ${d} of Pro free with your first plan: ${link}`;
+  const msg = `I’m using OfferOrbit to find real jobs and get a resume written for each one. Sign up with my link and you get ${d} of Pro free with your first plan: ${link}`;
   const stats = r.paid >= r.max ? `${r.paid} friends bought a plan, the most we reward. Friends who join still get their ${d}.`
     : r.joined ? `${r.joined} ${r.joined === 1 ? 'friend' : 'friends'} joined, ${r.paid} bought a plan, ${daysOf(r.paid * r.days)} added to your Pro.`
     : 'No one has joined with your link yet.';
@@ -373,155 +375,26 @@ const LP_SAMPLE = {  // a sample rewrite for the landing page, marked as a sampl
   have: ['React.js', 'TypeScript', 'REST APIs'], missing: ['Jest'],
 };
 
-const ctaFor = p => p?.search ? ['#/jobs', 'See my jobs'] : p?.resume ? ['#/start', 'Finish my search'] : ['#/start', 'Start with my resume'];
+const ctaFor = p => p?.search ? ['#/jobs', 'See my jobs'] : p?.resume ? ['#/start', 'Finish my search'] : ['#/start', 'Score my resume'];
 
 async function renderLanding() {
+  // The page itself lives in landing.js (the 3D story, then the light sections); this hands it what it needs.
   Scene.setMode('landing');
-  // Config and plans come with the page (OO_BOOT), so nothing here waits on the network. The visitor's own profile
-  // only changes the buttons' wording, so it's filled in when it arrives; until then, last visit's wording.
   const cfg = await loadConfig();
-  if (!state.plans) await loadPlans();
   const cta = state.profile ? ctaFor(state.profile) : store.get('oo.cta', ctaFor(null));
-  const free = cfg.limits?.free_ai ?? 1, pro = cfg.limits?.pro_ai ?? 25;
-  const S = LP_SAMPLE;
-  view.innerHTML = `
-  <section class="lp-hero"><div class="lp-bubbles" aria-hidden="true"></div><div class="wrap lp-hero-grid">
-    <div class="lp-copy">
-      <h1>A new resume for every job</h1>
-      <p class="lp-lead">Upload your resume once. OfferOrbit finds jobs that fit you, scores your resume against each one, and rewrites it for the job you pick, using only what’s already true about you.</p>
-      <div class="lp-ctas"><a class="btn primary lg" href="${cta[0]}" data-cta>${cta[1]}</a><a class="btn lg ghost" href="#/#how">How it works</a></div>
-      <p class="lp-note">Search and scores are free, no account needed. A free account gets ${aiResumes(free)} a day.</p>
-    </div>
-    <div class="lp-orbit"></div>
-    <p class="lp-orbit-note">The big bubble is your resume. The small ones in orbit are openings we found.</p>
-  </div></section>
-
-  <section class="lp-band"><div class="wrap"><p>Jobs come from <b>${esc(sourcesLine(cfg))}</b>, searched the moment you ask. Every listing links to the original posting, and you apply there.</p></div></section>
-
-  <section class="lp-sec" id="sample"><div class="wrap lp-split lp-split-rev">
-    <figure class="lp-demo" aria-label="A sample: one job, the resume before and after the rewrite">
-      <div class="demo-job">${logoHTML(S.company)}<div><b>${esc(S.job)}</b><span>${esc(S.company)} · ${esc(S.where)}</span></div></div>
-      ${duoHTML(S.before, S.after, 'Rewritten for this job')}
-      <div class="demo-lines">${S.lines.map(([a, b]) => `<div class="dl"><del>${esc(a)}</del><ins>${esc(b)}</ins></div>`).join('')}</div>
-      <p class="demo-kw">Named: ${S.have.map(k => `<span class="chip">${esc(k)}</span>`).join(' ')} Not added, because the resume doesn’t show it: <span class="chip miss">${esc(S.missing[0])}</span></p>
-      <figcaption>A sample job and resume, to show how a rewrite reads. The numbers on the right are the ones on the left.</figcaption>
-    </figure>
-    <div class="lp-text">
-      <h2>Pick one, get a resume for it</h2>
-      <p>Every new line says what the old one said, in the words this posting uses. That alone takes this resume from ${S.before} to ${S.after} for this job, without a single new claim.</p>
-    </div>
-  </div></section>
-
-  <section class="lp-sec" id="how"><div class="wrap">
-    <h2 class="lp-h2">From your resume to a tailored PDF</h2>
-    <ol class="lp-steps">
-      <li><div class="lp-step-text"><h3>Upload your resume</h3><p>PDF, Word or text. We read your skills, your experience and the roles you fit. No account needed yet.</p></div>
-        <div class="lp-step-ui" aria-hidden="true"><div class="read-card mini"><dl class="read-facts">
-          <div><dt>Experience</dt><dd>Two internships, no full-time work yet</dd></div>
-          <div><dt>Skills we found · 9</dt><dd><div class="chips">${['React', 'TypeScript', 'JavaScript', 'Node.js', 'PostgreSQL', 'FastAPI', 'Python', 'Git', 'Docker'].map(s => `<span class="chip">${s}</span>`).join('')}</div></dd></div>
-          <div><dt>Roles you could apply for</dt><dd>Frontend Developer, Full Stack Developer and Software Engineer</dd></div></dl></div></div></li>
-      <li><div class="lp-step-text"><h3>Say what you want</h3><p>Job titles, your years of experience, the cities you’d work in, and remote, hybrid or on-site.</p></div>
-        <div class="lp-step-ui" aria-hidden="true"><div class="pick-row">${['Frontend Developer', 'React Developer'].map(t => `<span class="tchip">${t}</span>`).join('')}</div>
-          <div class="pick-row" style="margin-top:10px">${['Bengaluru', 'Pune', 'Remote / work from home', 'Hybrid'].map(t => `<span class="pchip" aria-pressed="true">${t}</span>`).join('')}<span class="pchip">On-site</span></div></div></li>
-      <li><div class="lp-step-text"><h3>See every opening, scored</h3><p>Each job shows how well your resume reads to it today, and how far a rewrite can honestly take it. Jobs that ask for more experience than you have are hidden until you ask.</p></div>
-        <div class="lp-step-ui" aria-hidden="true"><div class="demo-rows">${[['Frontend Engineer', 'Fintech company · Bengaluru', 58, 86, 'LinkedIn'], ['React Developer', 'SaaS startup · Remote', 64, 81, 'Hirist'], ['UI Engineer I', 'E-commerce company · Pune', 71, 88, 'Company site']]
-          .map(([t, c, a, b, s]) => `<div class="demo-row">${logoHTML(c)}<span><b>${t}</b><span>${c} · ${s}</span></span><span class="jscore"><span class="pill" style="--t:${tierColor(a)}">${a}</span><span class="gain">→ ${b}</span></span></div>`).join('')}</div></div></li>
-      <li><div class="lp-step-text"><h3>Get a resume written for that job</h3><p>We write a draft, review it as the hiring manager would, check every keyword and format rule, check every line against your original, and fit it to exactly one full page. You download the PDF and apply.</p></div>
-        <div class="lp-step-ui" aria-hidden="true"><ol class="ai-steps">${AI_STAGES.map(s => `<li class="done"><span class="dot"></span>${s}</li>`).join('')}</ol></div></li>
-    </ol>
-  </div></section>
-
-  <section class="lp-sec"><div class="wrap lp-split">
-    <div class="lp-text">
-      <h2>It doesn’t make things up</h2>
-      <p>A resume that claims what you can’t back up gets you through the filter and out of the interview. So every version is held to the same rules before you see it.</p>
-      <ul class="lp-facts">
-        <li><b>Your employers, titles, dates, education and contact details</b> are copied from your original, never rewritten.</li>
-        <li><b>No skill you don’t show.</b> If you built in React, it may say JavaScript. It won’t say Angular.</li>
-        <li><b>No numbers you didn’t give.</b> Where a number would help, it asks you to add it.</li>
-        <li><b>Anything it can’t confirm is flagged</b> for you to check before you send it.</li>
-      </ul>
-    </div>
-    <figure class="lp-frag" aria-label="How checks look on a finished resume">
-      <div class="warn-list"><h4>Check before you send it</h4><ul><li>Check the number 40%: it isn’t in your original resume.</li></ul></div>
-      <div class="jd-sec" style="border:0;padding-left:0;padding-right:0"><h4>Add these yourself</h4><ul class="plain"><li>Add how many students used HostelHub.</li><li>Add the size of the payouts you handled, if you know it.</li></ul></div>
-    </figure>
-  </div></section>
-
-  <section class="lp-sec"><div class="wrap lp-split lp-split-rev">
-    <figure class="lp-frag" aria-label="The parts of a score">${partsHTML({ keywords: 31, title: 6, experience: 20, basics: 6 }, { keywords: 35, title: 15, experience: 20, basics: 8 })}</figure>
-    <div class="lp-text">
-      <h2>One score per job, and what moves it</h2>
-      <p>The score is how well your resume reads to that one posting, the way an applicant tracking system and a recruiter read it: the keywords it asks for, its job title, the experience it wants, and the basics every resume needs.</p>
-      <p class="lp-figure">A rewrite can name the job title and the skills your work already shows. It can’t add years or skills you don’t have, so the “after” number never promises more than that.</p>
-    </div>
-  </div></section>
-
-  <section class="lp-sec lp-tex-sec" id="latex"><div class="wrap lp-split">
-    <div class="lp-text">
-      <h2>One full page, every time</h2>
-      <p>Every AI resume is typeset in LaTeX in the one-page format recruiters at product companies know, and it fills that page exactly: nothing spills onto a second page, and there’s no empty band at the bottom.</p>
-      <ul class="lp-facts">
-        <li><b>Too long?</b> The writer cuts the points this job cares least about.</li>
-        <li><b>Too short?</b> It brings back what your original says that fits the job, then tunes the spacing to the last line.</li>
-        <li><b>Real, selectable text</b> in the PDF, so every applicant tracking system reads every word. The .tex opens on Overleaf.</li>
-      </ul>
-    </div>
-    <figure class="lp-texpage" aria-label="A sample resume typeset by OfferOrbit">
-      <div class="lp-texclip"><div class="lp-texscale">${TeX.page(TeX.fromResume(LP_RESUME))}</div></div>
-      <figcaption>A sample resume for a fictional candidate, filled to exactly one page.</figcaption>
-    </figure>
-  </div></section>
-
-  <section class="lp-sec" id="pricing"><div class="wrap">
-    <div class="lp-head"><h2>Free to search. ₹49 when you’re applying hard.</h2>
-      <p>Free accounts get ${aiResumes(free)} a day, reset at midnight. Pro writes up to ${pro} a day. ${state.plans.mode === 'upi' ? 'One-time UPI payment' : 'One-time payment by UPI, card or net banking through Razorpay'}; nothing renews.</p></div>
-    <div class="lp-plans">${pricingHTML()}</div>
-  </div></section>
-
-  <section class="lp-sec" id="faq"><div class="wrap lp-faq-grid">
-    <h2 class="lp-h2">Questions</h2>
-    <div class="faq">${FAQ(cfg).map(([q, a]) => `<wa-details summary="${esc(q)}"><p>${state.plans.mode === 'upi' && q.startsWith('Which payment') ? UPI_FAQ : a}</p></wa-details>`).join('')}</div>
-  </div></section>
-
-  <section class="lp-close"><div class="wrap">
-    <h2>Your next application, written for the job</h2>
-    <p>Upload your resume and see today’s openings scored against it. The first AI resume is a free account away.</p>
-    <a class="btn primary lg" href="${cta[0]}" data-cta>${cta[1]}</a>
-  </div></section>`;
-
-  const bindPlans = () => $$('[data-plan]').forEach(b => b.onclick = () => state.me ? checkout(b.dataset.plan) : openAuth('signup'));
-  bindPlans();
-  reveals();
   stopLandingFX(); stopLandingFX = () => {};
-  const hero = $('.lp-hero'), sample = api('/api/sample').catch(() => null);
+  if (!window.Landing) { view.innerHTML = '<div class="app wrap"><p>Loading…</p></div>'; return; }
+  const stop = window.Landing.render({
+    view, esc, cta, cfg, texFonts,
+    api: path => api(path).catch(() => null),
+    openAuth: kind => openAuth(kind),
+  });
+  stopLandingFX = () => stop?.();
   loadProfile().then(p => {  // a returning visitor's buttons pick up where they left off
     const [href, label] = ctaFor(p);
     store.set('oo.cta', [href, label]);
     $$('[data-cta]').forEach(a => { a.href = href; a.textContent = label; });
   });
-  if (state.coupon === undefined) loadPlans().then(() => {  // a code from a shared link: show its prices
-    const plans = $('.lp-plans');
-    if (!state.coupon || !plans?.isConnected) return;
-    plans.innerHTML = pricingHTML(); bindPlans(); reveals();
-  });
-  const clip = $('.lp-texclip'), texScale = $('.lp-texscale');  // the A4 page, scaled to its column
-  const fitTex = () => { if (clip.isConnected) texScale.style.transform = `scale(${clip.clientWidth / 794})`; };
-  new ResizeObserver(fitTex).observe(clip);
-  texFonts().then(() => {  // the sample fills its page exactly, the same way every AI resume does
-    if (!clip.isConnected) return;
-    const src = TeX.fromResume(LP_RESUME);
-    texScale.innerHTML = TeX.page(src, TeX.fit(src)); fitTex();
-  });
-
-  // The scroll motion and the bubbles take a few hundred ms to set up on a phone, so the hero's words paint first.
-  // The router waits for this before scrolling to an anchor, since the motion reshapes "How it works".
-  await new Promise(ok => requestAnimationFrame(() => setTimeout(ok)));
-  if (!hero.isConnected) return;
-  const fx = window.ScrollFX?.landing(view) || (() => {}), bubbles = window.Bubbles?.mount(hero);
-  stopLandingFX = () => { fx(); bubbles?.stop(); };
-  // The small bubbles carry the names of real openings (the server cuts their titles short enough to fit).
-  sample.then(r => { if (r && hero.isConnected) bubbles?.tags(r.jobs); });
 }
 
 function planCard(p, yes, no = [], tag = '', sub = '') {
@@ -567,7 +440,7 @@ const hue = s => [...String(s)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 36
 const initials = s => (String(s).replace(/[^A-Za-z0-9 ]/g, ' ').trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('') || '?').toUpperCase();
 const logoHTML = (co, lg) => `<span class="logo ${lg ? 'lg' : ''}" style="--h:${hue(co)}" aria-hidden="true">${esc(initials(co))}</span>`;
 // What the posting itself says about experience. Never guessed: no statement reads "Experience not stated".
-const expLabel = j => j.min_years == null ? (j.level === 'experienced' ? 'Senior title · years not stated' : 'Experience not stated') : j.min_years === 0 ? '0 yrs · freshers OK' : `${j.min_years}+ yrs required`;
+const expLabel = j => j.min_years == null ? (j.level === 'experienced' ? 'Senior title · years not stated' : 'Experience not stated') : j.min_years === 0 ? '0 yrs · new grads OK' : `${j.min_years}+ yrs required`;
 const expTag = j => `<span class="tagx exp ${j.min_years == null ? '' : j.exp_ok === false ? 'bad' : 'ok'}" title="From the job description">${esc(expLabel(j))}</span>`;
 const STATUSES = [['saved', 'Saved'], ['applied', 'Applied'], ['interview', 'Interview'], ['offer', 'Offer'], ['rejected', 'Rejected']];
 const statusLabel = s => (STATUSES.find(x => x[0] === s) || ['', ''])[1];
@@ -594,23 +467,23 @@ const htmlEl = h => { const t = document.createElement('template'); t.innerHTML 
    #/resumes and #/resume?id=  the AI resumes someone has had written */
 const WORK = [['remote', 'Remote / work from home'], ['hybrid', 'Hybrid'], ['onsite', 'On-site']];
 const WORK_SHORT = { remote: 'Remote', hybrid: 'Hybrid', onsite: 'On-site' };
-const TOP_CITIES = ['Bengaluru', 'Hyderabad', 'Pune', 'Chennai', 'Mumbai', 'Delhi NCR', 'Kolkata', 'Ahmedabad', 'Kochi', 'Noida'];
+const TOP_CITIES = ['SF Bay Area', 'New York', 'Seattle', 'Austin', 'Boston', 'Los Angeles', 'Washington DC', 'Chicago', 'Denver', 'Atlanta'];
 const COMMON_TITLES = ['Software Engineer', 'Frontend Developer', 'Backend Developer', 'Full Stack Developer', 'Data Analyst',
   'Data Scientist', 'Machine Learning Engineer', 'DevOps Engineer', 'QA Automation Engineer', 'Android Developer', 'Business Analyst',
   'Product Manager', 'UI/UX Designer'];
 const STEPS = [['resume', 'Resume'], ['role', 'Roles'], ['place', 'Location']];
-const expOption = y => y === 0 ? 'Fresher (no full-time work yet)' : y === 0.5 ? 'Less than 1 year' : y >= 20 ? '20+ years' : `${y} ${y === 1 ? 'year' : 'years'}`;
-const expShort = y => y === 0 ? 'Fresher' : y === 0.5 ? 'Under 1 year' : y >= 20 ? '20+ years' : `${y} ${y === 1 ? 'year' : 'years'}`;
+const expOption = y => y === 0 ? 'New grad (no full-time work yet)' : y === 0.5 ? 'Less than 1 year' : y >= 20 ? '20+ years' : `${y} ${y === 1 ? 'year' : 'years'}`;
+const expShort = y => y === 0 ? 'New grad' : y === 0.5 ? 'Under 1 year' : y >= 20 ? '20+ years' : `${y} ${y === 1 ? 'year' : 'years'}`;
 const nearest = (y, opts) => opts.reduce((a, c) => Math.abs(c - y) < Math.abs(a - y) ? c : a, opts[0]);
 const listWords = xs => xs.length <= 1 ? (xs[0] || '') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`;
 const placeLine = p => {
   const onlyRemote = p.work.length === 1 && p.work[0] === 'remote';
-  const where = onlyRemote ? 'Remote' : p.cities.length ? listWords(p.cities) : 'Anywhere in India';
+  const where = onlyRemote ? 'Remote' : p.cities.length ? listWords(p.cities) : 'Anywhere in the US';
   const how = onlyRemote || p.work.length === 3 ? '' : ` · ${listWords(p.work.map(w => WORK_SHORT[w]))}`;
   return where + how + (p.work.length === 3 && !onlyRemote ? ' · remote too' : '');
 };
 const sourcesLine = cfg => {
-  const s = (cfg?.sources || []).map(x => x === 'JSearch' ? 'Google Jobs (Indeed, Naukri, Glassdoor)' : x);
+  const s = (cfg?.sources || []).map(x => x === 'JSearch' ? 'Google Jobs (Indeed, Glassdoor and more)' : x);
   return listWords([...s, `${fmtN(cfg?.companies || 0)} company career pages`]);
 };
 async function loadProfile(force) { if (force || !state.profile) state.profile = await api('/api/profile').catch(() => null); return state.profile; }
@@ -783,11 +656,11 @@ function stepPlace(p, cfg, shell) {
     const onlyRemote = work.size === 1 && work.has('remote');
     $$('[data-w]').forEach(b => b.setAttribute('aria-pressed', work.has(b.dataset.w)));
     const shown = [...TOP_CITIES, ...[...cities].filter(c => !TOP_CITIES.includes(c))];
-    $('#cityRow').innerHTML = `<button type="button" class="pchip" data-c="" aria-pressed="${!cities.size}">Anywhere in India</button>`
+    $('#cityRow').innerHTML = `<button type="button" class="pchip" data-c="" aria-pressed="${!cities.size}">Anywhere in the US</button>`
       + shown.map(c => `<button type="button" class="pchip" data-c="${esc(c)}" aria-pressed="${cities.has(c)}">${esc(c)}</button>`).join('');
     $('#cityFs').classList.toggle('muted', onlyRemote);
-    $('#cityHint').textContent = onlyRemote ? 'Remote only: we show remote jobs open to India, wherever the company is.'
-      : work.has('remote') ? 'Remote jobs show up whichever cities you pick. Pick up to 6 cities, or Anywhere in India.' : 'Pick up to 6 cities, or Anywhere in India.';
+    $('#cityHint').textContent = onlyRemote ? 'Remote only: we show remote jobs open to people in the US, wherever the company is.'
+      : work.has('remote') ? 'Remote jobs show up whichever cities you pick. Pick up to 6 cities, or Anywhere in the US.' : 'Pick up to 6 cities, or Anywhere in the US.';
   };
   $('#workRow').onclick = e => { const b = e.target.closest('[data-w]'); if (!b) return; const k = b.dataset.w;
     if (work.has(k)) { if (work.size === 1) { $('#placeErr').textContent = 'Keep at least one way of working.'; return; } work.delete(k); } else work.add(k);
@@ -832,13 +705,16 @@ async function runSearch(fresh) {
 
 /* ------------------------------------------------------------------ results */
 const DATE_OPTS = [['', 'Any time'], ['1', 'Past 24 hours'], ['3', 'Past 3 days'], ['7', 'Past week'], ['30', 'Past month']];
-const EXP_OPTS = [['0', 'Freshers welcome'], ['1', '1–2 years'], ['3', '3–5 years'], ['6', '6+ years'], ['na', 'Not stated']];
+const EXP_OPTS = [['0', 'New grads welcome'], ['1', '1–2 years'], ['3', '3–5 years'], ['6', '6+ years'], ['na', 'Not stated']];
+// From the posting's own words (usfacts.py). Most postings say nothing, and that is its own option, not a guess.
+const SPONSOR_OPTS = [['yes', 'Says it sponsors visas'], ['unstated', 'Doesn’t say'], ['no', 'No sponsorship'], ['citizen', 'Citizenship or green card required']];
+const SPONSOR_SHORT = { yes: 'Sponsors visas', no: 'No visa sponsorship', citizen: 'Citizens / green card only' };
 const TYPE_OPTS = [['full-time', 'Full-time'], ['internship', 'Internship'], ['contract', 'Contract'], ['part-time', 'Part-time']];
 const TYPE_SHORT = Object.fromEntries(TYPE_OPTS);
 const expBucket = j => j.min_years == null ? 'na' : j.min_years === 0 ? '0' : j.min_years <= 2 ? '1' : j.min_years <= 5 ? '3' : '6';
 const daysOld = j => (j.posted || j.seen) ? (Date.now() - new Date(j.posted || j.seen)) / 864e5 : Infinity;
 const workTag = w => `<span class="tagx">${esc(WORK_SHORT[w] || 'On-site')}</span>`;
-const jobExpTag = j => `<span class="tagx exp ${j.min_years == null ? '' : j.exp_ok ? 'ok' : 'bad'}" title="From the job posting">${esc(j.min_years == null ? 'Experience not stated' : j.min_years === 0 ? 'Freshers OK' : `${j.min_years}+ yrs`)}</span>`;
+const jobExpTag = j => `<span class="tagx exp ${j.min_years == null ? '' : j.exp_ok ? 'ok' : 'bad'}" title="From the job posting">${esc(j.min_years == null ? 'Experience not stated' : j.min_years === 0 ? 'New grads OK' : `${j.min_years}+ yrs`)}</span>`;
 const PARTS = [['keywords', 'Keywords the posting asks for', 55], ['title', 'The job title on your resume', 15], ['experience', 'Experience it asks for', 20], ['basics', 'Resume basics', 10]];
 
 async function renderJobs(q) {
@@ -860,8 +736,8 @@ async function renderJobs(q) {
   // Filters work like LinkedIn's: each pill opens a panel of options, each with how many jobs it would show given the
   // other filters. They live in the URL (so a link, a refresh or Back gives the same list) and the last ones used are
   // remembered for next time.
-  const LISTS = ['exp', 'type', 'work', 'city', 'company', 'source'];
-  const F0 = { date: '', exp: [], type: [], work: [], city: [], company: [], source: [], match: '', salary: false, fits: true, sort: 'relevant' };
+  const LISTS = ['exp', 'type', 'work', 'city', 'sponsor', 'company', 'source'];
+  const F0 = { date: '', exp: [], type: [], work: [], city: [], sponsor: [], company: [], source: [], match: '', salary: false, fits: true, sort: 'relevant' };
   const inUrl = q && [...LISTS, 'date', 'match', 'salary', 'fits', 'sort'].some(k => q.has(k));
   const F = inUrl ? { ...F0, ...Object.fromEntries([...LISTS.map(k => [k, (q.get(k) || '').split(',').filter(Boolean).map(decodeURIComponent)]),
                       ['date', q.get('date') || ''], ['match', q.get('match') || ''], ['salary', q.get('salary') === '1'],
@@ -875,6 +751,7 @@ async function renderJobs(q) {
     ['type', 'Job type', 'check', TYPE_OPTS],
     ['work', 'Work type', 'check', Object.entries(WORK_SHORT).reverse()],
     ['city', 'Location', 'check', cities.map(c => [c, c])],
+    ['sponsor', 'Visa sponsorship', 'check', SPONSOR_OPTS],
     ['company', 'Company', 'check', companies.map(c => [c, c])],
     ['match', 'Title', 'radio', [['', 'Exact and related titles'], ['exact', 'Only the titles I asked for']]],
     ['source', 'Source', 'check', Object.keys(d.by_source).map(s => [s, s === 'Company site' ? 'Company career pages' : s])],
@@ -914,7 +791,7 @@ async function renderJobs(q) {
   let list = [], sel = q?.get('job') || null, tab = q?.get('tab') || 'score', pop = null;
   const jd = {}, ai = {}, busy = new Set();  // busy: jobs whose resume is being polished in this tab right now
   // remembered between searches: the filters that mean the same in any search (a company or a city may not be there)
-  const keep = () => store.set('oo.jobf2', Object.fromEntries(['date', 'exp', 'type', 'work', 'match', 'salary', 'fits', 'sort'].map(k => [k, F[k]])));
+  const keep = () => store.set('oo.jobf2', Object.fromEntries(['date', 'exp', 'type', 'work', 'sponsor', 'match', 'salary', 'fits', 'sort'].map(k => [k, F[k]])));
   const syncUrl = () => {
     const u = new URLSearchParams();
     for (const k of LISTS) if (F[k].length) u.set(k, F[k].map(encodeURIComponent).join(','));
@@ -934,6 +811,7 @@ async function renderJobs(q) {
     type: j => !F.type.length || F.type.includes(j.type),
     work: j => !F.work.length || F.work.includes(j.work),
     city: j => !F.city.length || F.city.some(c => j.cities.includes(c)) || (j.work === 'remote' && !j.cities.length),
+    sponsor: j => !F.sponsor.length || F.sponsor.includes(j.sponsor || 'unstated'),
     company: j => !F.company.length || F.company.includes(j.company),
     source: j => !F.source.length || F.source.includes(j.source),
     match: j => F.match !== 'exact' || !j.related,
@@ -1165,7 +1043,7 @@ function jobRowHTML(j) {
       <span class="jco">${esc(j.company)}</span>
       <span class="jsub">${where ? `${esc(where)} · ` : ''}${esc(WORK_SHORT[j.work] || 'On-site')}</span>
       <span class="jmeta">${j.posted ? `<span class="${daysOld(j) <= 3 ? 'fresh' : ''}">${ago(j.posted)}</span> · ` : j.seen ? `found ${ago(j.seen)} · ` : ''}via ${esc(j.source)}${j.salary ? ` · ${esc(lpa(j.salary))}` : ''}</span>
-      <span class="jtags">${jobExpTag(j)}${j.type && j.type !== 'full-time' ? `<span class="tagx">${TYPE_SHORT[j.type]}</span>` : ''}${j.related ? '<span class="tagx rel" title="Not a title you searched for, but the same kind of work">Related title</span>' : ''}</span>
+      <span class="jtags">${jobExpTag(j)}${j.type && j.type !== 'full-time' ? `<span class="tagx">${TYPE_SHORT[j.type]}</span>` : ''}${j.related ? '<span class="tagx rel" title="Not a title you searched for, but the same kind of work">Related title</span>' : ''}${SPONSOR_SHORT[j.sponsor] ? `<span class="tagx ${j.sponsor === 'yes' ? 'ok' : 'warn'}" title="From the posting’s own words">${SPONSOR_SHORT[j.sponsor]}</span>` : ''}</span>
     </span>
     <span class="jscore"><span class="pill" style="--t:${tierColor(j.score)}">${j.score}</span>${gain > 0 ? `<span class="gain" title="Up to ${j.potential} rewritten for this job">→ ${j.potential}</span>` : ''}${j.status ? `<span class="st-dot st-${j.status}">${esc(statusLabel(j.status))}</span>` : ''}</span>
   </button>`;
@@ -1176,7 +1054,7 @@ function jobPanelHTML(j, tab, ctx) {
   return `<div class="jd-in">
     <button class="icon-btn sheet-close" data-act="close" aria-label="Close">✕</button>
     <div class="jd-head">${logoHTML(j.company, true)}<div style="min-width:0"><h2>${esc(j.title)}</h2><div class="co">${esc(j.company)}</div></div></div>
-    <div class="jd-meta">${j.location ? `<span>${esc(j.location)}</span>` : ''}<span>${esc(WORK_SHORT[j.work] || 'On-site')}</span>${j.posted ? `<span>Posted ${ago(j.posted)}</span>` : j.seen ? `<span title="This site doesn’t show a posting date">Found ${ago(j.seen)}</span>` : ''}<span class="${j.exp_ok ? '' : 'm-bad'}">${esc(j.min_years == null ? 'Experience not stated' : j.min_years === 0 ? 'Freshers OK' : `${j.min_years}+ years`)}</span>${j.salary ? `<span>${esc(lpa(j.salary))}</span>` : ''}<span>via ${esc(j.source)}</span></div>
+    <div class="jd-meta">${j.location ? `<span>${esc(j.location)}</span>` : ''}<span>${esc(WORK_SHORT[j.work] || 'On-site')}</span>${j.posted ? `<span>Posted ${ago(j.posted)}</span>` : j.seen ? `<span title="This site doesn’t show a posting date">Found ${ago(j.seen)}</span>` : ''}<span class="${j.exp_ok ? '' : 'm-bad'}">${esc(j.min_years == null ? 'Experience not stated' : j.min_years === 0 ? 'New grads OK' : `${j.min_years}+ years`)}</span>${j.salary ? `<span>${esc(lpa(j.salary))}</span>` : ''}${SPONSOR_SHORT[j.sponsor] ? `<span class="${j.sponsor === 'yes' ? 'm-ok' : 'm-bad'}" title="From the posting’s own words">${SPONSOR_SHORT[j.sponsor]}</span>` : ''}<span>via ${esc(j.source)}</span></div>
     ${j.exp_ok ? '' : `<div class="warn">This posting asks for <b>${j.min_years}+ years</b> of experience, more than the ${esc(expShort(state.results?.prefs?.yoe ?? 0).toLowerCase())} you told us. You can still apply, but expect it to be filtered.</div>`}
     <div class="jd-actions">
       <a class="btn primary" href="${esc(j.url)}" target="_blank" rel="noopener">Apply on ${esc(j.source === 'Company site' ? 'the company site' : j.source)} ↗</a>
@@ -1206,7 +1084,7 @@ const chipsHTML = (xs, cls = '') => xs.map(s => `<span class="chip ${cls}">${esc
 function aiAllowance(ctx) {
   const u = ctx.ai?.usage || ctx.profile?.ai || state.results?.ai;
   if (!ctx.me || !u) return `Free accounts get ${ctx.cfg?.limits?.free_ai ?? 1} a day.`;
-  const t = new Date(u.resets_at * 1000).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
+  const t = new Date(u.resets_at * 1000).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
   return u.left ? `${u.left} of ${u.limit} left today · resets at midnight (${t})` : `All ${u.limit} used today · more at midnight (${t})`;
 }
 
@@ -1231,7 +1109,7 @@ function jobAboutHTML(j, r) {
   const lines = String(r.description || '').split(/\n+/).map(x => x.trim()).filter(Boolean);
   const body = lines.length ? lines.map(l => /^[-•*·]\s*/.test(l) ? `<li>${esc(l.replace(/^[-•*·]\s*/, ''))}</li>` : `<p>${esc(l)}</p>`).join('') : '';
   return `<div class="jd-sec exp-box ${j.exp_ok ? (r.min_years == null ? '' : 'ok') : 'bad'}"><h4>Experience required</h4>
-      <p class="exp-big">${esc(j.min_years == null ? 'Not stated in the posting' : j.min_years === 0 ? 'Freshers OK' : `${j.min_years}+ years`)}</p>
+      <p class="exp-big">${esc(j.min_years == null ? 'Not stated in the posting' : j.min_years === 0 ? 'New grads OK' : `${j.min_years}+ years`)}</p>
       ${r.experience_line ? `<blockquote>“${esc(r.experience_line)}”<cite>From the posting</cite></blockquote>` : ''}</div>
     <div class="jd-sec"><h4>Job description · ${esc(j.company)}</h4>
       ${r.partial ? `<p class="hint">${esc(j.source)} shows the full description only on its own site. Here are the skills it lists. <a href="${esc(j.url)}" target="_blank" rel="noopener" class="linkish">Read the full posting ↗</a></p>` : ''}
@@ -1283,7 +1161,7 @@ function aiProgressHTML(r, busy) {
 
 function aiUpsell(msg, pro) {
   return `<div class="tool-empty"><p>${esc(msg)}</p>
-    ${pro ? '' : `<button class="btn primary" data-act="buy" data-plan="pro_week">Get ${state.config?.limits?.pro_ai ?? 25} a day with Pro · ${planPrice('pro_week', '₹49')} for 7 days</button>
+    ${pro ? '' : `<button class="btn primary" data-act="buy" data-plan="pro_week">Get ${state.config?.limits?.pro_ai ?? 25} a day with a pass</button>
     <p class="hint">Or come back tomorrow for another. <a href="#/billing" class="linkish">See all plans</a></p>
     <p class="hint"><a href="#/billing?invite=1" class="linkish">Invite a friend</a>: when they buy a plan, you both get ${daysOf(refDays())} of Pro.</p>`}</div>`;
 }
@@ -1302,7 +1180,7 @@ function aiDoneHTML(r, j) {
     ${r.changes?.length ? `<div class="jd-sec"><h4>What changed</h4><ul class="plain">${r.changes.map(f => `<li>${esc(f)}</li>`).join('')}</ul>
       ${pairs.length ? `<details class="diff"><summary>Line by line · ${pairs.length}</summary>${pairs.map(([a, b]) => `<div class="dl">${a ? `<del>${esc(a)}</del>` : ''}<ins>${esc(b)}</ins></div>`).join('')}</details>` : ''}</div>` : ''}
     ${r.referral ? block('aiRef', 'Referral request (LinkedIn)', r.referral) + block('aiMail', 'Cold email', r.email) : state.me?.pro ? '' : `<div class="jd-sec fix-mini"><h4>Referral message and cold email</h4>
-      <p class="hint">Pro writes both with every AI resume, for the same job, from the same facts.</p><button class="btn sm primary" data-act="buy" data-plan="pro_week">Get Pro · ${planPrice('pro_week', '₹49')} for 7 days</button></div>`}`;
+      <p class="hint">Pro writes both with every AI resume, for the same job, from the same facts.</p><button class="btn sm primary" data-act="buy" data-plan="pro_week">Get a pass</button></div>`}`;
 }
 
 /* Which bullets were rewritten: each new bullet next to the original it's closest to. */
@@ -1341,7 +1219,7 @@ async function renderResumes() {
     <div class="app-head"><div><h1>AI resumes</h1><div class="sub">${u.left ? `${u.left} of ${u.limit} left today` : `All ${u.limit} used today`}, resets at midnight. ${u.pro ? '' : `Pro writes ${state.config?.limits?.pro_ai ?? 25} a day.`}</div></div>
       <div class="right"><a class="btn sm primary" href="#/jobs">Find a job to write one for</a></div></div>
     ${d.items.length ? `<div class="panel res-list">${d.items.map(x => `<a class="res-row" href="#/resume?id=${x.id}">
-        ${logoHTML(x.company)}<span style="min-width:0"><span class="jtitle">${esc(x.title)}</span><span class="jsub">${esc(x.company)} · ${new Date(x.created * 1000).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}${x.status === 'done' ? '' : ' · not finished'}</span></span>
+        ${logoHTML(x.company)}<span style="min-width:0"><span class="jtitle">${esc(x.title)}</span><span class="jsub">${esc(x.company)} · ${new Date(x.created * 1000).toLocaleDateString('en-US', { day: 'numeric', month: 'short' })}${x.status === 'done' ? '' : ' · not finished'}</span></span>
         <span class="res-score"><b style="color:${tierColor(x.score_before)}">${x.score_before}</b> → <b style="color:${tierColor(x.score_after ?? x.score_before)}">${x.score_after ?? '–'}</b></span></a>`).join('')}</div>`
       : `<div class="empty-card"><h2>No AI resumes yet</h2><p>Open any job in your results and choose <b>Write my resume for this job</b>. It appears here with its PDF.</p><a class="btn primary" href="#/jobs">See my jobs</a></div>`}
   </div>`;
@@ -1512,14 +1390,14 @@ async function renderBuilder() {
     form.innerHTML = `<fieldset id="formFs" ${R.tex ? 'disabled' : ''}>` +
       sec('basics', 'Basics', `<div class="two">${fld('basics.name', 'Full name', b.name)}${fld('basics.role', 'Headline (optional)', b.role, { ph: 'Software Engineer · Full-Stack Developer' })}</div>
         <div class="two">${fld('basics.email', 'Email', b.email)}${fld('basics.phone', 'Phone', b.phone, { ph: '+91 98765 43210' })}</div>
-        <div class="two">${fld('basics.location', 'Location', b.location, { ph: 'Bengaluru, India' })}${fld('basics.links', 'Links', b.links, { ph: 'github.com/you · linkedin.com/in/you' })}</div>`) +
+        <div class="two">${fld('basics.location', 'Location', b.location, { ph: 'New York, NY' })}${fld('basics.links', 'Links', b.links, { ph: 'github.com/you · linkedin.com/in/you' })}</div>`) +
       sec('summary', 'Summary', fld('summary', '2–3 sentences: who you are, what you build, one proof point', R.summary, { area: true, rows: 3, ph: 'Frontend developer who builds fast React apps; cut load time 35% at Zeta Labs…' })) +
       listSec('education', 'Education', (it, i) => `
         <div class="two">${fld(`education.${i}.school`, 'College / school', it.school)}${fld(`education.${i}.degree`, 'Degree', it.degree, { ph: 'B.Tech in Computer Science' })}</div>
         <div class="three">${fld(`education.${i}.start`, 'Start', it.start, { ph: '2022' })}${fld(`education.${i}.end`, 'End', it.end, { ph: '2026' })}${fld(`education.${i}.score`, 'CGPA / % (optional)', it.score, { ph: 'CGPA 8.4' })}</div>`, 'Add education') +
       listSec('experience', 'Experience & internships', (it, i) => `
         <div class="two">${fld(`experience.${i}.role`, 'Role', it.role, { ph: 'SDE Intern' })}${fld(`experience.${i}.company`, 'Company', it.company)}</div>
-        <div class="three">${fld(`experience.${i}.start`, 'Start', it.start, { ph: 'May 2026' })}${fld(`experience.${i}.end`, 'End', it.end, { ph: 'Present' })}${fld(`experience.${i}.location`, 'Location', it.location, { ph: 'Bengaluru' })}</div>
+        <div class="three">${fld(`experience.${i}.start`, 'Start', it.start, { ph: 'May 2026' })}${fld(`experience.${i}.end`, 'End', it.end, { ph: 'Present' })}${fld(`experience.${i}.location`, 'Location', it.location, { ph: 'Austin, TX' })}</div>
         ${fld(`experience.${i}.bullets`, 'What you did, one point per line. Start with a verb, add a number. **Bold** works.', it.bullets, { area: true, rows: 5, ph: 'Built a payments workflow handling 2k orders/day…' })}
         ${coachBox('experience', i, it.bullets)}`, 'Add experience') +
       listSec('projects', 'Projects', (it, i) => `
@@ -1533,7 +1411,7 @@ async function renderBuilder() {
           <input class="input" id="bf-skills.${i}.items" data-p="skills.${i}.items" value="${esc(it.items)}" placeholder="React, TypeScript, Node.js" aria-label="Skills in ${esc(it.group || 'this group')}">
           ${tools('skills', i)}</div>`).join('') + `<button type="button" class="btn sm" data-add="skills">+ Add skill group</button>`) +
       listSec('extras', 'Other sections: certifications, achievements, positions…', (it, i) => `${fld(`extras.${i}.title`, 'Section title', it.title, { ph: 'Achievements' })}
-        ${fld(`extras.${i}.items`, 'One item per line. **Bold** works.', it.items, { area: true, rows: 3, ph: 'Winner, Smart India Hackathon 2025…' })}`, 'Add a section') +
+        ${fld(`extras.${i}.items`, 'One item per line. **Bold** works.', it.items, { area: true, rows: 3, ph: 'Winner, HackMIT 2025…' })}`, 'Add a section') +
       '</fieldset>';
     drawNav();
   }
@@ -1883,7 +1761,7 @@ async function renderDrives() {
   const { drives } = await api('/api/drives').catch(() => ({ drives: [] }));
   const me = state.me, today = new Date(new Date().toDateString());
   const left = d => { if (!d) return ['Rolling / no deadline listed', '']; const n = Math.round((new Date(d) - today) / 864e5);
-    const date = new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+    const date = new Date(d).toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric' });
     return [n === 0 ? 'Closes today' : n === 1 ? 'Closes tomorrow' : n <= 30 ? `Closes in ${n} days` : `Apply by ${date}`, n <= 3 ? 'soon' : '']; };
   view.innerHTML = `<div class="app wrap page-in" style="max-width:1000px">
     <div class="app-head"><div><h1>Off-campus <span class="grad-text">drives</span></h1>
@@ -1974,16 +1852,16 @@ const SEARCH_ICON = '<svg viewBox="0 0 16 16" width="18" height="18" fill="none"
 async function renderCompanies(qs) {
   Scene.setMode('app');
   const S = { q: qs?.get('q') || '', loc: qs?.get('loc') ?? store.get('oo.coLoc', ''), cat: qs?.get('cat') || '' };
-  const placeLabel = l => l || 'All of India';
+  const placeLabel = l => l || 'All of the US';
   view.innerHTML = `<div class="app wrap page-in companies-page">
     <div class="app-head"><div><h1>Companies</h1>
       <div class="sub" id="coSub">Open jobs straight from the companies’ own career sites, Google, Amazon and Microsoft included, with the experience each asks for.</div></div></div>
     <form class="co-search" id="coForm" role="search" aria-label="Search companies">
       <div class="co-seg co-seg-q"><label for="coQ">Company</label>
-        <input id="coQ" type="search" placeholder="Google, Razorpay, TCS…" value="${esc(S.q)}" autocomplete="off" spellcheck="false"></div>
+        <input id="coQ" type="search" placeholder="Google, Stripe, Databricks…" value="${esc(S.q)}" autocomplete="off" spellcheck="false"></div>
       <div class="co-seg co-seg-loc"><label for="coLocIn" id="coLocLbl">Where</label>
         <input id="coLocIn" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="coLocList" autocomplete="off"
-          spellcheck="false" placeholder="All of India" value="${esc(S.loc)}">
+          spellcheck="false" placeholder="All of the US" value="${esc(S.loc)}">
         <ul class="co-pop" id="coLocList" role="listbox" aria-labelledby="coLocLbl" hidden></ul></div>
       <button class="co-go" type="submit" aria-label="Search">${SEARCH_ICON}<span>Search</span></button>
     </form>
@@ -2003,15 +1881,15 @@ async function renderCompanies(qs) {
     $('#coGrid').classList.remove('loading');
     if (!r) { $('#coGrid').innerHTML = '<p class="hint">Couldn’t load companies. Check your connection and try again.</p>'; return; }
     places = r.places;
-    const where = S.loc === 'Remote' ? 'remote' : `in ${S.loc || 'India'}`;
+    const where = S.loc === 'Remote' ? 'remote' : `in ${S.loc || 'the US'}`;
     const open = r.companies.filter(c => c.jobs).length;
     $('#coCount').innerHTML = S.q ? `${fmtN(r.matched)} ${r.matched === 1 ? 'company matches' : 'companies match'} “${esc(S.q)}”`
       : `${fmtN(open)} ${open === 1 ? 'company has' : 'companies have'} open jobs ${esc(where)} · ${fmtN(r.tracked)} tracked live`;
     $('#coCats').innerHTML = [{ name: '', companies: 0 }, ...r.categories].map(c =>
       `<button type="button" class="co-cat" data-cat="${esc(c.name)}" aria-pressed="${S.cat === c.name}">${esc(c.name || 'All')}</button>`).join('');
     const card = c => {
-      const jobsLine = c.tracked ? (c.jobs ? `<b>${fmtN(c.jobs)}</b> open ${c.jobs === 1 ? 'job' : 'jobs'} ${esc(where)}${c.fresher_jobs ? ` · <b>${fmtN(c.fresher_jobs)}</b> say freshers OK` : ''}`
-        : `No openings ${esc(where)} right now${c.jobs_all ? ` · ${fmtN(c.jobs_all)} elsewhere in India` : ''}`)
+      const jobsLine = c.tracked ? (c.jobs ? `<b>${fmtN(c.jobs)}</b> open ${c.jobs === 1 ? 'job' : 'jobs'} ${esc(where)}${c.fresher_jobs ? ` · <b>${fmtN(c.fresher_jobs)}</b> say new grads OK` : ''}`
+        : `No openings ${esc(where)} right now${c.jobs_all ? ` · ${fmtN(c.jobs_all)} elsewhere in the US` : ''}`)
         : 'Its jobs are on its own careers site, which has no public feed we can read.';
       return `<article class="co-card ${c.tracked && c.jobs ? '' : 'quiet'}">
         <div class="tc-top">${logoHTML(c.name, true)}<div style="min-width:0"><h3>${esc(c.name)}</h3><span class="co-kind">${esc(c.category)}</span></div></div>
@@ -2022,7 +1900,7 @@ async function renderCompanies(qs) {
     };
     const none = S.q && !r.matched ? `<article class="co-card co-none"><h3>We don’t track “${esc(S.q)}” yet</h3>
       <p class="co-line">The most searched companies get added first, and we’ve noted this one.</p>
-      <div class="tc-foot"><a class="btn sm" href="https://www.google.com/search?q=${encodeURIComponent(`${S.q} careers India`)}" target="_blank" rel="noopener">Find their careers page ↗</a></div></article>` : '';
+      <div class="tc-foot"><a class="btn sm" href="https://www.google.com/search?q=${encodeURIComponent(`${S.q} careers`)}" target="_blank" rel="noopener">Find their careers page ↗</a></div></article>` : '';
     shown = PAGE;
     drawCards = (from = 0) => {
       const more = r.companies.length - shown;
@@ -2085,7 +1963,7 @@ async function openCompany(name, loc) {
     const ok = j => j.fits !== false;
     const rows = r.jobs.filter(j => !fitsOnly || ok(j));
     $('#modalCard').innerHTML = `<button class="icon-btn x" data-close aria-label="Close">✕</button>
-      <h2>${esc(name)} <small class="hint">· ${r.jobs.length} open ${loc === 'Remote' ? 'remote' : `in ${esc(loc || 'India')}`}</small></h2>
+      <h2>${esc(name)} <small class="hint">· ${r.jobs.length} open ${loc === 'Remote' ? 'remote' : `in ${esc(loc || 'the US')}`}</small></h2>
       ${yoe != null ? `<label class="switch inline"><input type="checkbox" id="coFits" ${fitsOnly ? 'checked' : ''}><span></span><div>Only jobs that fit my experience (${yoe} yrs) · ${r.jobs.filter(ok).length}</div></label>`
         : '<p class="hint">Sign in and add your resume to see your fit score for each job.</p>'}
       <div class="co-jobs">${rows.map(j => `<div class="co-job">
@@ -2158,7 +2036,7 @@ async function renderBilling(q) {
   const me = state.me, until = me.pro_until ? new Date(me.pro_until * 1000) : null;
   view.innerHTML = `<div class="app wrap page-in">
     <div class="app-head"><div><h1>${me.pro ? 'You’re on <span class="grad-text">Pro</span>' : 'Go <span class="grad-text">Pro</span> while you’re applying'}</h1>
-      <div class="sub">${me.pro ? `Active until ${until.toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' })}, ${Math.ceil((me.pro_until - Date.now() / 1000) / 86400)} days left. Buying again adds to it.` : 'One-time payment. Pro runs for the days you buy and stops by itself. Nothing auto-renews.'}</div></div></div>
+      <div class="sub">${me.pro ? `Active until ${until.toLocaleDateString('en-US', { day: 'numeric', month: 'long', year: 'numeric' })}, ${Math.ceil((me.pro_until - Date.now() / 1000) / 86400)} days left. Buying again adds to it.` : 'One-time payment. Pro runs for the days you buy and stops by itself. Nothing auto-renews.'}</div></div></div>
     ${state.plans.mode === 'demo' ? `<div class="warn" style="margin-bottom:22px"><b>Demo mode.</b> Razorpay keys aren’t set, so checkout simulates a successful payment. Don’t run this in production.</div>` : ''}
     ${state.plans.mode === 'disabled' ? `<div class="warn" style="margin-bottom:22px">Payments open very soon. Everything in the free plan works today.</div>` : ''}
     ${ordersHTML(me.orders || [])}
@@ -2198,7 +2076,7 @@ function ordersHTML(orders) {
     : o.status === 'rejected' ? 'We couldn’t find this payment. If money left your account, email <a href="mailto:offerorbit.support@gmail.com">offerorbit.support@gmail.com</a> with a screenshot.'
     : o.delivered && o.has_kit ? 'Delivered ✓ <a href="#/fix">Open your Resume Fix →</a>'
     : o.delivered ? 'Delivered ✓ Check your inbox (and spam) for your rewritten resume.'
-    : `In progress. Your rewritten resume arrives by email by ${new Date((o.created + 172800) * 1000).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}.`;
+    : `In progress. Your rewritten resume arrives by email by ${new Date((o.created + 172800) * 1000).toLocaleDateString('en-US', { weekday: 'short', day: 'numeric', month: 'short' })}.`;
   return `<div class="panel orders"><h3>Your orders</h3>${orders.map(o => `<div class="order-row">
     <div><b>${esc(o.plan_name)}</b> · ${inr(o.amount)}</div><p class="hint">${line(o)}</p></div>`).join('')}</div>`;
 }
@@ -2327,7 +2205,7 @@ function loadRazorpay() {
 }
 
 /* What a payment bought, shown right after it goes through: the end date and the perks, so nobody has to guess. */
-const fmtDate = ts => new Date(ts * 1000).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+const fmtDate = ts => new Date(ts * 1000).toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric' });
 const proBase = () => Math.max(Date.now() / 1000, state.me?.pro_until || 0);  // buying again adds on to what's left
 async function afterPayment(plan) {
   const before = state.me?.pro_until || 0, now = Date.now() / 1000;
@@ -2336,7 +2214,7 @@ async function afterPayment(plan) {
   const days = Math.max(1, Math.round((me.pro_until - Math.max(before, now)) / 86400)), stacked = before > now;
   openModal(`<h2>${service ? 'Paid. Your Resume Fix is underway' : 'You’re on Pro'}</h2>
     <p class="m">Pro is active until <b>${fmtDate(me.pro_until)}</b>: ${days} days${stacked ? ', added to the days you already had' : ''}. It doesn’t renew by itself.</p>
-    ${service ? `<p class="m">Your rewritten resume arrives by email by <b>${new Date(Date.now() + 172800e3).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}</b>, and shows up under Resume Fix here.</p>` : ''}
+    ${service ? `<p class="m">Your rewritten resume arrives by email by <b>${new Date(Date.now() + 172800e3).toLocaleDateString('en-US', { weekday: 'short', day: 'numeric', month: 'short' })}</b>, and shows up under Resume Fix here.</p>` : ''}
     <h3 class="perk-h">Unlocked now</h3>
     <ul class="perk-list">${PLAN_FEATURES().map(f => `<li>${esc(f)}</li>`).join('')}</ul>
     <div class="ob-actions"><a class="btn primary" href="#/jobs" data-close>See my jobs</a><a class="btn" href="#/billing" data-close>Receipt</a></div>`, false);
@@ -2417,7 +2295,7 @@ function renderSettings() {
           <div class="field"><label>Graduation year (batch)</label><select class="input" name="grad_year"><option value="">Not set</option>${years.map(y => `<option ${me.grad_year === y ? 'selected' : ''}>${y}</option>`).join('')}</select>
             <span class="hint">Used to show which jobs are open to your batch.</span></div>
           <div class="field"><label>Years of work experience</label><input class="input" name="yoe" type="number" step="0.5" min="0" max="40" value="${me.yoe ?? 0}">
-            <span class="hint">Internships don’t count. Freshers: 0.</span></div>
+            <span class="hint">Internships don’t count. New grads: 0.</span></div>
         </div>
         <label class="switch"><input type="checkbox" name="alerts" ${me.alerts ? 'checked' : ''}><span></span>
           <div><b>Email me new 70+ matches</b><div class="hint">${!me.pro ? 'Job alerts are part of Pro.' : me.features?.email && !me.verified ? 'Confirm your email to start receiving them.' : 'Sent after each refresh, at most twice a day.'}</div></div></label>
@@ -2428,7 +2306,7 @@ function renderSettings() {
           : 'You haven’t searched yet.'}</p>
         <a class="btn sm" href="#/start?step=role">${me.prefs?.titles?.length ? 'Change the search' : 'Set up my search'}</a></div>
       <div class="panel plan-panel ${me.pro ? 'is-pro' : ''}"><h3>Your plan · ${me.pro ? '<span class="pro-pill">PRO</span>' : 'Free'}</h3>
-        <p class="m">${me.pro ? `Pro until ${new Date(me.pro_until * 1000).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' })} · ${Math.ceil((me.pro_until - Date.now() / 1000) / 86400)} days left.` : me.pro_until ? `Your Pro ended on ${fmtDate(me.pro_until)}. You’re on the free plan.` : 'You’re on the free plan.'}</p>
+        <p class="m">${me.pro ? `Pro until ${new Date(me.pro_until * 1000).toLocaleDateString('en-US', { day: 'numeric', month: 'long', year: 'numeric' })} · ${Math.ceil((me.pro_until - Date.now() / 1000) / 86400)} days left.` : me.pro_until ? `Your Pro ended on ${fmtDate(me.pro_until)}. You’re on the free plan.` : 'You’re on the free plan.'}</p>
         <ul class="entitle">${COMPARE({ ...me.limits, free_matches: state.plans?.limits?.free_matches }).map(([f, a, b]) => {
           const yours = me.pro ? b : a, locked = !me.pro && (a === '–' || a !== b && a !== '✓');
           return `<li class="${a === '–' && !me.pro ? 'off' : ''}"><span>${esc(f)}</span><b>${esc(yours === '✓' ? 'Included' : yours === '–' ? 'Pro only' : yours)}</b>${locked ? '<i class="lock-chip">Pro: ' + esc(b === '✓' ? 'included' : b) + '</i>' : ''}</li>`; }).join('')}</ul>
@@ -2458,8 +2336,8 @@ function renderSettings() {
 }
 
 /* ------------------------------------------------------------------ admin dashboard */
-const fmtINR = paise => '₹' + Math.round(paise / 100).toLocaleString('en-IN');
-const fmtN = n => (n || 0).toLocaleString('en-IN');
+const fmtINR = paise => '₹' + Math.round(paise / 100).toLocaleString('en-US');
+const fmtN = n => (n || 0).toLocaleString('en-US');
 const pct = (a, b) => b ? Math.round(a / b * 1000) / 10 + '%' : '–';
 
 async function renderAdmin(days = 30) {
@@ -2474,7 +2352,7 @@ async function renderAdmin(days = 30) {
     ? `<table class="tbl"><thead><tr>${cols.map(c => `<th${c[2] ? ' class="num"' : ''}>${c[0]}</th>`).join('')}</tr></thead>
        <tbody>${rows.map(r => `<tr>${cols.map(c => `<td${c[2] ? ' class="num"' : ''}>${c[1](r)}</td>`).join('')}</tr>`).join('')}</tbody></table>`
     : '<p class="hint">No data yet.</p>';
-  const when = ts => new Date(ts * 1000).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const when = ts => new Date(ts * 1000).toLocaleString('en-US', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
   view.innerHTML = `<div class="app wrap page-in">
     <div class="app-head"><div><h1>Dashboard</h1><div class="sub">${fmtN(d.totals.users)} users · ${fmtN(d.totals.pro)} on Pro · ${fmtINR(d.totals.revenue)} lifetime revenue</div></div>
@@ -2585,7 +2463,7 @@ async function drawCoupons() {
     ${coupons.length ? `<table class="tbl"><thead><tr><th>Code</th><th class="num">Off</th><th class="num">Used</th><th>Plans</th><th>Expires</th><th></th></tr></thead><tbody>
       ${coupons.map(c => `<tr class="${live(c) ? '' : 'dead'}"><td><b>${esc(c.code)}</b>${c.note ? `<div class="hint">${esc(c.note)}</div>` : ''}</td><td class="num">${c.pct}%</td>
         <td class="num">${c.used}${c.max_uses ? ' / ' + c.max_uses : ''}</td><td>${esc(c.plans || 'all')}</td>
-        <td>${c.expires ? new Date(c.expires * 1000).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : 'never'}</td>
+        <td>${c.expires ? new Date(c.expires * 1000).toLocaleDateString('en-US', { day: 'numeric', month: 'short' }) : 'never'}</td>
         <td>${live(c) ? `<button class="btn sm ghost" data-link="${esc(link(c.code))}">Copy link</button><button class="btn sm ghost" data-end="${esc(c.code)}">End</button>` : 'ended'}</td></tr>`).join('')}</tbody></table>`
       : '<p class="hint">No codes yet. A code in a WhatsApp link (e.g. <code>?code=CU50</code>) shows the discounted price as soon as someone opens it.</p>'}
     <form class="coupon-form" id="couponForm">
@@ -2682,7 +2560,7 @@ function barChart(el, series, key, fmt) {
     const s = series[+r.dataset.i];
     $$('.hits rect', el).forEach(x => x.classList.toggle('on', x === r));
     tip.hidden = false;
-    tip.innerHTML = `<b>${fmt(s[key] || 0)}</b><span>${new Date(s.date).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}</span>`;
+    tip.innerHTML = `<b>${fmt(s[key] || 0)}</b><span>${new Date(s.date).toLocaleDateString('en-US', { weekday: 'short', day: 'numeric', month: 'short' })}</span>`;
     const box = el.getBoundingClientRect();
     tip.style.left = Math.min(box.width - 120, Math.max(0, e.clientX - box.left + 12)) + 'px';
     tip.style.top = Math.max(0, e.clientY - box.top - 46) + 'px';
@@ -2718,7 +2596,7 @@ async function route() {
     if (!state.me) { location.hash = '#/'; openAuth('login', false, { next: h }); return; }
     scrollTo(0, 0); return PRIVATE[base](new URLSearchParams(qs));
   }
-  if (!$('.lp-hero')) await renderLanding();
+  if (!$('.lx')) await renderLanding();
   const anchor = path.slice(2).startsWith('#') ? path.slice(3) : '';
   if (anchor) $('#' + anchor)?.scrollIntoView({ behavior: 'smooth' }); else if (h === '#/') scrollTo({ top: 0, behavior: 'smooth' });
 }

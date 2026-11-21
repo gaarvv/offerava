@@ -1,17 +1,39 @@
-# Second daily job refresh (Vercel Hobby allows one cron run a day; this adds the evening run).
-# Needs a repository secret CRON_SECRET with the same value as on Vercel.
+# The daily job refresh. The US pool reads ~300 employer boards and the big-tech career sites: about 13 minutes on a
+# first run, a few minutes once descriptions are saved. That is longer than a Vercel function may run (300 s), so the
+# refresh runs here, on GitHub's runner, and writes straight to the database the site reads.
+#
+# Needs a repository secret DATABASE_URL (the same Postgres URL as on Vercel). Without it, this falls back to asking
+# the site to refresh itself, which only gets through what fits in 300 seconds.
 name: Refresh jobs
 on:
   schedule:
-    - cron: "30 13 * * *"   # 19:00 IST
+    - cron: "0 10 * * *"   # 05:00 US Eastern (06:00 in summer): fresh jobs before the US morning
+    - cron: "0 22 * * *"   # 17:00 US Eastern: the day's new postings
   workflow_dispatch:
 jobs:
   refresh:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      ENABLE_LINKEDIN: "0"
     steps:
-      - name: Call the refresh endpoint
+      - uses: actions/checkout@v4
+        if: env.DATABASE_URL != ''
+      - uses: actions/setup-python@v5
+        if: env.DATABASE_URL != ''
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Refresh the job pool
+        if: env.DATABASE_URL != ''
+        run: |
+          pip install -r requirements.txt
+          python -c "import json, jobstore; print(jobstore.refresh(json.load(open('config.json')), linkedin=False, budget=2400))"
+      - name: Ask the site to refresh itself (no DATABASE_URL secret)
+        if: env.DATABASE_URL == ''
+        env:
+          SITE_URL: ${{ vars.SITE_URL }}
         run: |
           curl -fsS --max-time 310 -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
             "${SITE_URL:-https://offerorbit.vercel.app}/api/cron/refresh"
-        env:
-          SITE_URL: ${{ vars.SITE_URL }}
