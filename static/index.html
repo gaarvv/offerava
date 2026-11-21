@@ -29,6 +29,10 @@
 <!-- async: a module script is otherwise queued with the deferred scripts below, and they'd all wait for jsdelivr -->
 <script type="module" async src="https://cdn.jsdelivr.net/npm/@awesome.me/webawesome@3.14.0/dist-cdn/webawesome.loader.js"></script>
 <!--ANALYTICS-->
+<script>
+  window.va = window.va || function () { (window.vaq = window.vaq || []).push(arguments); };
+</script>
+<script defer src="/_vercel/insights/script.js"></script>
 </head>
 <body>
 <a class="skip" href="#view">Skip to content</a>
