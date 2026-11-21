@@ -10,7 +10,7 @@ import threading
 import time
 
 from db import conn, get_meta, set_meta
-from livesearch import LIVE_SOURCES, REMOTE_RX, city_of
+from livesearch import LIVE_SOURCES, REMOTE_RX, city_of, region_ok
 from scorer import JUNIOR_TITLE, analyze, keep, keep_any, location_ok, placeholder, required_years, title_relevant, too_old
 import sources
 from sources import Job, fetch_boards, fill_details, linkedin_fill_details, linkedin_search, log
@@ -223,7 +223,8 @@ def pool() -> list[Job]:
         if _pool is None:
             _pool_version = get_meta("last_refresh", "")
             # US tech jobs only: a board can list a job abroad that was saved before a location rule changed
-            _pool_all = [j for j in map(_row_to_job, conn().execute("SELECT * FROM jobs")) if keep_any(j) and location_ok(j)]
+            _pool_all = [j for j in map(_row_to_job, conn().execute("SELECT * FROM jobs"))
+                         if keep_any(j) and location_ok(j) and region_ok(j)]
             _pool = [j for j in _pool_all if keep(j)]
             _index = {j.key: j for j in _pool_all}
             _pool_checked = now

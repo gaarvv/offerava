@@ -981,7 +981,8 @@ def _results(a: Actor, key: str, p: dict) -> dict:
         return {"need": "search"}
     t0 = time.perf_counter()
     found: dict[str, object] = {}
-    for j in [livesearch.unpack(d) for d in json.loads(row["jobs"] or "[]")] + livesearch.from_pool(jobstore.pool_all(), p):
+    saved = [j for j in map(livesearch.unpack, json.loads(row["jobs"] or "[]")) if livesearch.region_ok(j)]
+    for j in saved + livesearch.from_pool(jobstore.pool_all(), p):
         k = livesearch.dedupe_key(j)
         found[k] = livesearch._better(found[k], j) if k in found else j
     res = a.resume()

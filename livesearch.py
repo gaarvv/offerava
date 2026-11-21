@@ -687,6 +687,13 @@ def fill_now(j: Job, timeout: float = 9.0) -> bool:
 
 # Hirist, Instahyre and Internshala list Indian jobs only; the US search reads the company-board pool instead.
 INDIA_SITES = os.environ.get("ENABLE_INDIA_SITES", "0") == "1"
+# Sources that only ever list jobs in India. While the India sites are off, anything saved from them earlier (live
+# searches are kept a few days) is left out of the pool and of saved searches.
+INDIA_ONLY = ("Hirist", "Instahyre", "Internshala", "Keka")
+
+
+def region_ok(j: Job) -> bool:
+    return INDIA_SITES or j.source not in INDIA_ONLY
 
 
 def enabled_sources() -> list[str]:
