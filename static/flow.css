@@ -281,7 +281,7 @@ ul.plain{margin:0;padding-left:18px;display:grid;gap:6px;font-size:14.5px;line-h
   .nav .btn.sm,.nav .nav-search{min-height:44px;box-sizing:border-box}
   .nav .nav-search{min-width:44px;justify-content:center}
 }
-@media (max-width:380px){.nav{padding:8px 12px;gap:6px}.nav .brand{font-size:17px}}
+@media (max-width:380px){.nav{padding:8px 12px;gap:6px}.nav .brand-logo{height:19px}}
 
 /* bottom tab bar (signed in, phones): five tabs that each fit on one line */
 .tabbar{grid-template-columns:repeat(5,minmax(0,1fr))!important;background:var(--bg)}

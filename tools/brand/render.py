@@ -31,8 +31,8 @@ def main():
     def job(src, out, w, h=None, transparent=True):
         jobs.append(dict(src=str(src), out=str(out), w=round(w), h=round(h or w), transparent=transparent))
 
-    for s in (16, 32, 48):                                   # favicon.ico: the small cut at its real sizes
-        job(SVG / 'offerorbit-mark-small.svg', tmp / f'fav-{s}.png', s)
+    for s in (16, 32, 48):                                   # favicon.ico: the small cut on its tile, at real sizes
+        job(SVG / 'offerorbit-icon-small.svg', tmp / f'fav-{s}.png', s, transparent=False)
     for out, s in (('apple-touch-icon.png', 180), ('icon-192.png', 192), ('icon-512.png', 512),
                    ('offerorbit-app-icon-1024.png', 1024)):
         job(SVG / 'offerorbit-app-icon.svg', PNG / out, s, transparent=False)
@@ -41,7 +41,8 @@ def main():
     job(SVG / 'offerorbit-avatar.svg', PNG / 'offerorbit-avatar-1024.png', 1024, transparent=False)
     job(SVG / 'offerorbit-avatar-blue.svg', PNG / 'offerorbit-avatar-blue-1024.png', 1024, transparent=False)
     for suf in ('', '-reversed', '-ink', '-white'):
-        job(SVG / f'offerorbit-mark{suf}.svg', PNG / f'offerorbit-mark{suf}-1024.png', 1024)
+        mark = SVG / f'offerorbit-mark{suf}.svg'
+        job(mark, PNG / f'offerorbit-mark{suf}.png', 1024, 1024 * aspect(mark))
         logo, stacked = SVG / f'offerorbit-logo{suf}.svg', SVG / f'offerorbit-logo-stacked{suf}.svg'
         job(logo, PNG / f'offerorbit-logo{suf}.png', 1600, 1600 * aspect(logo))
         job(stacked, PNG / f'offerorbit-logo-stacked{suf}.png', 1200, 1200 * aspect(stacked))
