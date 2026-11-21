@@ -16,6 +16,13 @@ import usfacts
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/130.0 Safari/537.36")
 session = requests.Session()
+# When a refresh has little time (Vercel stops a function at 300 s), the career sites that page through results one
+# request at a time stop paging at this moment (0: no limit). jobstore.refresh() sets it.
+PAGING_DEADLINE = [0.0]
+
+
+def _late() -> bool:
+    return bool(PAGING_DEADLINE[0]) and time.time() > PAGING_DEADLINE[0]
 session.headers.update({"User-Agent": UA, "Accept-Language": "en-US,en;q=0.9"})
 
 
@@ -253,7 +260,7 @@ def workday(spec: str) -> list[Job]:
     out, seen = [], set()
     for q in WORKDAY_QUERIES:
         offset, total = 0, 1
-        while offset < min(total, 100):
+        while offset < min(total, 100) and not _late():
             try:
                 r = session.post(f"{api}/jobs", timeout=20, headers={"Accept": "application/json"},
                                  json={"appliedFacets": {}, "limit": 20, "offset": offset, "searchText": q})
@@ -378,6 +385,8 @@ def amazon(_: str = "") -> list[Job]:
     """amazon.jobs search: the 1,000 newest US tech postings, each with its full description and qualifications."""
     out = []
     for offset in range(0, 1000, 100):
+        if _late():
+            break
         d = get(f"https://www.amazon.jobs/en/search.json?base_query=&normalized_country_code[]=USA{_AMAZON_CATS}"
                 f"&result_limit=100&offset={offset}&sort=recent", as_json=True) or {}
         jobs = d.get("jobs") or []
@@ -403,6 +412,8 @@ def google(_: str = "") -> list[Job]:
     early-career and intern levels: the ones the product is for."""
     out = []
     for page in range(1, 41):
+        if _late():
+            break
         html_ = get(f"{_GOOGLE}?location=United%20States&target_level=EARLY&target_level=INTERN_AND_APPRENTICE&page={page}")
         m = re.search(r"AF_initDataCallback\(\{key: 'ds:1'.*?data:(\[.*?\]), sideChannel", html_ or "", re.S)
         if not m:
@@ -455,6 +466,8 @@ def microsoft(_: str = "") -> list[Job]:
     seen, out = set(), []
     for q in ("software engineer", "data"):  # most of its US tech roles; each page is a 3-second call
         for start in range(0, 300, 10):
+            if _late():
+                break
             d = _ms_get(f"{_MS}/api/pcsx/search?domain=microsoft.com&query={quote_plus(q)}&location=United%20States&start={start}")
             pos = ((d or {}).get("data") or {}).get("positions") or []
             for x in pos:
@@ -479,6 +492,8 @@ def apple(_: str = "") -> list[Job]:
     """jobs.apple.com search pages for the US (20 a page); the summary is in the page, the rest on the posting."""
     out = []
     for page in range(1, 31):
+        if _late():
+            break
         html_ = get(f"https://jobs.apple.com/en-us/search?location=united-states-USA&sort=newest&page={page}")
         m = re.search(r"window\.__staticRouterHydrationData\s*=\s*JSON\.parse\((\".*?\")\);", html_ or "", re.S)
         if not m:
@@ -550,6 +565,8 @@ def oracle_hcm(spec: str) -> list[Job]:
     loc = f"locationId={where}" if where.isdigit() else f"location={quote_plus(where or 'United States')}"
     out = []
     for offset in range(0, 600, 100):
+        if _late():
+            break
         d = get(f"https://{host}/hcmRestApi/resources/latest/recruitingCEJobRequisitions?onlyData=true"
                 f"&expand=requisitionList.secondaryLocations&finder=findReqs;siteNumber={site},limit=100,offset={offset},"
                 f"{loc},sortBy=POSTING_DATES_DESC", as_json=True) or {}

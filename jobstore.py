@@ -12,6 +12,7 @@ import time
 from db import conn, get_meta, set_meta
 from livesearch import LIVE_SOURCES, REMOTE_RX, city_of
 from scorer import JUNIOR_TITLE, analyze, keep, keep_any, location_ok, placeholder, required_years, title_relevant, too_old
+import sources
 from sources import Job, fetch_boards, fill_details, linkedin_fill_details, linkedin_search, log
 
 CLOSED_AFTER_HOURS = float(os.environ.get("CLOSED_AFTER_HOURS", "36"))
@@ -124,7 +125,12 @@ def refresh(cfg: dict, linkedin: bool = True, budget: float | None = None) -> di
             found += cards
 
         log("Fetching company boards ...")
-        fetched = fetch_boards(cfg)
+        # A short budget (Vercel) caps how long the career sites may page; the rest is read on a longer run.
+        sources.PAGING_DEADLINE[0] = t0 + budget * .45 if budget is not None and budget < 600 else 0.0
+        try:
+            fetched = fetch_boards(cfg)
+        finally:
+            sources.PAGING_DEADLINE[0] = 0.0
         boards = [j for j in fetched if keep_any(j) and (location_ok(j, cfg) or MULTI_LOC.search(j.location))]
         # Counted for the landing page: tech postings in the US that were read and kept out, and why.
         seen_us = [j for j in fetched if location_ok(j, cfg) and title_relevant(j.title)]

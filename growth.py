@@ -70,8 +70,8 @@ def jobs_for(slug: str, limit: int = 60) -> list[Job]:
     return out[:limit]
 
 
-OG_DESC = ("Upload your resume once. OfferOrbit finds jobs that fit you on job sites and company career pages, scores "
-           "your resume against each one, and rewrites it for the job you pick.")
+OG_DESC = ("OfferOrbit reads US employers' own career pages every day, scores every opening against your resume, and "
+           "rewrites your resume for the jobs you pick. No ghost jobs, nothing invented, nothing that renews.")
 
 
 def og_tags(title: str, desc: str, url: str) -> str:

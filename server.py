@@ -1868,9 +1868,13 @@ def cron_refresh(request: Request):
     """Vercel Cron (see vercel.json) calls this with "Authorization: Bearer $CRON_SECRET"."""
     if not CRON_SECRET or not secrets.compare_digest(request.headers.get("Authorization", ""), f"Bearer {CRON_SECRET}"):
         raise HTTPException(403)
-    # Vercel stops the function at 300 s; leave time for the alerts and digest after the scrape.
-    # The career sites take ~90 s to list; descriptions get what's left so the whole run ends well inside 300 s.
-    stats = jobstore.refresh(CFG, linkedin=ENABLE_LINKEDIN, budget=150 if ON_VERCEL else None)
+    # The full refresh runs in GitHub Actions (.github/workflows/refresh.yml), which has no 300 s limit. When it has
+    # run in the last 10 hours this only sends the alerts and emails; otherwise it refreshes what fits: the paging
+    # career sites stop at ~70 s, descriptions get what's left, and the whole run ends inside Vercel's 300 s.
+    if ON_VERCEL and time.time() - jobstore.last_refresh() < 10 * 3600:
+        stats = {"skipped": "refreshed in the last 10 hours"}
+    else:
+        stats = jobstore.refresh(CFG, linkedin=ENABLE_LINKEDIN, budget=150 if ON_VERCEL else None)
     try:
         stats["alerts"] = alerts.send_due(CFG)
     except Exception as e:
@@ -2266,7 +2270,7 @@ def _versioned(page: str) -> str:
 _INDEX = _versioned((HERE / "static" / "index.html").read_text(encoding="utf-8")
                     .replace("<!--ANALYTICS-->", _analytics_snippet())
                     .replace("<!--OG-->", f'<link rel="canonical" href="{growth.SITE_URL}/">'
-                             + growth.og_tags("OfferOrbit · A new resume for every job you apply to", growth.OG_DESC,
+                             + growth.og_tags("OfferOrbit · Real jobs, ranked against your resume", growth.OG_DESC,
                                               growth.SITE_URL + "/")))
 
 
