@@ -193,7 +193,9 @@
     </div></section>
     </div>`;
 
+    // A pass: straight to checkout when signed in; otherwise sign up first and carry on to checkout after (app.js).
     view.querySelectorAll('[data-pick]').forEach(b => b.addEventListener('click', () => {
+      if (ctx.buy) return ctx.buy(b.dataset.pick);
       try { localStorage.setItem('oo.pass', JSON.stringify(b.dataset.pick)); } catch {}
       openAuth('signup');
     }));

@@ -25,6 +25,9 @@ import secrets
 import threading
 import time
 from collections import defaultdict
+from urllib.parse import quote
+
+import requests
 
 from fastapi import Depends, FastAPI, File, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
@@ -538,10 +541,12 @@ def _my_payments(user_id: int) -> list[dict]:
         days = plan["days"] if plan else int(re.sub(r"\D", "", r["plan"] or "") or 0)
         gw = r["gateway"] or ""
         out.append({"ref": r["order_id"], "plan": r["plan"], "amount": r["amount"], "status": r["status"],
+                    "currency": payments.currency(r["plan"]),
                     "plan_name": plan["name"] if plan else f"Pro · {days} days (gift)", "days": days,
                     "paid_at": r["paid_at"] or r["created"], "valid_until": r["valid_until"],
                     "method": "UPI" if gw == "upi" or r["order_id"].startswith("upi_") else "Code" if gw == "free"
-                              else "Gift" if r["status"] == "gift" else "Razorpay",
+                              else "Gift" if r["status"] == "gift" else "Card, through Dodo Payments" if gw.startswith("dodo")
+                              else "Demo" if gw == "demo" else "Razorpay",
                     "utr": r["payment_id"] if gw == "upi" or r["order_id"].startswith("upi_") else ""})
     return out
 
@@ -556,7 +561,7 @@ def _my_orders(user_id: int) -> list[dict]:
         f"AND (status IN ('claimed','rejected') OR (plan IN ({marks}) AND status='paid')) ORDER BY created DESC LIMIT 5",
         (user_id, time.time() - 60 * 86400, *payments.SERVICE_PLANS))
     return [{**dict(r), "has_kit": bool(r["has_kit"]) and bool(r["delivered"]), "early": bool(r["early"]),
-             "plan_name": payments.PLANS.get(r["plan"], {}).get("name", r["plan"]),
+             "plan_name": payments.PLANS.get(r["plan"], {}).get("name", r["plan"]), "currency": payments.currency(r["plan"]),
              "service": r["plan"] in payments.SERVICE_PLANS} for r in rows]
 
 
@@ -1750,8 +1755,9 @@ def _maybe_user(request: Request):
 
 
 def _plans(email: str | None) -> dict:
-    return {"mode": payments.mode(email), "limits": {"ats_per_day": FREE_ATS_PER_DAY, "free_tailors": FREE_TAILORS,
-                                                     "free_matches": FREE_MATCHES},
+    m = payments.mode(email)
+    return {"mode": m, "test": m == "dodo" and payments.DODO_TEST,  # a test checkout says so, and which card to use
+            "limits": {"ats_per_day": FREE_ATS_PER_DAY, "free_tailors": FREE_TAILORS, "free_matches": FREE_MATCHES},
             "plans": [{"id": k, **v} for k, v in payments.PUBLIC_PLANS.items()],
             "resume_fix_open": payments.open_services() < payments.RESUME_FIX_MAX_OPEN}
 
@@ -1800,9 +1806,66 @@ def order(body: OrderIn, user=Depends(current_user)):
         if payments.open_services() >= payments.RESUME_FIX_MAX_OPEN:
             raise HTTPException(409, "Resume Fix is fully booked right now. Check back in a day or two.")
     _rate_limit(f"order:{user['id']}", limit=20)
-    o = payments.create_order(user["id"], body.plan, body.notes.strip(), coupon, user["email"])
+    try:
+        o = payments.create_order(user["id"], body.plan, body.notes.strip(), coupon, user["email"], user["name"] or "",
+                                  growth.SITE_URL)
+    except (RuntimeError, requests.RequestException) as e:
+        log(f"checkout failed for user {user['id']}: {e!r}")
+        raise HTTPException(502, "Checkout couldn't start. Try again in a minute.")
     track("checkout_start", user_id=user["id"], utm=body.plan, amount=o["amount"])
     return {**o, "email": user["email"], "name": user["name"]}
+
+
+@app.get("/api/billing/order/{order_id}")
+def order_status(order_id: str, user=Depends(current_user)):
+    """The billing page asks this after Dodo sends the buyer back, until the payment is confirmed."""
+    row = conn().execute("SELECT plan, status, valid_until FROM payments WHERE order_id=? AND user_id=?",
+                         (order_id[:80], user["id"])).fetchone()
+    if not row:
+        raise HTTPException(404, "No such order")
+    return {"status": row["status"], "plan": row["plan"], "valid_until": row["valid_until"],
+            "plan_name": payments.PLANS.get(row["plan"], {}).get("name", row["plan"])}
+
+
+class OrderRef(BaseModel):
+    order_id: str = Field(max_length=80)
+
+
+@app.post("/api/billing/demo")
+def demo_pay(body: OrderRef, user=Depends(current_user)):
+    """Local development only (DEMO_PAYMENTS=1): the pretend checkout's pay button."""
+    if not payments.demo_confirm(user["id"], body.order_id):
+        raise HTTPException(400, "Not a demo order")
+    return {"ok": True}
+
+
+class NotifyIn(BaseModel):
+    plan: str = Field(default="", max_length=20)
+
+
+@app.post("/api/billing/notify")
+def pass_notify(body: NotifyIn, user=Depends(current_user)):
+    """While passes aren't on sale: remember who asked, so they can be told when checkout opens."""
+    if not conn().execute("SELECT 1 FROM events WHERE kind='pass_notify' AND user_id=?", (user["id"],)).fetchone():
+        track("pass_notify", user_id=user["id"], utm=body.plan if body.plan in payments.PUBLIC_PLANS else "")
+    return {"ok": True}
+
+
+@app.post("/api/billing/dodo-webhook")
+async def dodo_webhook(request: Request):
+    """Dodo Payments' webhook (payment.succeeded, refund.succeeded), signed the Standard Webhooks way."""
+    ok = payments.dodo_webhook(await request.body(), request.headers)
+    return JSONResponse({"ok": ok}, status_code=200 if ok else 400)
+
+
+@app.get("/billing/return/{order_id}")
+def billing_return(order_id: str, payment_id: str = Query("", max_length=100), status: str = Query("", max_length=40)):
+    """Where Dodo sends the buyer after its checkout page. We look the payment up ourselves (the webhook does too),
+    then the billing page shows the pass, or what went wrong."""
+    order_id = order_id[:80]
+    ok = bool(payment_id) and payments.dodo_confirm(order_id, payment_id)
+    flag = "" if ok or status in ("", "succeeded", "processing") else "&failed=1"
+    return RedirectResponse(f"/#/billing?paid={quote(order_id)}{flag}", status_code=303)
 
 
 class ClaimIn(BaseModel):
@@ -2117,6 +2180,8 @@ def admin_stats(days: int = 30, user=Depends(current_user)):
     def count(sql, *args):
         return db.execute(sql, args).fetchone()[0] or 0
 
+    usd = "plan IN (" + ",".join(f"'{p}'" for p in payments.USD_PLANS) + ")"  # our own plan ids, not user input
+
     def window(d):
         t = now - d * 86400
         return {
@@ -2128,7 +2193,7 @@ def admin_stats(days: int = 30, user=Depends(current_user)):
             "tailors": count("SELECT COUNT(*) FROM events WHERE kind='tailor' AND ts>=?", t),
             "checkouts": count("SELECT COUNT(DISTINCT user_id) FROM events WHERE kind='checkout_start' AND ts>=?", t),
             "buyers": count("SELECT COUNT(DISTINCT user_id) FROM payments WHERE status='paid' AND created>=?", t),
-            "revenue": count("SELECT SUM(amount) FROM payments WHERE status='paid' AND created>=?", t),
+            "revenue": count(f"SELECT SUM(amount) FROM payments WHERE status='paid' AND {usd} AND created>=?", t),
         }
 
     daily: dict[str, dict] = {}
@@ -2138,7 +2203,7 @@ def admin_stats(days: int = 30, user=Depends(current_user)):
     for r in db.execute(f"SELECT {ist_day('created')} d, COUNT(*) n FROM users WHERE created>=? GROUP BY d", (since,)):
         daily.setdefault(r["d"], {})["signups"] = r["n"]
     for r in db.execute(f"SELECT {ist_day('created')} d, SUM(amount) n FROM payments "
-                        "WHERE status='paid' AND created>=? GROUP BY d", (since,)):
+                        f"WHERE status='paid' AND {usd} AND created>=? GROUP BY d", (since,)):
         daily.setdefault(r["d"], {})["revenue"] = r["n"]
     series = []
     for i in range(days - 1, -1, -1):
@@ -2155,14 +2220,16 @@ def admin_stats(days: int = 30, user=Depends(current_user)):
     return {
         "today": window(1), "week": window(7), "period": window(days), "days": days, "series": series,
         "referrers": top("ref"), "campaigns": top("utm"), "pages": top("path"),
-        "payments": [dict(r) for r in db.execute(
+        "payments": [{**dict(r), "currency": payments.currency(r["plan"])} for r in db.execute(
             "SELECT p.created, p.plan, p.amount, p.status, u.email FROM payments p JOIN users u ON u.id=p.user_id "
             "ORDER BY p.created DESC LIMIT 12")],
         "recent_users": [dict(r) for r in db.execute(
             "SELECT email, created, pro_until FROM users ORDER BY created DESC LIMIT 10")],
         "totals": {"users": count("SELECT COUNT(*) FROM users"),
                    "pro": count("SELECT COUNT(*) FROM users WHERE pro_until>?", now),
-                   "revenue": count("SELECT SUM(amount) FROM payments WHERE status='paid'")},
+                   "revenue": count(f"SELECT SUM(amount) FROM payments WHERE status='paid' AND {usd}"),
+                   "revenue_inr": count(f"SELECT SUM(amount) FROM payments WHERE status='paid' AND NOT {usd}"),
+                   "waitlist": count("SELECT COUNT(DISTINCT user_id) FROM events WHERE kind='pass_notify'")},
         "first_uploaders": _first_uploaders_paid(),
         "company_searches": [dict(r) for r in db.execute(
             "SELECT LOWER(path) AS name, COUNT(*) AS n FROM events WHERE kind='company_search' AND ts>=? "

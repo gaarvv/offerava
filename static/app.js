@@ -7,6 +7,12 @@ const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const fine = matchMedia('(pointer: fine)').matches;
 const view = $('#view');
 const inr = paise => '₹' + (paise / 100).toLocaleString('en-US');
+// Prices as people read them: $12, or $8.50. Rupees only for the retired India plans (orders from before the switch).
+const money = (amt, cur = 'USD') => cur === 'INR' ? inr(amt)
+  : '$' + (amt / 100).toLocaleString('en-US', { minimumFractionDigits: amt % 100 ? 2 : 0, maximumFractionDigits: 2 });
+const perDayOf = (amt, days) => { const c = amt / days; return c < 100 ? `${Math.round(c)}¢ a day` : `${money(Math.round(c))} a day`; };
+const PASS_LENGTH = { sprint: '2 weeks', month: '30 days', season: '3 months' };
+const passName = p => p.name.split(' · ')[0];
 
 const store = {
   get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
@@ -252,11 +258,10 @@ const FAQ = cfg => {
   ['What is Resume Fix?', 'A done-for-you rewrite checked by a person. Tell us the role you’re applying for, and within 48 hours we email you your resume rewritten for it, a shortlist of open jobs that fit, and referral messages for the best ones. It includes 30 days of Pro.'],
   ['Which payment methods work?', 'UPI, cards, net banking and wallets via Razorpay.'],
 ]; };
-const UPI_FAQ = 'UPI from any app: Google Pay, PhonePe, Paytm or your bank’s app. Scan the QR or tap “Pay with UPI”, then enter the payment’s reference number (UTR). We confirm it within a few hours and email you.';
 const aiLimits = () => ({ free: state.config?.limits?.free_ai ?? 1, pro: state.config?.limits?.pro_ai ?? 25 });
 const aiResumes = n => `${n} AI resume${n === 1 ? '' : 's'}`;
-const PLAN_FEATURES = () => [`Up to ${aiLimits().pro} AI resumes a day`, 'Referral message and cold email with each one', 'Email alerts for new strong matches', 'Everything in Free'];
-const FREE_FEATURES = () => ['Job search across every source', 'A score for every job', `${aiResumes(aiLimits().free)} a day`, 'LaTeX resume builder + PDF', 'Application tracker & drives'];
+const PLAN_FEATURES = () => [`Up to ${aiLimits().pro} tailored resumes a day`, 'A referral note and cold email with each', 'Email when a strong new match posts', 'Everything in Free'];
+const FREE_FEATURES = () => ['Every job and every score', 'Filters for years, sponsorship and pay', `${aiResumes(aiLimits().free)} a day`, 'Resume builder and job tracker'];
 // One source for every Free vs Pro comparison on the site: [feature, free, pro].
 const COMPARE = () => [
   ['Job search: job sites and company career pages, filtered to your titles, places and experience', '✓', '✓'],
@@ -286,7 +291,7 @@ async function loadCoupon(code = store.get('oo.code', '')) {
 }
 const couponFor = id => state.coupon && (!state.coupon.plans.length || state.coupon.plans.includes(id)) ? state.coupon : null;
 const priceOf = p => { const c = couponFor(p.id); return c ? Math.round(p.amount * (100 - c.pct) / 100 / 100) * 100 : p.amount; };
-const priceHTML = p => priceOf(p) === p.amount ? inr(p.amount) : `${inr(priceOf(p))} <s class="was">${inr(p.amount)}</s>`;
+const priceHTML = p => priceOf(p) === p.amount ? money(p.amount, p.currency) : `${money(priceOf(p), p.currency)} <s class="was">${money(p.amount, p.currency)}</s>`;
 
 /* Invites: /r/<code> leaves the code in a cookie. The page says who sent it, signup records it on the server, and the
    friend's first plan adds days for both of them (payments._referral). */
@@ -316,12 +321,9 @@ function invitePanelHTML(r) {
 }
 
 function pricingHTML() {
-  const P = Object.fromEntries(state.plans.plans.map(p => [p.id, p]));
   return `${inviteNote()}<div class="pricing">
-    ${planCard({ name: 'Free', amount: 0 }, FREE_FEATURES(), ['Referral messages', 'Job alerts'])}
-    ${P.pro_week ? planCard(P.pro_week, PLAN_FEATURES(), [], '', 'For a quick push before a deadline') : ''}
-    ${P.pro_season ? planCard(P.pro_season, ['Everything in Sprint', 'Covers a whole placement season', 'Best value per day'], [], 'Most popular') : ''}
-    ${P.pro_year ? planCard(P.pro_year, ['Everything in Sprint', 'Stay ready all year', 'For switching jobs, too']) : ''}
+    ${planCard({ name: 'Free', amount: 0 }, FREE_FEATURES(), ['Referral notes and cold emails', 'Job alerts'])}
+    ${state.plans.plans.map(p => planCard(p, PLAN_FEATURES(), [], p.hot ? 'Most popular' : '')).join('')}
   </div>${resumeFixHTML()}`;
 }
 
@@ -341,7 +343,7 @@ function resumeFixHTML() {
       <span class="hint">One-time payment. 7-day refund if you’re not happy.</span></div>
   </div>`;
 }
-const planPrice = (id, fallback) => { const p = state.plans?.plans.find(x => x.id === id); return p ? inr(priceOf(p)) : fallback; };
+const planPrice = (id, fallback) => { const p = state.plans?.plans.find(x => x.id === id); return p ? money(priceOf(p), p.currency) : fallback; };
 
 const LP_RESUME = {  // a fictional sample for the landing page (marked as one there): one dense, full page
   basics: { name: 'Ananya Rao', role: 'Software Engineer | Backend & Distributed Systems | Java · Go · Kafka · PostgreSQL · AWS',
@@ -412,6 +414,7 @@ async function renderLanding() {
     view, esc, cta, cfg, texFonts,
     api: path => api(path).catch(() => null),
     openAuth: kind => openAuth(kind),
+    buy: plan => checkout(plan),
   });
   stopLandingFX = () => stop?.();
   loadProfile().then(p => {  // a returning visitor's buttons pick up where they left off
@@ -423,13 +426,12 @@ async function renderLanding() {
 
 function planCard(p, yes, no = [], tag = '', sub = '') {
   const free = !p.amount, amt = free ? 0 : priceOf(p), c = !free && couponFor(p.id);
-  const perDay = free ? '' : `₹${(amt / 100 / p.days).toFixed(amt / 100 / p.days < 10 ? 1 : 0)}/day`;
-  const label = free ? 'Start free' : `Get ${p.days === 7 ? '7 days' : p.days === 90 ? '90 days' : '1 year'}`;
+  const label = free ? 'Start free' : state.plans?.mode === 'disabled' ? `Email me when ${passName(p)} opens` : `Get ${passName(p)}`;
   return `<div class="plan reveal ${tag ? 'hot' : ''}" data-spot>
     ${tag ? `<span class="tag">${tag}</span>` : ''}
-    <h3>${esc(free ? 'Free' : p.name)}</h3>
-    <div class="price">${free ? '₹0' : priceHTML(p)}<small>${free ? 'forever' : p.days === 7 ? '/ 7 days' : p.days === 90 ? '/ 90 days' : '/ year'}</small></div>
-    <div class="per">${free ? 'No card needed' : c ? `<span class="code-tag">${esc(c.code)} · ${c.pct}% off</span>` : perDay + ' · one-time'}</div>
+    <h3>${esc(free ? 'Free' : passName(p))}</h3>
+    <div class="price">${free ? '$0' : priceHTML(p)}<small>${free ? 'forever' : `/ ${PASS_LENGTH[p.id] || `${p.days} days`}`}</small></div>
+    <div class="per">${free ? 'No card needed' : c ? `<span class="code-tag">${esc(c.code)} · ${c.pct}% off</span>` : perDayOf(amt, p.days) + ' · one-time'}</div>
     ${free ? '' : `<div class="valid">Pro until <b>${fmtDate(proBase() + p.days * 86400)}</b>${state.me?.pro ? ', added on to your current Pro' : ''}</div>`}
     ${sub ? `<p class="plan-sub">${esc(sub)}</p>` : ''}
     <ul>${yes.map(x => `<li>${esc(x)}</li>`).join('')}${no.map(x => `<li class="no">${esc(x)}</li>`).join('')}</ul>
@@ -1300,7 +1302,7 @@ function aiProgressHTML(r, busy) {
 
 function aiUpsell(msg, pro) {
   return `<div class="tool-empty"><p>${esc(msg)}</p>
-    ${pro ? '' : `<button class="btn primary" data-act="buy" data-plan="pro_week">Get ${state.config?.limits?.pro_ai ?? 25} a day with a pass</button>
+    ${pro ? '' : `<button class="btn primary" data-act="buy" data-plan="sprint">Get ${state.config?.limits?.pro_ai ?? 25} a day with a pass</button>
     <p class="hint">Or come back tomorrow for another. <a href="#/billing" class="linkish">See all plans</a></p>
     <p class="hint"><a href="#/billing?invite=1" class="linkish">Invite a friend</a>: when they buy a plan, you both get ${daysOf(refDays())} of Pro.</p>`}</div>`;
 }
@@ -1319,7 +1321,7 @@ function aiDoneHTML(r, j) {
     ${r.changes?.length ? `<div class="jd-sec"><h4>What changed</h4><ul class="plain">${r.changes.map(f => `<li>${esc(f)}</li>`).join('')}</ul>
       ${pairs.length ? `<details class="diff"><summary>Line by line · ${pairs.length}</summary>${pairs.map(([a, b]) => `<div class="dl">${a ? `<del>${esc(a)}</del>` : ''}<ins>${esc(b)}</ins></div>`).join('')}</details>` : ''}</div>` : ''}
     ${r.referral ? block('aiRef', 'Referral request (LinkedIn)', r.referral) + block('aiMail', 'Cold email', r.email) : state.me?.pro ? '' : `<div class="jd-sec fix-mini"><h4>Referral message and cold email</h4>
-      <p class="hint">Pro writes both with every AI resume, for the same job, from the same facts.</p><button class="btn sm primary" data-act="buy" data-plan="pro_week">Get a pass</button></div>`}`;
+      <p class="hint">Pro writes both with every AI resume, for the same job, from the same facts.</p><button class="btn sm primary" data-act="buy" data-plan="sprint">Get a pass</button></div>`}`;
 }
 
 /* Which bullets were rewritten: each new bullet next to the original it's closest to. */
@@ -2174,10 +2176,13 @@ async function renderBilling(q) {
   const [, invite] = await Promise.all([loadPlans(), api('/api/referral').catch(() => null)]);
   const me = state.me, until = me.pro_until ? new Date(me.pro_until * 1000) : null;
   view.innerHTML = `<div class="app wrap page-in">
-    <div class="app-head"><div><h1>${me.pro ? 'You’re on <span class="grad-text">Pro</span>' : 'Go <span class="grad-text">Pro</span> while you’re applying'}</h1>
+    <div class="app-head"><div><h1>${me.pro ? 'You’re on Pro' : 'Pay for the weeks you’re searching'}</h1>
       <div class="sub">${me.pro ? `Active until ${until.toLocaleDateString('en-US', { day: 'numeric', month: 'long', year: 'numeric' })}, ${Math.ceil((me.pro_until - Date.now() / 1000) / 86400)} days left. Buying again adds to it.` : 'One-time payment. Pro runs for the days you buy and stops by itself. Nothing auto-renews.'}</div></div></div>
-    ${state.plans.mode === 'demo' ? `<div class="warn" style="margin-bottom:22px"><b>Demo mode.</b> Razorpay keys aren’t set, so checkout simulates a successful payment. Don’t run this in production.</div>` : ''}
-    ${state.plans.mode === 'disabled' ? `<div class="warn" style="margin-bottom:22px">Payments open very soon. Everything in the free plan works today.</div>` : ''}
+    ${state.plans.mode === 'demo' ? `<div class="warn" style="margin-bottom:22px"><b>Demo mode.</b> No payment company is connected, so checkout pretends a card went through. Local development only.</div>` : ''}
+    ${state.plans.test ? `<div class="warn" style="margin-bottom:22px"><b>Test checkout.</b> Pay with card 4242 4242 4242 4242, any future date and CVC 123. No real money moves.</div>` : ''}
+    ${state.plans.mode === 'disabled' ? `<div class="nudge slim" style="margin-bottom:22px"><div><b>Passes go on sale in a few days.</b> ${store.get('oo.notified', false)
+      ? `We’ll email ${esc(me.email)} when they do. Everything in Free works today.`
+      : 'Everything in Free works today, and we can email you when checkout opens.'}</div>${store.get('oo.notified', false) ? '' : '<button class="btn sm primary" type="button" id="notifyMe">Email me</button>'}</div>` : ''}
     ${ordersHTML(me.orders || [])}
     ${pricingHTML()}
     ${invite ? invitePanelHTML(invite) : ''}
@@ -2188,9 +2193,10 @@ async function renderBilling(q) {
     <div class="panel compare"><h3>Free vs Pro</h3><table class="tbl cmp"><thead><tr><th></th><th>Free</th><th>Pro</th></tr></thead><tbody>
       ${COMPARE(state.plans.limits)
         .map(([f, a, b]) => `<tr><td>${f}</td><td>${a}</td><td><b>${b}</b></td></tr>`).join('')}</tbody></table></div>
-    <p class="hint" style="margin-top:22px">${state.plans.mode === 'upi' ? 'Pay by UPI from any app. We confirm each payment by hand, usually within a few hours.' : 'Payments are processed securely by Razorpay.'} See our <a href="/legal#refunds" style="color:var(--c)">refund policy</a>.</p>
+    <p class="hint" style="margin-top:22px">Payments are handled by Dodo Payments, our merchant of record, by card, Apple Pay or Google Pay; Dodo also takes care of any sales tax. Passes never renew. See our <a href="/legal#refunds">refund policy</a>.</p>
   </div>`;
   $$('[data-plan]').forEach(b => b.onclick = () => checkout(b.dataset.plan));
+  $('#notifyMe')?.addEventListener('click', () => notifyMe(''));
   $$('[data-receipt]').forEach(b => b.onclick = () => openReceipt(me.payments[+b.dataset.receipt]));
   $('#codeForm').onsubmit = async e => {
     e.preventDefault();
@@ -2206,6 +2212,45 @@ async function renderBilling(q) {
   });
   reveals(); tiltify();
   if (q?.has?.('invite')) $('#invite')?.scrollIntoView({ block: 'center' });
+  // Back from Dodo's checkout (/billing/return sends them here), or a pass picked before signing in.
+  if (q?.get?.('paid')) confirmPaid(q.get('paid'), q.has('failed'));
+  else if (q?.get?.('buy') && state.plans.plans.some(p => p.id === q.get('buy'))) {
+    history.replaceState(null, '', '#/billing');
+    checkout(q.get('buy'));
+  }
+}
+
+/* Dodo sends the buyer back here. The server has usually confirmed the payment already (it looks it up, and Dodo's
+   webhook says so too); if not yet, ask every couple of seconds for a minute and a half. */
+async function confirmPaid(orderId, failed) {
+  history.replaceState(null, '', '#/billing');
+  if (failed) {
+    openModal(`<h2>The payment didn’t go through</h2><p class="m">Nothing was charged for this pass. Try again, or use another card.</p>
+      <button class="btn primary" data-close>OK</button>`);
+    return;
+  }
+  openModal(`<h2>Confirming your payment…</h2><p class="m">This usually takes a few seconds.</p><div class="spinner" style="margin:18px auto"></div>`, false);
+  const t0 = Date.now();
+  while (Date.now() - t0 < 90e3 && !$('#modal').hidden) {
+    const r = await api('/api/billing/order/' + encodeURIComponent(orderId)).catch(() => null);
+    if (r && (r.status === 'paid' || r.status === 'test_paid')) { closeModal(); await afterPayment(r.plan); return renderBilling(); }
+    if (r && (r.status === 'failed' || r.status === 'refunded')) break;
+    await new Promise(ok => setTimeout(ok, 2500));
+  }
+  if ($('#modal').hidden) return;
+  $('#modalCard').innerHTML = `<button class="icon-btn x" data-close aria-label="Close">✕</button><h2>Still waiting on the card company</h2>
+    <p class="m">If your payment went through, your pass switches on within a few minutes; refresh this page to check. If it doesn’t, email
+    <a href="mailto:offerorbit.support@gmail.com">offerorbit.support@gmail.com</a> with your order number <b>${esc(orderId)}</b>.</p>
+    <button class="btn primary" data-close>OK</button>`;
+}
+
+/* While passes aren't on sale: note who wants one, so they hear when checkout opens. */
+async function notifyMe(plan) {
+  if (!state.me) return openAuth('signup', false, { why: 'pass', next: `#/billing${plan ? '?buy=' + plan : ''}` });
+  try { await api('/api/billing/notify', { method: 'POST', json: { plan: plan || '' } }); } catch {}
+  store.set('oo.notified', true);
+  toast(`Thanks. We’ll email ${state.me.email} when passes go on sale.`);
+  if (location.hash.startsWith('#/billing')) renderBilling();
 }
 
 function ordersHTML(orders) {
@@ -2217,7 +2262,7 @@ function ordersHTML(orders) {
     : o.delivered ? 'Delivered ✓ Check your inbox (and spam) for your rewritten resume.'
     : `In progress. Your rewritten resume arrives by email by ${new Date((o.created + 172800) * 1000).toLocaleDateString('en-US', { weekday: 'short', day: 'numeric', month: 'short' })}.`;
   return `<div class="panel orders"><h3>Your orders</h3>${orders.map(o => `<div class="order-row">
-    <div><b>${esc(o.plan_name)}</b> · ${inr(o.amount)}</div><p class="hint">${line(o)}</p></div>`).join('')}</div>`;
+    <div><b>${esc(o.plan_name)}</b> · ${money(o.amount, o.currency)}</div><p class="hint">${line(o)}</p></div>`).join('')}</div>`;
 }
 
 /* On load: a visitor from an invite link hears who sent it (once), and an inviter hears when a friend's plan added days. */
@@ -2259,100 +2304,16 @@ function watchPayments() {
   }, 8000);
 }
 
-function loadQr() {
-  return new Promise((res, rej) => {
-    if (window.qrcode) return res();
-    const s = document.createElement('script'); s.src = 'https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js';
-    s.onload = res; s.onerror = () => rej(new Error('Could not load the QR code')); document.head.append(s);
-  });
-}
-
-function openFixIntake() {
-  if (!state.me.resume) {
-    openModal(`<h2>Add your resume first</h2><p class="m">Resume Fix rewrites the resume you have now, so upload it (or build one) and come back.</p>
-      <a class="btn primary lg" href="#/start" data-close>Upload my resume</a>`);
-    return;
-  }
-  openModal(`<h2>Resume Fix</h2><p class="m">${planPrice('resume_fix', '₹149')} · rewritten for your target role and emailed to <b>${esc(state.me.email)}</b> within 48 hours. Includes 30 days of Pro.</p>
-    <form id="fixForm">
-      <input class="input" name="role" required minlength="3" maxlength="120" placeholder="Role you’re applying for, e.g. SDE-1 / Frontend Developer">
-      <textarea class="input" name="extra" rows="3" maxlength="450" placeholder="Anything else? Target companies or cities, projects to highlight, what you think is weak (optional)"></textarea>
-      <p class="hint">We’ll work from <b>${esc(state.me.resume.filename)}</b>. Replace it on the Matches page first if it’s out of date.</p>
-      <div class="err" id="fixErr"></div>
-      <button class="btn primary lg" type="submit">Continue to payment</button>
-    </form>`);
-  $('#fixForm').onsubmit = e => {
-    e.preventDefault();
-    const f = new FormData(e.target), extra = f.get('extra').trim();
-    checkout('resume_fix', `Role: ${f.get('role').trim()}${extra ? '\n' + extra : ''}`);
-  };
-}
-
-async function openUpi(o) {
-  const phone = matchMedia('(pointer: coarse)').matches;
-  openModal(`<h2>Pay ${inr(o.amount)} by UPI</h2>
-    <p class="m">${esc(o.plan_name)}. ${phone ? 'Tap the button to open your UPI app, or scan the QR from another phone.' : 'Scan with Google Pay, PhonePe, Paytm or any UPI app.'}</p>
-    <div class="upi-box">
-      <div class="upi-qr" id="upiQr" role="img" aria-label="UPI QR code for ${inr(o.amount)}"><div class="spinner"></div></div>
-      ${phone ? `<a class="btn primary lg" href="${esc(o.upi_link)}">Pay with UPI app</a>` : ''}
-      <p class="hint">Amount <b>${inr(o.amount)}</b> is filled in for you · order <b>${esc(o.ref)}</b></p>
-    </div>
-    <form id="utrForm">
-      <label class="hint" for="utr">After paying, enter the 12-digit <b>UPI reference number</b> (UTR / UPI Ref No.) from your payment app’s receipt.</label>
-      <input class="input" id="utr" name="utr" inputmode="numeric" autocomplete="off" required minlength="10" maxlength="30" placeholder="e.g. 412345678901">
-      <div class="err" id="utrErr"></div>
-      <button class="btn primary lg" type="submit">I’ve paid, confirm it</button>
-    </form>`, false);
-  $('#utrForm').onsubmit = async e => {
-    e.preventDefault();
-    const btn = $('button[type=submit]', e.target); btn.disabled = true; $('#utrErr').textContent = '';
-    try {
-      const r = await api('/api/billing/upi/claim', { method: 'POST', json: { order_id: o.order_id, utr: $('#utr').value.replace(/\s/g, '') } });
-      await loadMe();
-      watchPayments();
-      if (r.pro_now) {  // Pro started now; the rest of the plan is added once the payment is matched
-        const service = o.plan_name.startsWith('Resume Fix'), d = r.early_days;
-        $('#modalCard').innerHTML = `<button class="icon-btn x" data-close aria-label="Close">✕</button><h2>You’re on Pro</h2>
-          <p class="ok-note">Pro is on now: ${aiLimits().pro} AI resumes a day, with a referral message and cold email for each job.
-          We match your UPI reference with our bank statement within ${d === 1 ? 'a day' : `${d} days`}, and then ${service ? 'your Resume Fix starts and the rest of your Pro days are' : 'the rest of your plan is'} added. If the reference doesn’t match a payment, these days are taken back.</p>
-          <div class="ob-actions"><a class="btn primary lg" href="#/jobs" data-close>Write a resume for a job</a></div>
-          <p class="hint">Know someone else who’s job hunting? <a href="#/billing?invite=1" data-close>Invite them</a>, and you both get ${daysOf(refDays())} more when they buy.</p>`;
-        party(120);
-        if (location.hash.startsWith('#/billing')) renderBilling();
-        return;
-      }
-      $('#modalCard').innerHTML = `<button class="icon-btn x" data-close aria-label="Close">✕</button><h2>Thanks, got it</h2>
-        <p class="ok-note">We’re matching your payment now. ${o.plan_name.startsWith('Resume Fix') ? 'Once it’s confirmed, your Resume Fix starts and the rewrite reaches your inbox within 48 hours.' : 'Pro switches on as soon as it’s confirmed, usually within a few hours.'} We’ll email <b>${esc(state.me.email)}</b>.</p>
-        <p class="hint waiting"><span class="live-dot"></span>This page updates by itself the moment it’s confirmed. You can keep using the site.</p>
-        <button class="btn primary lg" data-close style="width:100%;margin-top:16px">Done</button>`;
-      if (location.hash.startsWith('#/billing')) renderBilling();
-    } catch (err) { $('#utrErr').textContent = err.message; btn.disabled = false; }
-  };
-  try {
-    await loadQr();
-    const qr = qrcode(0, 'M'); qr.addData(o.upi_link); qr.make();
-    $('#upiQr').innerHTML = qr.createSvgTag(5, 2);
-  } catch { $('#upiQr').innerHTML = '<p class="hint">QR didn’t load. Pay to the UPI ID below instead.</p>'; }
-}
-
-function loadRazorpay() {
-  return new Promise((res, rej) => {
-    if (window.Razorpay) return res();
-    const s = document.createElement('script'); s.src = 'https://checkout.razorpay.com/v1/checkout.js';
-    s.onload = res; s.onerror = () => rej(new Error('Could not load Razorpay checkout')); document.head.append(s);
-  });
-}
-
 /* What a payment bought, shown right after it goes through: the end date and the perks, so nobody has to guess. */
 const fmtDate = ts => new Date(ts * 1000).toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric' });
 const proBase = () => Math.max(Date.now() / 1000, state.me?.pro_until || 0);  // buying again adds on to what's left
 async function afterPayment(plan) {
-  const before = state.me?.pro_until || 0, now = Date.now() / 1000;
+  // The pass may have been confirmed before this page even loaded (Dodo's return), so say what it adds and the end
+  // date, rather than working out a difference.
   await loadMe();
-  const me = state.me, service = plan === 'resume_fix';
-  const days = Math.max(1, Math.round((me.pro_until - Math.max(before, now)) / 86400)), stacked = before > now;
+  const me = state.me, service = plan === 'resume_fix', p = state.plans?.plans.find(x => x.id === plan);
   openModal(`<h2>${service ? 'Paid. Your Resume Fix is underway' : 'You’re on Pro'}</h2>
-    <p class="m">Pro is active until <b>${fmtDate(me.pro_until)}</b>: ${days} days${stacked ? ', added to the days you already had' : ''}. It doesn’t renew by itself.</p>
+    <p class="m">${p ? `${esc(passName(p))} adds ${PASS_LENGTH[p.id] || `${p.days} days`}. ` : ''}Pro is active until <b>${fmtDate(me.pro_until)}</b>, and it doesn’t renew by itself.</p>
     ${service ? `<p class="m">Your rewritten resume arrives by email by <b>${new Date(Date.now() + 172800e3).toLocaleDateString('en-US', { weekday: 'short', day: 'numeric', month: 'short' })}</b>, and shows up under Resume Fix here.</p>` : ''}
     <h3 class="perk-h">Unlocked now</h3>
     <ul class="perk-list">${PLAN_FEATURES().map(f => `<li>${esc(f)}</li>`).join('')}</ul>
@@ -2363,7 +2324,7 @@ async function afterPayment(plan) {
 function historyHTML(pays) {
   if (!pays?.length) return '';
   return `<div class="panel orders"><h3>Payment history</h3><div class="tbl-wrap"><table class="tbl pay-tbl"><thead><tr><th>Date</th><th>Plan</th><th>Amount</th><th>Pro valid till</th><th></th></tr></thead><tbody>
-    ${pays.map((x, i) => `<tr><td>${fmtDate(x.paid_at)}</td><td>${esc(x.plan_name)}</td><td>${inr(x.amount)}${x.status === 'test_paid' ? ' <span class="tagx">test</span>' : ''}</td>
+    ${pays.map((x, i) => `<tr><td>${fmtDate(x.paid_at)}</td><td>${esc(x.plan_name)}</td><td>${money(x.amount, x.currency)}${x.status === 'test_paid' ? ' <span class="tagx">test</span>' : ''}</td>
       <td>${x.valid_until ? fmtDate(x.valid_until) : '–'}</td><td><button class="linkish" data-receipt="${i}">Receipt</button></td></tr>`).join('')}</tbody></table></div></div>`;
 }
 function openReceipt(x) {
@@ -2378,44 +2339,39 @@ function openReceipt(x) {
     <h1>OfferOrbit · payment receipt</h1><p class="m">offerorbit.vercel.app · offerorbit.support@gmail.com</p>
     <table>${row('Billed to', `${esc(me.name || '')}<br>${esc(me.email)}`)}${row('Receipt no.', esc(x.ref))}${row('Date', fmtDate(x.paid_at))}
       ${row('Plan', esc(x.plan_name))}${row('Validity', `${x.days} days${x.valid_until ? ` · Pro until ${fmtDate(x.valid_until)}` : ''}`)}
-      ${row('Paid with', esc(x.method) + (x.utr ? ` · UTR ${esc(x.utr)}` : ''))}${row('Amount', inr(x.amount))}</table>
-    <p class="m">One-time payment. Nothing renews automatically. Refund policy: offerorbit.vercel.app/legal#refunds</p>
+      ${row('Paid with', esc(x.method) + (x.utr ? ` · UTR ${esc(x.utr)}` : ''))}${row('Amount', money(x.amount, x.currency))}</table>
+    <p class="m">One-time payment. Nothing renews automatically.${(x.method || '').includes('Dodo') ? ' Your tax invoice comes from Dodo Payments, our merchant of record.' : ''} Refund policy: offerorbit.vercel.app/legal#refunds</p>
     <p style="margin-top:22px"><button onclick="print()">Print or save as PDF</button></p></body></html>`);
   w.document.close();
 }
 
 async function checkout(plan, notes) {
-  if (!state.me) return openAuth('signup');
-  if (plan === 'resume_fix' && notes === undefined) return openFixIntake();
+  if (!state.me) return openAuth('signup', false, { why: 'pass', next: `#/billing?buy=${plan}` });
+  await loadPlans();
+  if (state.plans.mode === 'disabled' && !couponFor(plan)) return notifyMe(plan);
+  const btns = $$(`[data-plan="${plan}"]`);
+  let leaving = false;
+  btns.forEach(b => { b.disabled = true; b.classList.add('busy'); b.setAttribute('aria-busy', 'true'); });
   try {
     const o = await api('/api/billing/order', { method: 'POST', json: { plan, notes: notes || '', coupon: couponFor(plan)?.code || '' } });
-    if (o.mode === 'upi') return openUpi(o);
-    if (o.mode === 'free') {
-      closeModal(); await afterPayment(plan); route();
-      return;
-    }
-    const done = async resp => {
-      await api('/api/billing/verify', { method: 'POST', json: resp });
-      await afterPayment(plan); route();
-    };
+    if (o.mode === 'free') { closeModal(); await afterPayment(plan); route(); return; }
+    if (o.mode === 'dodo') { leaving = true; location.href = o.checkout_url; return; }  // Dodo's page; back via /billing/return
     if (o.mode === 'demo') {
-      openModal(`<h2>Demo checkout</h2><p class="m">${esc(o.plan_name)} · ${inr(o.amount)}<br>No real money moves in demo mode.</p>
-        <button class="btn primary lg" id="demoPay" style="width:100%">Simulate successful payment</button>`);
-      $('#demoPay').onclick = async () => { closeModal(); await done({ razorpay_order_id: o.order_id, razorpay_payment_id: 'demo', razorpay_signature: 'demo' }); };
-      return;
+      openModal(`<h2>Demo checkout</h2><p class="m">${esc(o.plan_name)} · ${money(o.amount, o.currency)}<br>No real money moves in demo mode.</p>
+        <button class="btn primary lg" id="demoPay" style="width:100%">Pretend to pay</button>`);
+      $('#demoPay').onclick = async () => {
+        closeModal();
+        try { await api('/api/billing/demo', { method: 'POST', json: { order_id: o.order_id } }); await afterPayment(plan); route(); }
+        catch (e) { toast(e.message); }
+      };
     }
-    await loadRazorpay();
-    new Razorpay({
-      key: o.key_id, amount: o.amount, currency: o.currency, order_id: o.order_id,
-      name: 'OfferOrbit', description: o.plan_name, prefill: { email: o.email, name: o.name },
-      theme: { color: '#2342e0' },
-      handler: resp => done(resp).catch(e => toast(e.message)),
-    }).open();
   } catch (e) {
     if (e.status === 401) openAuth('login');
     else if (e.status === 400 && /code/i.test(e.message)) { toast(e.message); store.set('oo.code', ''); state.coupon = null; }
-    else if (e.status === 503) openModal(`<h2>Payments open very soon</h2><p class="m">We’re finishing payment setup. Everything on the free plan works today, and Pro will be available shortly.</p><button class="btn primary" data-close>Got it</button>`);
+    else if (e.status === 503) notifyMe(plan);
     else toast(e.message);
+  } finally {
+    if (!leaving) btns.forEach(b => { b.disabled = false; b.classList.remove('busy'); b.removeAttribute('aria-busy'); });
   }
 }
 
@@ -2476,6 +2432,7 @@ function renderSettings() {
 
 /* ------------------------------------------------------------------ admin dashboard */
 const fmtINR = paise => '₹' + Math.round(paise / 100).toLocaleString('en-US');
+const fmtUSD = cents => '$' + Math.round(cents / 100).toLocaleString('en-US');
 const fmtN = n => (n || 0).toLocaleString('en-US');
 const pct = (a, b) => b ? Math.round(a / b * 1000) / 10 + '%' : '–';
 
@@ -2494,7 +2451,7 @@ async function renderAdmin(days = 30) {
   const when = ts => new Date(ts * 1000).toLocaleString('en-US', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
   view.innerHTML = `<div class="app wrap page-in">
-    <div class="app-head"><div><h1>Dashboard</h1><div class="sub">${fmtN(d.totals.users)} users · ${fmtN(d.totals.pro)} on Pro · ${fmtINR(d.totals.revenue)} lifetime revenue</div></div>
+    <div class="app-head"><div><h1>Dashboard</h1><div class="sub">${fmtN(d.totals.users)} users · ${fmtN(d.totals.pro)} on Pro · ${fmtUSD(d.totals.revenue)} lifetime revenue${d.totals.revenue_inr ? ` (plus ${fmtINR(d.totals.revenue_inr)} before the US switch)` : ''}${d.totals.waitlist ? ` · ${fmtN(d.totals.waitlist)} waiting for passes` : ''}</div></div>
       <div class="right"><div class="tabs" id="range">${[7, 30, 90].map(n => `<button data-d="${n}" class="${n === days ? 'on' : ''}">${n} days</button>`).join('')}</div></div></div>
 
     <section class="panel queue"><h3>Needs you · ${q.orders.length}</h3>
@@ -2521,7 +2478,7 @@ async function renderAdmin(days = 30) {
       ${[['Visitors', fmtN(P.visitors), `${fmtN(T.visitors)} today`],
          ['Signups', fmtN(P.signups), `${pct(P.signups, P.visitors)} of visitors`],
          ['First 50 uploaders who paid', `${F.paid} / ${F.of}`, F.of < F.target ? `${F.target - F.of} more uploads to a full read` : F.paid ? `${pct(F.paid, F.of)} paid` : '0 of 50: change the offer'],
-         ['Revenue', fmtINR(P.revenue), `${fmtN(P.buyers)} paying · ${fmtINR(T.revenue)} today`]]
+         ['Revenue', fmtUSD(P.revenue), `${fmtN(P.buyers)} paying · ${fmtUSD(T.revenue)} today`]]
         .map(([l, v, s]) => `<div class="tile"><span>${l}</span><b>${v}</b><small>${s}</small></div>`).join('')}
     </div>
 
@@ -2543,7 +2500,7 @@ async function renderAdmin(days = 30) {
         ${table(d.campaigns, [['Campaign', r => esc(r.name)], ['Visitors', r => fmtN(r.visitors), 1]])}</section>
       <section class="panel"><h3>Recent payments</h3>
         ${table(d.payments, [['When', r => when(r.created)], ['Customer', r => esc(r.email)], ['Plan', r => esc(r.plan)],
-          ['Status', r => `<span class="st ${r.status === 'paid' ? 'ok' : ''}">${r.status === 'paid' ? '● Paid' : '○ ' + esc(r.status)}</span>`], ['Amount', r => fmtINR(r.amount), 1]])}</section>
+          ['Status', r => `<span class="st ${r.status === 'paid' ? 'ok' : ''}">${r.status === 'paid' ? '● Paid' : '○ ' + esc(r.status)}</span>`], ['Amount', r => (r.currency === 'USD' ? fmtUSD : fmtINR)(r.amount), 1]])}</section>
       <section class="panel"><h3>Newest users</h3>
         ${table(d.recent_users, [['Email', r => esc(r.email)], ['Joined', r => when(r.created)], ['Plan', r => r.pro_until * 1000 > Date.now() ? 'Pro' : 'Free']])}
         <h3 style="margin-top:18px">Most searched companies</h3>
@@ -2552,7 +2509,7 @@ async function renderAdmin(days = 30) {
         <h3 style="margin-top:18px">Top pages</h3>
         ${table(d.pages, [['Page', r => esc(r.name)], ['Visitors', r => fmtN(r.visitors), 1]])}</section>
     </div>
-    <p class="hint" style="margin-top:20px">Card and UPI settlements, refunds and payouts live in your Razorpay dashboard. Heatmaps and session recordings are in Microsoft Clarity once <code>CLARITY_ID</code> is set.</p>
+    <p class="hint" style="margin-top:20px">Card payments, refunds, payouts and sales tax live in your Dodo Payments dashboard. Heatmaps and session recordings are in Microsoft Clarity once <code>CLARITY_ID</code> is set.</p>
   </div>`;
 
   $('#range').onclick = e => { const b = e.target.closest('button'); if (b) renderAdmin(+b.dataset.d); };
@@ -2575,7 +2532,7 @@ async function renderAdmin(days = 30) {
     try { await api('/api/admin/grant', { method: 'POST', json: { ...f, days: +f.days } }); toast(`Gave ${f.email} ${f.days} days of Pro`); e.target.reset(); }
     catch (err) { toast(err.message); }
   };
-  $$('.chart').forEach(el => barChart(el, d.series, el.dataset.k, el.dataset.money ? fmtINR : fmtN));
+  $$('.chart').forEach(el => barChart(el, d.series, el.dataset.k, el.dataset.money ? fmtUSD : fmtN));
   drawCoupons();
   // Keep "Needs you" current without a reload: a new UPI claim or Resume Fix order shows up within 20 seconds.
   clearInterval(adminWatch);

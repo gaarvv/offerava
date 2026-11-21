@@ -1,19 +1,28 @@
-"""Payments: Razorpay when its keys are set, otherwise direct UPI to your own UPI ID.
+"""Payments: passes sold in US dollars through Dodo Payments, our merchant of record.
 
-Razorpay: create order -> Checkout.js on the client -> verify signature -> upgrade.
-UPI:      create order -> buyer pays the QR / upi:// link -> enters the UTR -> an admin approves it.
+Dodo:  create order -> a Dodo checkout session -> the buyer pays on Dodo's hosted page -> Dodo sends them back to
+       /billing/return/<order>, where we look the payment up with Dodo's API, and Dodo's webhook confirms it as well.
+       Either one grants the pass; granting twice is a no-op, so whichever arrives first wins.
+India (retired 2026-11-22): Razorpay and direct UPI for the ₹ plans. New orders can't use them. Orders made before
+       the switch can still be confirmed, approved or rejected, so that code stays.
 
 Env vars:
-    RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET   from the Razorpay dashboard (test keys start rzp_test_)
-    RAZORPAY_WEBHOOK_SECRET                optional, for the /api/billing/webhook backup path
-    RAZORPAY_TEST_KEY_ID/_SECRET           test keys used only for RAZORPAY_TEST_EMAILS (e.g. Razorpay's
-    RAZORPAY_TEST_EMAILS                   website reviewer), so they see a working checkout before go-live
-    UPI_ID, UPI_NAME                       direct UPI while Razorpay isn't live (e.g. yourname@okaxis)
-    RESUME_FIX_MAX_OPEN                    Resume Fix orders you can have in progress at once (default 10)
-    DEMO_PAYMENTS=1                        local dev only: fake checkout when nothing else is set
+    DODO_PAYMENTS_API_KEY      dodo_live_… from Dodo (Developer → API Keys). A dodo_test_… key works for trying it out;
+                               on the live site a test key is only offered to the accounts in DODO_TEST_EMAILS, so
+                               nobody else can get a pass with a test card.
+    DODO_PAYMENTS_WEBHOOK_KEY  the webhook endpoint's signing secret (whsec_…), from its page in the Dodo dashboard.
+                               The endpoint is <site>/api/billing/dodo-webhook.
+    DODO_PRODUCTS              the three passes' product ids, made in the same mode as the key:
+                               sprint=pdt_…,month=pdt_…,season=pdt_…
+    DODO_TEST_EMAILS           with a test key on the live site: who gets the test checkout (comma-separated)
+    DODO_API_BASE              optional: another API address (local testing against a stand-in)
+    DEMO_PAYMENTS=1            local dev only: a pretend checkout when nothing else is set
 """
+import base64
+import binascii
 import hashlib
 import hmac
+import json
 import os
 import re
 import time
@@ -23,65 +32,161 @@ import requests
 
 from db import conn, track
 
-# Priced for students who aren't earning yet. Orders keep the amount they were made at, so changing a price here
-# never touches an order already started.
+# US passes, in cents. One-time payments: nothing renews. Orders keep the amount they were made at, so changing a price
+# here never touches an order already started (change the Dodo product's price to match).
 PLANS = {
-    "pro_week":    {"name": "Sprint · 7 days",           "amount": 4900,   "days": 7},
-    "pro_season":  {"name": "Placement season · 90 days", "amount": 14900,  "days": 90},
-    "pro_year":    {"name": "Pro · 1 year",              "amount": 39900,  "days": 365},
-    # Done-for-you: we rewrite the resume by hand and email it. Comes with 30 days of Pro.
-    "resume_fix":  {"name": "Resume Fix · done for you",  "amount": 14900,  "days": 30, "service": True},
-    # Retired plans: kept so orders created before the switch can still be fulfilled by the webhook.
-    "pro_month":   {"name": "Pro · Monthly",   "amount": 19900, "days": 30, "retired": True},
-    "pro_quarter": {"name": "Pro · 3 Months",  "amount": 49900, "days": 90, "retired": True},
+    "sprint": {"name": "Sprint · 2 weeks",  "amount": 1200, "days": 14, "currency": "USD"},
+    "month":  {"name": "Month · 30 days",   "amount": 1900, "days": 30, "currency": "USD"},
+    "season": {"name": "Season · 3 months", "amount": 3900, "days": 90, "currency": "USD", "hot": True},
+    # India (₹, in paise), retired on 2026-11-22 with the move to the US. Kept so orders made before the switch can
+    # still be confirmed, delivered and shown on receipts.
+    "pro_week":    {"name": "Sprint · 7 days",            "amount": 4900,  "days": 7,   "currency": "INR", "retired": True},
+    "pro_season":  {"name": "Placement season · 90 days", "amount": 14900, "days": 90,  "currency": "INR", "retired": True},
+    "pro_year":    {"name": "Pro · 1 year",               "amount": 39900, "days": 365, "currency": "INR", "retired": True},
+    # Done-for-you rewrite by hand, with 30 days of Pro. Not offered in the US.
+    "resume_fix":  {"name": "Resume Fix · done for you",  "amount": 14900, "days": 30,  "currency": "INR", "service": True,
+                    "retired": True},
+    "pro_month":   {"name": "Pro · Monthly",   "amount": 19900, "days": 30, "currency": "INR", "retired": True},
+    "pro_quarter": {"name": "Pro · 3 Months",  "amount": 49900, "days": 90, "currency": "INR", "retired": True},
 }
 PUBLIC_PLANS = {k: v for k, v in PLANS.items() if not v.get("retired")}
-
-KEY_ID = os.environ.get("RAZORPAY_KEY_ID", "")
-KEY_SECRET = os.environ.get("RAZORPAY_KEY_SECRET", "")
-# On the live site, test keys as the main keys would let anyone get Pro with a test card. Ignore them there.
-if os.environ.get("VERCEL") and KEY_ID.startswith("rzp_test_"):
-    print("RAZORPAY_KEY_ID is a test key; ignoring it in production. Use RAZORPAY_TEST_* for reviewers.")
-    KEY_ID = KEY_SECRET = ""
-TEST_KEY_ID = os.environ.get("RAZORPAY_TEST_KEY_ID", "")
-TEST_KEY_SECRET = os.environ.get("RAZORPAY_TEST_KEY_SECRET", "")
-TEST_EMAILS = {e.strip().lower() for e in os.environ.get("RAZORPAY_TEST_EMAILS", "").split(",") if e.strip()}
-WEBHOOK_SECRET = os.environ.get("RAZORPAY_WEBHOOK_SECRET", "")
-UPI_ID = os.environ.get("UPI_ID", "").strip()
-UPI_NAME = os.environ.get("UPI_NAME", "OfferOrbit").strip()
-DEMO = not (KEY_ID and KEY_SECRET) and os.environ.get("DEMO_PAYMENTS") == "1"
+USD_PLANS = tuple(k for k, v in PLANS.items() if v["currency"] == "USD")
 SERVICE_PLANS = {k for k, v in PLANS.items() if v.get("service")}
 RESUME_FIX_MAX_OPEN = int(os.environ.get("RESUME_FIX_MAX_OPEN", "10"))
-UTR_RX = re.compile(r"^[A-Za-z0-9]{10,30}$")
-# A UPI buyer gets Pro the moment they send their payment reference, for this many days, and the rest of the plan
-# when an admin matches it with the bank statement. Waiting hours on a ₹49 payment loses the sale.
-PROVISIONAL_DAYS = float(os.environ.get("UPI_PROVISIONAL_DAYS", "2"))
-PROVISIONAL_OPEN_MAX = int(os.environ.get("UPI_PROVISIONAL_OPEN_MAX", "25"))  # unconfirmed early starts at once
-# Invites: someone who signs up through a friend's link and buys their first plan gets REFERRAL_DAYS more Pro, and so
-# does the friend, for up to REFERRAL_MAX buyers each. Only real payments count, so fake accounts earn nothing.
-REFERRAL_DAYS = float(os.environ.get("REFERRAL_DAYS", "7"))
-REFERRAL_MAX = int(os.environ.get("REFERRAL_MAX", "10"))
+ON_VERCEL = bool(os.environ.get("VERCEL"))
+DEMO = os.environ.get("DEMO_PAYMENTS") == "1" and not ON_VERCEL
 
 
-def _creds(email: str | None = None) -> tuple[str, str] | None:
-    """Razorpay (key id, secret) for this buyer: the live keys, or test keys for listed reviewer accounts."""
-    if KEY_ID and KEY_SECRET:
-        return KEY_ID, KEY_SECRET
-    if email and email.lower() in TEST_EMAILS and TEST_KEY_ID and TEST_KEY_SECRET:
-        return TEST_KEY_ID, TEST_KEY_SECRET
-    return None
+def currency(plan: str) -> str:
+    return PLANS.get(plan, {}).get("currency", "INR")
 
 
-def _secret_for(key_id: str) -> str:
-    return {k: v for k, v in ((KEY_ID, KEY_SECRET), (TEST_KEY_ID, TEST_KEY_SECRET)) if k and v}.get(key_id, "")
+# ----------------------------------------------------------------------------- Dodo Payments
+DODO_KEY = os.environ.get("DODO_PAYMENTS_API_KEY", "").strip()
+DODO_WEBHOOK_KEY = os.environ.get("DODO_PAYMENTS_WEBHOOK_KEY", "").strip()
+DODO_TEST = DODO_KEY.startswith("dodo_test_")
+DODO_BASE = (os.environ.get("DODO_API_BASE") or
+             ("https://test.dodopayments.com" if DODO_TEST else "https://live.dodopayments.com")).rstrip("/")
+DODO_TEST_EMAILS = {e.strip().lower() for e in os.environ.get("DODO_TEST_EMAILS", "").split(",") if e.strip()}
+DODO_PRODUCTS = dict(p.split("=", 1) for p in re.split(r"[,\s]+", os.environ.get("DODO_PRODUCTS", "").strip())
+                     if "=" in p)
+DODO_GATEWAYS = ("dodo", "dodo_test")
+_ID = re.compile(r"^[A-Za-z0-9_-]{4,100}$")
+
+
+def _dodo_ready() -> bool:
+    return bool(DODO_KEY) and all(DODO_PRODUCTS.get(p, "").startswith("pdt_") for p in USD_PLANS)
 
 
 def mode(email: str | None = None) -> str:
-    if _creds(email):
-        return "razorpay"
-    return "upi" if UPI_ID else "demo" if DEMO else "disabled"
+    """How a pass is bought right now: "dodo", "demo" (local only), or "disabled" (buyers can ask to be told)."""
+    if _dodo_ready() and (not DODO_TEST or not ON_VERCEL or (email or "").lower() in DODO_TEST_EMAILS):
+        return "dodo"
+    return "demo" if DEMO else "disabled"
 
 
+def _dodo(method: str, path: str, **kw) -> requests.Response:
+    return requests.request(method, DODO_BASE + path, headers={"Authorization": f"Bearer {DODO_KEY}"}, timeout=20, **kw)
+
+
+def _dodo_checkout(order_id: str, user_id: int, plan: str, email: str, name: str, site: str) -> dict:
+    """A Dodo checkout session for one pass. Its page collects the card and the billing address (and adds US sales tax
+    where it applies, as the merchant of record), then sends the buyer back to /billing/return/<order>."""
+    customer = {"email": email}
+    if name.strip():
+        customer["name"] = name.strip()[:100]
+    r = _dodo("POST", "/checkouts", json={
+        "product_cart": [{"product_id": DODO_PRODUCTS[plan], "quantity": 1}],
+        "customer": customer,
+        "return_url": f"{site}/billing/return/{order_id}",
+        "cancel_url": f"{site}/#/billing",
+        "metadata": {"order_id": order_id, "user_id": str(user_id), "plan": plan},
+    })
+    if not r.ok:
+        raise RuntimeError(f"Dodo checkout failed ({r.status_code}): {r.text[:300]}")
+    d = r.json()
+    if not d.get("checkout_url"):
+        raise RuntimeError("Dodo returned no checkout_url")
+    return d
+
+
+def dodo_confirm(order_id: str, payment_id: str) -> bool:
+    """The buyer is back from Dodo's page: look the payment up, and grant the pass if it went through and was made for
+    this order. Never trusts the return URL's own "status": anyone can type a URL."""
+    row = conn().execute("SELECT gateway, status FROM payments WHERE order_id=?", (order_id,)).fetchone()
+    if not row or row["gateway"] not in DODO_GATEWAYS:
+        return False
+    if row["status"] in ("paid", "test_paid"):
+        return True
+    if not _ID.match(payment_id or "") or (row["gateway"] == "dodo_test") != DODO_TEST or not DODO_KEY:
+        return False
+    try:
+        r = _dodo("GET", f"/payments/{payment_id}")
+    except requests.RequestException:
+        return False
+    if not r.ok:
+        return False
+    p = r.json()
+    if p.get("status") != "succeeded" or str((p.get("metadata") or {}).get("order_id", "")) != order_id:
+        return False
+    return _grant(order_id, payment_id)
+
+
+def _dodo_signed(body: bytes, headers) -> bool:
+    """Standard Webhooks signature, as Dodo sends it: HMAC-SHA256 of "<webhook-id>.<webhook-timestamp>.<body>" with the
+    base64 secret after "whsec_", compared against each "v1,<base64>" in webhook-signature. Five minutes' tolerance."""
+    mid, ts, sigs = headers.get("webhook-id", ""), headers.get("webhook-timestamp", ""), headers.get("webhook-signature", "")
+    if not (DODO_WEBHOOK_KEY and mid and ts.isdigit() and sigs) or abs(time.time() - int(ts)) > 300:
+        return False
+    try:
+        key = base64.b64decode(DODO_WEBHOOK_KEY.removeprefix("whsec_"), validate=True)
+    except (binascii.Error, ValueError):
+        return False
+    expected = base64.b64encode(hmac.new(key, f"{mid}.{ts}.".encode() + body, hashlib.sha256).digest()).decode()
+    return any(hmac.compare_digest(expected, s.split(",", 1)[1]) for s in sigs.split() if s.startswith("v1,"))
+
+
+def dodo_webhook(body: bytes, headers) -> bool:
+    """Dodo's webhook. False only for a bad signature or body; events we don't act on are acknowledged so they aren't
+    sent again."""
+    if not _dodo_signed(body, headers):
+        return False
+    try:
+        event = json.loads(body)
+    except ValueError:
+        return False
+    kind, data = event.get("type"), event.get("data") or {}
+    if kind == "payment.succeeded":
+        order_id, pid = str((data.get("metadata") or {}).get("order_id", "")), str(data.get("payment_id") or "")
+        row = conn().execute("SELECT gateway FROM payments WHERE order_id=?", (order_id,)).fetchone()
+        if row and row["gateway"] in DODO_GATEWAYS and pid and data.get("status") in (None, "succeeded"):
+            _grant(order_id, pid)
+    elif kind == "refund.succeeded" and data.get("payment_id"):
+        refund(str(data["payment_id"]))
+    return True
+
+
+def refund(payment_id: str) -> bool:
+    """A pass refunded on Dodo: its days come off the buyer's Pro (never below now) and it stops counting as revenue."""
+    db = conn()
+    db.execute("BEGIN IMMEDIATE")
+    try:
+        row = db.execute("UPDATE payments SET status='refunded' WHERE payment_id=? AND status IN ('paid','test_paid') "
+                         "AND gateway IN ('dodo','dodo_test') RETURNING user_id, plan", (payment_id,)).fetchone()
+        if row:
+            secs, now = PLANS[row["plan"]]["days"] * 86400, time.time()
+            db.execute("UPDATE users SET pro_until=CASE WHEN pro_until - ? > ? THEN pro_until - ? ELSE ? END WHERE id=?",
+                       (secs, now, secs, now, row["user_id"]))
+        db.execute("COMMIT")
+    except Exception:
+        db.execute("ROLLBACK")
+        raise
+    if row:
+        track("refund", user_id=row["user_id"], utm=row["plan"])
+    return bool(row)
+
+
+# ----------------------------------------------------------------------------- orders
 def open_services() -> int:
     """Resume Fix orders paid (or awaiting UPI approval) but not delivered yet."""
     marks = ",".join("?" * len(SERVICE_PLANS))
@@ -89,105 +194,44 @@ def open_services() -> int:
                           "AND COALESCE(delivered, 0) = 0", tuple(SERVICE_PLANS)).fetchone()[0]
 
 
-def upi_link(amount: int, ref: str) -> str:
-    q = urlencode({"pa": UPI_ID, "pn": UPI_NAME, "am": f"{amount / 100:.2f}", "cu": "INR", "tn": f"OfferOrbit {ref}"},
-                  safe="@", quote_via=quote)  # some UPI apps don't decode %40 in the payee address
-    return f"upi://pay?{q}"
-
-
-# ----------------------------------------------------------------------------- coupons
-COUPON_RX = re.compile(r"^[A-Z0-9-]{3,24}$")
-
-
-def coupon_check(code: str, plan: str | None = None) -> tuple[dict | None, str]:
-    """(coupon, "") if it can be used (for this plan, when given), else (None, why not)."""
-    code = (code or "").strip().upper()
-    if not COUPON_RX.match(code):
-        return None, "That code doesn't look right"
-    db = conn()
-    c = db.execute("SELECT * FROM coupons WHERE code=?", (code,)).fetchone()
-    if not c:
-        return None, "That code doesn't exist"
-    if c["expires"] and c["expires"] < time.time():
-        return None, "That code has expired"
-    plans = [x for x in (c["plans"] or "").split(",") if x]
-    if plan and plans and plan not in plans:
-        return None, "That code doesn't apply to this plan"
-    if c["max_uses"]:
-        used = db.execute("SELECT COUNT(*) FROM payments WHERE coupon=? AND status IN ('paid','claimed')",
-                          (code,)).fetchone()[0]
-        if used >= c["max_uses"]:
-            return None, "That code has been fully used"
-    return {"code": code, "pct": c["pct"], "plans": plans}, ""
-
-
-def discounted(amount: int, pct: int) -> int:
-    """Price after a percentage off, rounded to whole rupees (UPI amounts look odd with paise)."""
-    return int(amount * (100 - pct) / 100 / 100 + 0.5) * 100  # half-up, same as Math.round in app.js
-
-
-def create_coupon(code: str, pct: int, max_uses: int, days: float, plans: list[str], note: str) -> None:
-    conn().execute("INSERT INTO coupons(code, pct, max_uses, expires, plans, note, created) VALUES(?,?,?,?,?,?,?)",
-                   (code.strip().upper(), pct, max_uses, time.time() + days * 86400 if days else 0,
-                    ",".join(p for p in plans if p in PLANS), note[:200], time.time()))
-
-
-def coupons() -> list[dict]:
-    rows = conn().execute(
-        "SELECT c.*, (SELECT COUNT(*) FROM payments p WHERE p.coupon=c.code AND p.status='paid') AS used "
-        "FROM coupons c ORDER BY c.created DESC")
-    return [dict(r) for r in rows]
-
-
-def create_order(user_id: int, plan: str, notes: str = "", coupon: dict | None = None, email: str = "") -> dict:
+def create_order(user_id: int, plan: str, notes: str = "", coupon: dict | None = None, email: str = "",
+                 name: str = "", site: str = "") -> dict:
     p = PLANS[plan]
     amount = discounted(p["amount"], coupon["pct"]) if coupon else p["amount"]
+    base = {"amount": amount, "currency": p["currency"], "plan_name": p["name"]}
     if amount <= 0:  # a 100% code: nothing to pay, so grant straight away
         order_id = f"free_{user_id}_{int(time.time() * 1000)}"
         conn().execute("INSERT INTO payments(user_id, order_id, plan, amount, status, created, notes, coupon, gateway) "
                        "VALUES(?,?,?,?,?,?,?,?,?)", (user_id, order_id, plan, 0, "created", time.time(), notes,
                                                      coupon["code"], "free"))
         _grant(order_id, "coupon")
-        return {"order_id": order_id, "amount": 0, "currency": "INR", "plan_name": p["name"], "mode": "free"}
-    m, creds = mode(email), _creds(email)
-    if m == "razorpay":
-        r = requests.post("https://api.razorpay.com/v1/orders", auth=creds, timeout=20, json={
-            "amount": amount, "currency": "INR", "receipt": f"u{user_id}-{int(time.time())}",
-            "notes": {"user_id": str(user_id), "plan": plan},
-        })
-        r.raise_for_status()
-        order_id = r.json()["id"]
-    elif m == "upi":
-        order_id = f"upi_{user_id}_{int(time.time() * 1000)}"
-    elif m == "demo":
-        order_id = f"demo_{user_id}_{int(time.time() * 1000)}"
-    else:
+        return {**base, "order_id": order_id, "amount": 0, "mode": "free"}
+    m = mode(email)
+    if m not in ("dodo", "demo"):
         raise RuntimeError("Payments are not configured")
-    # gateway: the Razorpay key id the order was made with (so verify uses the matching secret), or upi/demo.
-    gateway = creds[0] if m == "razorpay" else m
-    pid = conn().execute("INSERT INTO payments(user_id, order_id, plan, amount, status, created, notes, coupon, gateway) "
-                         "VALUES(?,?,?,?,?,?,?,?,?) RETURNING id",
-                         (user_id, order_id, plan, amount, "created", time.time(), notes,
-                          coupon["code"] if coupon else None, gateway)).fetchone()[0]
-    out = {"order_id": order_id, "amount": amount, "currency": "INR", "key_id": creds[0] if creds else "",
-           "plan_name": p["name"], "mode": m, "test": gateway.startswith("rzp_test_")}
-    if m == "upi":
-        ref = f"OO{pid}"  # goes in the UPI note so the payment is easy to find in your bank app
-        # The UPI ID is only inside the QR / app link (the payer's app needs it); the page never prints it.
-        out |= {"upi_link": upi_link(amount, ref), "ref": ref}
+    order_id = f"{'oo' if m == 'dodo' else 'demo'}_{user_id}_{int(time.time() * 1000)}"
+    gateway = ("dodo_test" if DODO_TEST else "dodo") if m == "dodo" else "demo"
+    # Saved before the checkout exists, so a webhook that beats our own response still finds the order.
+    conn().execute("INSERT INTO payments(user_id, order_id, plan, amount, status, created, notes, coupon, gateway) "
+                   "VALUES(?,?,?,?,?,?,?,?,?)", (user_id, order_id, plan, amount, "created", time.time(), notes,
+                                                 coupon["code"] if coupon else None, gateway))
+    out = {**base, "order_id": order_id, "mode": m, "test": gateway == "dodo_test"}
+    if m == "dodo":
+        try:
+            s = _dodo_checkout(order_id, user_id, plan, email, name, site)
+        except Exception:
+            conn().execute("UPDATE payments SET status='failed' WHERE order_id=?", (order_id,))
+            raise
+        # The session id sits in payment_id until the payment's own id replaces it.
+        conn().execute("UPDATE payments SET payment_id=? WHERE order_id=?", (s.get("session_id") or "", order_id))
+        out["checkout_url"] = s["checkout_url"]
     return out
 
 
-def _sig_ok(order_id: str, payment_id: str, signature: str) -> bool:
-    row = conn().execute("SELECT gateway FROM payments WHERE order_id=?", (order_id,)).fetchone()
-    gateway = (row["gateway"] if row else "") or (KEY_ID if order_id.startswith("order_") else "")
-    if gateway == "demo":
-        return mode() == "demo" and order_id.startswith("demo_")
-    secret = _secret_for(gateway)
-    if not secret:  # an empty secret would make the signature forgeable
-        return False
-    expected = hmac.new(secret.encode(), f"{order_id}|{payment_id}".encode(), hashlib.sha256).hexdigest()
-    return hmac.compare_digest(expected, signature or "")
+def demo_confirm(user_id: int, order_id: str) -> bool:
+    """Local dev: the pretend checkout's "pay" button."""
+    row = conn().execute("SELECT user_id, gateway FROM payments WHERE order_id=?", (order_id,)).fetchone()
+    return bool(DEMO and row and row["user_id"] == user_id and row["gateway"] == "demo") and _grant(order_id, "demo")
 
 
 def _grant(order_id: str, payment_id: str) -> bool:
@@ -195,10 +239,11 @@ def _grant(order_id: str, payment_id: str) -> bool:
     db = conn()
     db.execute("BEGIN IMMEDIATE")
     try:
-        # Claiming the order and extending in single statements keeps concurrent verify + webhook calls safe.
-        # Test-key payments (reviewer checkout) unlock Pro but are kept out of revenue as 'test_paid'.
+        # Claiming the order and extending in single statements keeps concurrent return-page, webhook and approval
+        # calls safe. Test-mode payments unlock Pro but are kept out of revenue as 'test_paid'.
         row = db.execute("UPDATE payments SET payment_id=?, status=CASE WHEN COALESCE(gateway, '') LIKE 'rzp_test_%' "
-                         "THEN 'test_paid' ELSE 'paid' END WHERE order_id=? AND status NOT IN ('paid','test_paid') "
+                         "OR gateway='dodo_test' THEN 'test_paid' ELSE 'paid' END "
+                         "WHERE order_id=? AND status NOT IN ('paid','test_paid','refunded') "
                          "RETURNING user_id, plan, amount, status, COALESCE(provisional, 0) AS early",
                          (payment_id, order_id)).fetchone()
         if not row:
@@ -225,6 +270,12 @@ def _grant(order_id: str, payment_id: str) -> bool:
         raise
 
 
+# Invites: someone who signs up through a friend's link and buys their first plan gets REFERRAL_DAYS more Pro, and so
+# does the friend, for up to REFERRAL_MAX buyers each. Only real payments count, so fake accounts earn nothing.
+REFERRAL_DAYS = float(os.environ.get("REFERRAL_DAYS", "7"))
+REFERRAL_MAX = int(os.environ.get("REFERRAL_MAX", "10"))
+
+
 def _referral(db, buyer: int, now: float) -> dict | None:
     """Inside _grant: the first real payment of someone who signed up through an invite adds REFERRAL_DAYS to their Pro
     and, while they're under REFERRAL_MAX, to the inviter's. Returns {"inviter", "rewarded"}, or None."""
@@ -242,6 +293,91 @@ def _referral(db, buyer: int, now: float) -> dict | None:
     return {"inviter": r["referred_by"], "rewarded": bool(rewarded)}
 
 
+# ----------------------------------------------------------------------------- coupons
+COUPON_RX = re.compile(r"^[A-Z0-9-]{3,24}$")
+
+
+def coupon_check(code: str, plan: str | None = None) -> tuple[dict | None, str]:
+    """(coupon, "") if it can be used (for this plan, when given), else (None, why not). A pass's price is set on its
+    Dodo product, so only 100%-off codes (which skip checkout) work here; percentage codes are made in Dodo instead."""
+    code = (code or "").strip().upper()
+    if not COUPON_RX.match(code):
+        return None, "That code doesn't look right"
+    db = conn()
+    c = db.execute("SELECT * FROM coupons WHERE code=?", (code,)).fetchone()
+    if not c:
+        return None, "That code doesn't exist"
+    if c["expires"] and c["expires"] < time.time():
+        return None, "That code has expired"
+    if c["pct"] < 100 and mode() != "demo":
+        return None, "That code can only be used at checkout"
+    plans = [x for x in (c["plans"] or "").split(",") if x]
+    if plan and plans and plan not in plans:
+        return None, "That code doesn't apply to this plan"
+    if c["max_uses"]:
+        used = db.execute("SELECT COUNT(*) FROM payments WHERE coupon=? AND status IN ('paid','claimed')",
+                          (code,)).fetchone()[0]
+        if used >= c["max_uses"]:
+            return None, "That code has been fully used"
+    return {"code": code, "pct": c["pct"], "plans": plans}, ""
+
+
+def discounted(amount: int, pct: int) -> int:
+    """Price after a percentage off, rounded to the whole dollar or rupee."""
+    return int(amount * (100 - pct) / 100 / 100 + 0.5) * 100  # half-up, same as Math.round in app.js
+
+
+def create_coupon(code: str, pct: int, max_uses: int, days: float, plans: list[str], note: str) -> None:
+    conn().execute("INSERT INTO coupons(code, pct, max_uses, expires, plans, note, created) VALUES(?,?,?,?,?,?,?)",
+                   (code.strip().upper(), pct, max_uses, time.time() + days * 86400 if days else 0,
+                    ",".join(p for p in plans if p in PLANS), note[:200], time.time()))
+
+
+def coupons() -> list[dict]:
+    rows = conn().execute(
+        "SELECT c.*, (SELECT COUNT(*) FROM payments p WHERE p.coupon=c.code AND p.status='paid') AS used "
+        "FROM coupons c ORDER BY c.created DESC")
+    return [dict(r) for r in rows]
+
+
+# ----------------------------------------------------------------------------- India, retired: finishing old orders
+# Razorpay never went live, and direct UPI took ₹ payments confirmed by hand. No new order uses either; these finish
+# the ones made before the switch (an admin approving a UPI claim, a late Razorpay webhook).
+KEY_ID = os.environ.get("RAZORPAY_KEY_ID", "")
+KEY_SECRET = os.environ.get("RAZORPAY_KEY_SECRET", "")
+if ON_VERCEL and KEY_ID.startswith("rzp_test_"):  # test keys as the main keys would let anyone get Pro with a test card
+    KEY_ID = KEY_SECRET = ""
+TEST_KEY_ID = os.environ.get("RAZORPAY_TEST_KEY_ID", "")
+TEST_KEY_SECRET = os.environ.get("RAZORPAY_TEST_KEY_SECRET", "")
+WEBHOOK_SECRET = os.environ.get("RAZORPAY_WEBHOOK_SECRET", "")
+UPI_ID = os.environ.get("UPI_ID", "").strip()
+UPI_NAME = os.environ.get("UPI_NAME", "OfferOrbit").strip()
+UTR_RX = re.compile(r"^[A-Za-z0-9]{10,30}$")
+# A UPI buyer got Pro the moment they sent their payment reference, for this many days, and the rest of the plan
+# when an admin matched it with the bank statement.
+PROVISIONAL_DAYS = float(os.environ.get("UPI_PROVISIONAL_DAYS", "2"))
+PROVISIONAL_OPEN_MAX = int(os.environ.get("UPI_PROVISIONAL_OPEN_MAX", "25"))
+
+
+def _secret_for(key_id: str) -> str:
+    return {k: v for k, v in ((KEY_ID, KEY_SECRET), (TEST_KEY_ID, TEST_KEY_SECRET)) if k and v}.get(key_id, "")
+
+
+def upi_link(amount: int, ref: str) -> str:
+    q = urlencode({"pa": UPI_ID, "pn": UPI_NAME, "am": f"{amount / 100:.2f}", "cu": "INR", "tn": f"OfferOrbit {ref}"},
+                  safe="@", quote_via=quote)  # some UPI apps don't decode %40 in the payee address
+    return f"upi://pay?{q}"
+
+
+def _sig_ok(order_id: str, payment_id: str, signature: str) -> bool:
+    row = conn().execute("SELECT gateway FROM payments WHERE order_id=?", (order_id,)).fetchone()
+    secret = _secret_for((row["gateway"] if row else "") or "")
+    if not secret:  # an empty secret would make the signature forgeable
+        return False
+    expected = hmac.new(secret.encode(), f"{order_id}|{payment_id}".encode(), hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected, signature or "")
+
+
 def verify(user_id: int, order_id: str, payment_id: str, signature: str) -> bool:
     row = conn().execute("SELECT user_id FROM payments WHERE order_id=?", (order_id,)).fetchone()
     if not row or row["user_id"] != user_id or not _sig_ok(order_id, payment_id, signature):
@@ -250,7 +386,7 @@ def verify(user_id: int, order_id: str, payment_id: str, signature: str) -> bool
 
 
 def webhook(body: bytes, signature: str, event: dict) -> bool:
-    """Backup path in case the user closes the tab before /verify runs."""
+    """Razorpay's webhook, for any order made with it before the switch."""
     if not WEBHOOK_SECRET:
         return False
     expected = hmac.new(WEBHOOK_SECRET.encode(), body, hashlib.sha256).hexdigest()
@@ -262,9 +398,8 @@ def webhook(body: bytes, signature: str, event: dict) -> bool:
     return True
 
 
-# ----------------------------------------------------------------------------- direct UPI
 def claim_upi(user_id: int, order_id: str, utr: str) -> str:
-    """The buyer says they paid. Returns "" on success, or the reason it was refused."""
+    """The buyer of an old UPI order says they paid. Returns "" on success, or the reason it was refused."""
     utr = utr.strip().upper()
     if not UTR_RX.match(utr):
         return "Enter the 12-digit UPI reference number (UTR) from your payment app"
@@ -282,8 +417,7 @@ def claim_upi(user_id: int, order_id: str, utr: str) -> str:
 
 def start_early(user_id: int, order_id: str) -> float:
     """Switch Pro on for PROVISIONAL_DAYS right after a UPI claim; approve() adds the rest of the plan and reject()
-    takes the early days back. Not after an earlier claim of theirs was rejected, not while another of their early
-    starts is unconfirmed, and not past PROVISIONAL_OPEN_MAX open ones in all. Returns the new Pro end, or 0."""
+    takes the early days back. Returns the new Pro end, or 0."""
     db = conn()
     if PROVISIONAL_DAYS <= 0 or db.execute(
             "SELECT 1 FROM payments WHERE user_id=? AND order_id LIKE 'upi_%' AND (status='rejected' OR "
@@ -336,7 +470,7 @@ def mark_delivered(order_id: str) -> bool:
 
 
 def grant_manual(user_id: int, days: int, note: str = "") -> None:
-    """Free months for college groups, cash sales, goodwill. Logged as a ₹0 payment so it shows on the dashboard."""
+    """Free days for groups, goodwill or support. Logged as a 0 payment so it shows on the dashboard."""
     db = conn()
     now = time.time()
     until = db.execute("UPDATE users SET pro_until=(CASE WHEN pro_until > ? THEN pro_until ELSE ? END) + ? WHERE id=? "

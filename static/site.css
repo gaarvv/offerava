@@ -490,3 +490,9 @@ dl.keys dt{margin:0}dl.keys dd{margin:0;color:var(--ink-2)}
 }
 @media (max-width:400px){.nav .brand-logo{height:17px}}
 @media (max-width:374px){.nav .brand-logo{height:22px;width:36px}}
+
+/* a button waiting on the server keeps its label and shows a small spinner */
+.btn.busy{cursor:progress}
+.btn.busy::after{content:"";width:14px;height:14px;flex:none;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;
+  animation:spin .8s linear infinite}
+@media (prefers-reduced-motion:reduce){.btn.busy::after{animation-duration:2.4s}}
