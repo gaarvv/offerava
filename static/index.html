@@ -1,36 +1,63 @@
 <!doctype html>
-<html lang="en" class="wa-light">
+<html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>OfferOrbit · Real jobs, ranked against your resume</title>
 <meta name="description" content="OfferOrbit reads US employers' own career pages every day, scores every opening against your resume, and rewrites your resume for the jobs you pick. No ghost jobs, nothing invented, nothing that renews.">
-<meta name="theme-color" content="#07080c">
+<meta name="theme-color" content="#05060a">
+<meta name="color-scheme" content="dark">
 <!--OG-->
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%232342e0'/%3E%3Ccircle cx='32' cy='32' r='13' fill='none' stroke='%23fff' stroke-width='7'/%3E%3C/svg%3E">
-<!-- Everything the first screen needs comes from this origin: no font or stylesheet waits on another host. -->
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2305060a'/%3E%3Ccircle cx='32' cy='32' r='13' fill='none' stroke='%23fff' stroke-width='6'/%3E%3Ccircle cx='44' cy='20' r='5' fill='%234d6bff'/%3E%3C/svg%3E">
+<!-- The first screen needs nothing from another host: fonts, styles and scripts all come from this origin. -->
 <link rel="preload" href="/static/fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
-<link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
 <style>
-/* Geist and Inter (SIL Open Font Licence), self-hosted variable fonts: Latin, and Latin Extended for ₹ and accents */
+/* Geist and Inter (SIL Open Font Licence), self-hosted variable fonts: Latin, and Latin Extended for accents */
 @font-face{font-family:Geist;font-style:normal;font-weight:400 700;font-display:swap;src:url("/static/fonts/geist-latin-ext.woff2") format("woff2");unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF}
 @font-face{font-family:Geist;font-style:normal;font-weight:400 700;font-display:swap;src:url("/static/fonts/geist-latin.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
 @font-face{font-family:Inter;font-style:normal;font-weight:400 600;font-display:swap;src:url("/static/fonts/inter-latin-ext.woff2") format("woff2");unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF}
 @font-face{font-family:Inter;font-style:normal;font-weight:400 600;font-display:swap;src:url("/static/fonts/inter-latin.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+html,body{background:#05060a;color:#eef0f6}
 </style>
-<link rel="stylesheet" href="/static/vendor/webawesome-3.14.0.css">
 <link rel="stylesheet" href="/static/app.css">
 <link rel="stylesheet" href="/static/ux.css">
 <link rel="stylesheet" href="/static/theme.css">
 <link rel="stylesheet" href="/static/latex.css">
 <link rel="stylesheet" href="/static/flow.css">
 <link rel="stylesheet" href="/static/site.css">
-<!-- async: a module script is otherwise queued with the deferred scripts below, and they'd all wait for jsdelivr -->
-<script type="module" async src="https://cdn.jsdelivr.net/npm/@awesome.me/webawesome@3.14.0/dist-cdn/webawesome.loader.js"></script>
+<script>
+/* Libraries only some pages use, fetched when a page asks for them (OO.load('three')). */
+window.OO = {
+  lazy: { three: "/static/vendor/three-r128.min.js",
+          sortable: "https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js",
+          confetti: "https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.4/dist/confetti.browser.min.js" },
+  loading: {},
+  load(k) {
+    return this.loading[k] ||= new Promise((ok, fail) => {
+      const s = document.createElement('script'); s.src = this.lazy[k]; s.async = true;
+      s.onload = ok; s.onerror = () => { delete this.loading[k]; fail(new Error('Could not load ' + k)); };
+      document.head.append(s);
+    });
+  },
+  /* The first requests a page makes start here, while the scripts are still downloading; app.js takes the answers. */
+  pre: {},
+};
+(() => {
+  const get = p => fetch(p, { credentials: 'same-origin' }).then(r => r.ok ? r.json() : Promise.reject(r)).catch(() => undefined);
+  const h = location.hash || '#/', landing = h === '#/' || h.startsWith('#/#');
+  OO.pre.me = get('/api/me');
+  // (three.js isn't preloaded: it would share the line with the page's own scripts. landing.js asks for it once the
+  // words are up.)
+  if (landing) OO.pre.sample = get('/api/sample');
+  if (h.startsWith('#/jobs')) OO.pre.results = get('/api/results');
+  if (h.startsWith('#/companies')) OO.pre.companies = get('/api/companies' + (h.split('?')[1] ? '?' + h.split('?')[1] : ''));
+})();
+</script>
 <!--ANALYTICS-->
 </head>
 <body>
+<canvas id="stars" aria-hidden="true"></canvas>
+<div class="route-bar" id="routeBar" aria-hidden="true"></div>
 <a class="skip" href="#view">Skip to content</a>
 
 <header class="nav" id="nav">
@@ -61,19 +88,17 @@
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script>window.Scene=new Proxy({ok:false},{get:(t,k)=>k in t?t[k]:()=>{}})</script>
+<script>window.Scene={ok:false,mode:null,setMode(m){this.mode=m}}/* stars.js takes over and reads the mode */</script>
 <script>document.getElementById("sfYear").textContent=new Date().getFullYear()</script>
 <!--BOOT-->
-<!-- Deferred: they download alongside the stylesheets and run in this order once the page is parsed.
-     three.js draws the landing page's orbit; the page reads fine before (and without) it. -->
-<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" defer></script>
+<!-- Deferred, all from this origin: they download alongside the stylesheets and run in order once the page is
+     parsed. The page draws its words first; the stars start the frame after (stars.js), and three.js (the landing's
+     orbit) loads only on the landing page. -->
 <script src="/static/latex.js" defer></script>
 <script src="/static/orbit.js" defer></script>
 <script src="/static/landing.js" defer></script>
 <script src="/static/app.js" defer></script>
 <script src="/static/ux.js" defer></script>
-<script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js" defer></script>
-<script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.4/dist/confetti.browser.min.js" defer></script>
-<script src="https://cdn.jsdelivr.net/npm/motion@12.23.12/dist/motion.js" defer></script>
+<script src="/static/stars.js" defer></script>
 </body>
 </html>

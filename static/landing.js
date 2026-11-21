@@ -95,6 +95,7 @@
           <p class="lx-lead">OfferOrbit reads employers’ own career pages every day, scores every opening against your resume, and rewrites your resume for the ones you pick. Nothing invented, nothing that renews.</p>
           <div class="lx-ctas"><a class="btn primary lg" href="${esc(cta[0])}" data-cta>${esc(cta[1])}</a><a class="lx-textlink" href="#/#how">How it works</a></div>
           <p class="lx-note" data-live="hero">Free to search. No account needed.</p>
+          <p class="lx-hint" data-orbit-hint hidden>Point at a job in the orbit to read it, or drag to spin it.</p>
         </div></header>
         <article class="lx-step" data-step="1" id="how"><div class="lx-step-in">
           <h2>Straight from the company.</h2>
@@ -224,22 +225,58 @@
         }
         orbit?.setStory(s);
         steps.forEach((el, i) => el.classList.toggle('is-on', i === Math.round(s)));
+        // The sky: full and bright through the story, with the stars behind its words dimmed; calmer after it.
+        const S = window.Stars; if (!S) return;
+        if (story.getBoundingClientRect().bottom > vh * .45) {
+          S.setMode('landing');
+          let r = null;
+          for (const el of words) {
+            const b = el.getBoundingClientRect();
+            if (b.bottom < 0 || b.top > vh || !b.height) continue;
+            r = r ? [Math.min(r[0], b.left), Math.min(r[1], b.top), Math.max(r[2], b.right), Math.max(r[3], b.bottom)] : [b.left, b.top, b.right, b.bottom];
+          }
+          S.setMask(r && [r[0] - 40, r[1] - 36, r[2] + 40, r[3] + 36]);
+        } else { S.setMode('calm'); S.setMask(null); }
       });
     }
+    const story = view.querySelector('.lx-story'), words = [...view.querySelectorAll('.lx-step-in')];
     addEventListener('scroll', onScroll, { passive: true });
     addEventListener('resize', onScroll);
     onScroll();
+    // A card in the orbit, pointed at or tapped: what it is, in words, beside it.
+    const tip = document.createElement('div');
+    tip.className = 'orbit-tip'; tip.setAttribute('role', 'status'); tip.setAttribute('aria-live', 'polite');
+    document.body.append(tip);
+    let tipFor = null;
+    const ago = d => { const n = Math.round((Date.now() - new Date(d)) / 864e5); return !d ? '' : n < 1 ? 'today' : n === 1 ? 'yesterday' : `${n} days ago`; };
+    const SPONSOR = { yes: 'Sponsors visas', no: 'No visa sponsorship', citizen: 'Citizens / green card only' };
+    function onPoint(j, x, y) {
+      if (!j) { tip.classList.remove('on'); tipFor = null; return; }
+      if (j !== tipFor) {
+        tipFor = j;
+        const tone = j.score >= 70 ? 'hi' : j.score >= 50 ? 'mid' : 'lo';
+        tip.innerHTML = j.ghost
+          ? `<b>${esc(j.title)}</b><p class="ot-co">${esc(j.company)}</p><p class="ot-ghost">Left out: you’d never see this one.</p>`
+          : `<span class="ot-score tone-${tone}" aria-label="Score ${j.score} out of 100">${j.score}</span><b>${esc(j.title)}</b>
+             <p class="ot-co">${esc(j.company)}${j.where ? ' · ' + esc(j.where) : ''}${j.posted ? ' · ' + ago(j.posted) : ''}</p>
+             <div class="ot-row">${j.salary ? `<span class="chip">${esc(j.salary)}</span>` : ''}${SPONSOR[j.sponsor] ? `<span class="chip">${SPONSOR[j.sponsor]}</span>` : ''}
+               ${j.after > j.score ? `<span class="chip add">${j.after} after a rewrite</span>` : ''}<span class="chip">via ${esc(j.source || 'Company site')}</span></div>`;
+      }
+      const w = tip.offsetWidth || 280, h = tip.offsetHeight || 120;
+      const left = Math.min(innerWidth - w - 16, Math.max(16, x + 18)), top = y + 18 + h > innerHeight - 12 ? y - h - 14 : y + 18;
+      tip.style.translate = `${left}px ${Math.max(76, top)}px`;
+      tip.classList.add('on');
+    }
+    const hint = view.querySelector('[data-orbit-hint]');
     const startOrbit = () => {
       if (!canvas.isConnected) return;
-      orbit = window.Orbit?.mount(canvas, { still: reduce, jobs: data?.jobs || [] }) || null;
+      orbit = window.Orbit?.mount(canvas, { still: reduce, jobs: data?.jobs || [], onPoint }) || null;
       stage.classList.toggle('is-flat', !orbit);
-      if (orbit) onScroll();
+      if (orbit) { onScroll(); if (hint && matchMedia('(pointer: fine)').matches) hint.hidden = false; }
     };
+    // three.js (index.html started fetching it for the landing page) is only needed here; the words don't wait for it.
     if (window.THREE) startOrbit();
-    else {  // three.js loads alongside the page; the words don't wait for it
-      waitThree = setInterval(() => { if (window.THREE) { clearInterval(waitThree); startOrbit(); } }, 120);
-      setTimeout(() => clearInterval(waitThree), 15000);
-    }
+    else window.OO?.load('three').then(startOrbit).catch(() => stage.classList.add('is-flat'));
 
     // Light sections rise in once; the nav takes the colour of the section under it.
     const rise = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('in'); rise.unobserve(e.target); } }), { rootMargin: '0px 0px -12% 0px' });
@@ -250,8 +287,10 @@
     view.querySelectorAll('[data-nav]').forEach(el => navIO.observe(el));
     document.documentElement.dataset.nav = 'dark';
 
-    // Live numbers and today's jobs.
-    ctx.api('/api/sample').then(d => {
+    // Live numbers and today's jobs (index.html asked for them before this script ran).
+    const pre = window.OO?.pre?.sample;
+    if (pre) delete window.OO.pre.sample;
+    (pre || Promise.resolve()).then(d => d || ctx.api('/api/sample')).then(d => {
       if (!view.isConnected || !d) return;
       data = d;
       orbit?.setJobs(d.jobs || []);
@@ -269,7 +308,7 @@
     });
 
     return () => {
-      clearInterval(waitThree); orbit?.stop(); orbit = null;
+      clearInterval(waitThree); orbit?.stop(); orbit = null; tip.remove(); window.Stars?.setMask(null);
       removeEventListener('scroll', onScroll); removeEventListener('resize', onScroll);
       rise.disconnect(); navIO.disconnect(); roTex?.disconnect();
       delete document.documentElement.dataset.nav;

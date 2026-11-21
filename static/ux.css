@@ -47,7 +47,7 @@ wa-tooltip{--max-width:260px}
   background:var(--surface);border:1px solid var(--line)}
 .goal wa-progress-bar{flex:1;--indicator-color:var(--v);--track-color:rgba(255,255,255,.08);--height:10px}
 .goal b{font:700 15px Geist,Inter,sans-serif;white-space:nowrap}
-.goal button{all:unset;cursor:pointer;color:var(--c);font-size:12px}
+.goal button{all:unset;cursor:pointer;color:var(--acc-text);font-size:12px}
 .sortable-ghost{opacity:.35}
 .sortable-chosen{cursor:grabbing}
 .tcard{cursor:grab}

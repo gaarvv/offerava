@@ -116,3 +116,93 @@ def directory(cfg: dict) -> dict[str, dict]:
             out[key(name)] = {"name": name, "careers": _board_url(kind, spec) or prev.get("careers", ""),
                               "kind": prev.get("kind", "Tracked live"), "tracked": True}
     return out
+
+
+# ----------------------------------------------------------------------------- logos
+# A company's own web domain, so the Companies page can show its logo (the browser asks Google's favicon service for
+# it, and shows the initials when there's none). Job boards' hosts say nothing about the company, so they're skipped.
+_ATS = ("greenhouse.io", "lever.co", "ashbyhq.com", "myworkdayjobs.com", "workable.com", "smartrecruiters.com", "jobvite.com",
+        "icims.com", "keka.com", "oraclecloud.com", "taleo.net", "successfactors.com", "eightfold.ai", "avature.net",
+        "phenompeople.com", "brassring.com", "ultipro.com", "bamboohr.com", "recruitee.com", "breezy.hr", "rippling.com",
+        "dover.com", "linkedin.com", "indeed.com", "glassdoor.com", "wellfound.com", "ycombinator.com", "workdayjobs.com",
+        "jobs.net", "careers-page.com", "hire.trakstar.com", "applytojob.com", "teamtailor.com", "pinpointhq.com",
+        "gem.com", "paylocity.com", "adp.com", "ceipal.com", "zohorecruit.com", "freshteam.com", "hirist.tech",
+        "instahyre.com", "internshala.com", "naukri.com", "google.com/about/careers", "careerpuck.com", "remoteok.com",
+        "myworkdaysite.com", "builtin.com", "jobs.ashbyhq.com", "welcometothejungle.com", "otta.com")
+# Where the careers site or the name points somewhere else.
+DOMAINS = {
+    "Google": "google.com", "Microsoft": "microsoft.com", "Amazon": "amazon.com", "Apple": "apple.com", "Meta": "meta.com",
+    "Netflix": "netflix.com", "Oracle": "oracle.com", "Salesforce": "salesforce.com", "Adobe": "adobe.com",
+    "NVIDIA": "nvidia.com", "IBM": "ibm.com", "Uber": "uber.com", "LinkedIn": "linkedin.com", "Intuit": "intuit.com",
+    "Atlassian": "atlassian.com", "JPMorgan Chase": "jpmorganchase.com", "Goldman Sachs": "goldmansachs.com",
+    "Morgan Stanley": "morganstanley.com", "Capital One": "capitalone.com", "American Express": "americanexpress.com",
+    "Citadel": "citadel.com", "Two Sigma": "twosigma.com", "Bloomberg": "bloomberg.com", "Intel": "intel.com",
+    "AMD": "amd.com", "Qualcomm": "qualcomm.com", "Texas Instruments": "ti.com", "Deloitte": "deloitte.com",
+    "Accenture": "accenture.com", "Rocket Lab Corporation": "rocketlabusa.com", "Relativity Space": "relativityspace.com",
+    "Scale AI": "scale.com", "Character.AI": "character.ai", "Hugging Face": "huggingface.co", "Together AI": "together.ai",
+    "Fireworks AI": "fireworks.ai", "Mistral": "mistral.ai", "Cognition": "cognition.ai", "Perplexity": "perplexity.ai",
+    "Cohere": "cohere.com", "Anthropic": "anthropic.com", "OpenAI": "openai.com", "Harvey": "harvey.ai", "Sierra": "sierra.ai",
+    "Decagon": "decagon.ai", "Modal": "modal.com", "ElevenLabs": "elevenlabs.io", "Runway": "runwayml.com",
+    "Applied Intuition": "appliedintuition.com", "Lucid Motors": "lucidmotors.com", "Joby": "jobyaviation.com",
+    "Zipline": "flyzipline.com", "Vast": "vastspace.com", "Block": "block.xyz", "Mercury": "mercury.com", "Ro": "ro.co",
+    "Notion": "notion.so", "Linear": "linear.app", "Vercel": "vercel.com", "Hudson River Trading": "hudsonrivertrading.com",
+    "Jane Street": "janestreet.com", "Point72": "point72.com", "Citi": "citi.com", "State Street": "statestreet.com",
+    "Bosch": "bosch.com", "apna.co": "apna.co", "Dell Technologies": "dell.com", "HPE": "hpe.com", "Waymo": "waymo.com",
+    # checked against the logos on 2026-11-22: these guessed another company's site
+    "DoorDash USA": "doordash.com", "Lyft": "lyft.com", "Netlify": "netlify.com", "Sumo Logic": "sumologic.com",
+    "PayPal": "paypal.com", "Box": "box.com", "Fly.io": "fly.io", "Warp": "warp.dev", "Snorkel AI": "snorkel.ai",
+    "Sardine": "sardine.ai", "Sanity": "sanity.io", "Magic": "magic.dev", "Persona": "withpersona.com", "Prefect": "prefect.io",
+    "Llamaindex": "llamaindex.ai", "Analog Devices": "analog.com", "FIS": "fisglobal.com", "Grafana Labs": "grafana.com",
+    "Astronomer": "astronomer.io", "Starburst": "starburst.io", "Hex": "hex.tech", "Factory": "factory.ai", "Livekit": "livekit.io",
+    "Epic Games": "epicgames.com", "Headway": "headway.co", "Pinterest": "pinterest.com", "Instacart": "instacart.com",
+    "Fin": "fin.ai",
+}
+
+
+def _site(host: str) -> str:
+    """The registrable part of a host: careers.stripe.com -> stripe.com, foo.co.uk -> foo.co.uk."""
+    labels = host.lower().split(":")[0].strip(".").split(".")
+    if len(labels) >= 3 and labels[-2] in ("co", "com", "org", "net", "ac", "gov") and len(labels[-1]) == 2:
+        return ".".join(labels[-3:])
+    return ".".join(labels[-2:])
+
+
+def _own(url: str) -> str:
+    """The company's own site from a URL, or "" when the URL is on a job board."""
+    m = re.match(r"https?://([^/?#]+)(/[^?#]*)?", url or "")
+    if not m:
+        return ""
+    host, path = m.group(1).lower(), (m.group(2) or "").lower()
+    if any(host == a or host.endswith("." + a) or (host + path).startswith(a) for a in _ATS):
+        return ""
+    return _site(host)
+
+
+def _slug_guess(careers: str, name: str) -> str:
+    m = re.match(r"https?://(?:boards\.greenhouse\.io|jobs\.lever\.co|jobs\.ashbyhq\.com|jobs\.smartrecruiters\.com|apply\.workable\.com)/([^/?#]+)", careers or "")
+    if m:
+        token = m.group(1)
+    else:
+        m = re.match(r"https?://([a-z0-9-]+)\.wd\d+\.myworkdayjobs\.com", careers or "")
+        token = m.group(1) if m else name
+    token = re.sub(r"[^a-z0-9]", "", token.lower())
+    return f"{token}.com" if token else ""
+
+
+def domain(name: str, careers: str = "", job_urls=()) -> str:
+    """Best guess at a company's own domain: a known one, else where its own job links live, else its careers site,
+    else its job board's account name, else its name."""
+    if name in DOMAINS:
+        return DOMAINS[name]
+    owned: dict[str, int] = {}
+    for u in job_urls:
+        if d := _own(u):
+            owned[d] = owned.get(d, 0) + 1
+    if owned:
+        return max(owned, key=owned.get)
+    return _own(careers) or _slug_guess(careers, name)
+
+
+# Sites whose only favicon is 16 px or missing (checked 2026-11-22): the page shows their initials without asking.
+NO_LOGO = {"amd.com", "boeing.com", "cadence.com", "cisco.com", "ebay.com", "lowes.com", "project44.com",
+           "sahajsoftware.com", "statestreet.com", "fisglobal.com", "grafana.com", "epicgames.com"}

@@ -74,6 +74,27 @@ HYBRID_RX = re.compile(r"\bhybrid\b", re.I)
 HYBRID_DESC = re.compile(r"\bhybrid\b(?:\s+\w+){0,3}\s+(?:work|mode|model|role|setup|arrangement|policy|schedule)|"
                          r"(?:work|mode|model|role|setup)\W+(?:\w+\W+){0,2}hybrid\b|\b\d\s*days?\s+(?:a|per)\s+week\s+"
                          r"(?:in|from|at)\s+(?:the\s+)?office", re.I)
+# HYBRID_DESC's three parts, matched on lowercased text near the word each one needs. One case-insensitive regex tried
+# at every position of 8,000 descriptions cost a cold start 4-10 s; this reads the same postings as hybrid in 0.2 s.
+_HYB_AFTER = re.compile(r"\bhybrid\b(?:\s+\w+){0,3}\s+(?:work|mode|model|role|setup|arrangement|policy|schedule)")
+_HYB_BEFORE = re.compile(r"(?:work|mode|model|role|setup)\W+(?:\w+\W+){0,2}hybrid\b")
+_HYB_DAYS = re.compile(r"\b\d\s*days?\s+(?:a|per)\s+week\s+(?:in|from|at)\s+(?:the\s+)?office")
+
+
+def hybrid_desc(text: str) -> bool:
+    """Does a description say the job is hybrid? (HYBRID_DESC.search, faster.)"""
+    low = (text or "").lower()
+    i = low.find("hybrid")
+    while i != -1:
+        if _HYB_AFTER.search(low, i, i + 200) or _HYB_BEFORE.search(low, max(0, i - 200), i + 7):
+            return True
+        i = low.find("hybrid", i + 6)
+    i = low.find("office")
+    while i != -1:
+        if _HYB_DAYS.search(low, max(0, i - 120), i + 6):
+            return True
+        i = low.find("office", i + 6)
+    return False
 
 
 def city_of(loc: str) -> list[str]:
@@ -88,7 +109,7 @@ def workplace(job: Job) -> str:
     head = f"{job.location} {job.title}"
     if REMOTE_RX.search(head):
         w = "remote"
-    elif HYBRID_RX.search(head) or HYBRID_DESC.search((job.description or "")[:4000]):
+    elif HYBRID_RX.search(head) or hybrid_desc((job.description or "")[:4000]):
         w = "hybrid"
     else:
         w = "onsite"
@@ -121,6 +142,13 @@ _TITLE_SUBS = [
     (r"\bc\+\+", "cpp"), (r"\bc#", "csharp"), (r"\.net\b", "dotnet"), (r"\bsr\.?(?=\s)", "senior"),
     (r"\bjr\.?(?=\s)", "junior"), (r"\bengg\b", "engineer"), (r"\bdev\b", "developer"),
 ]
+# Compiled once, each with a piece of text it can't match without, so most titles skip most patterns on a substring
+# test (same order, same result).
+_TITLE_SUB_NEEDS = ["front", "back", "full", "react", "react", "node", "vue", "next", "angular", "machine", "artificial",
+                    "gen", "data", "site", "dev", "quality", "ui", "business", "member", "software", "c+", "c#", ".net",
+                    "sr", "jr", "engg", "dev"]
+_TITLE_SUBS_RX = [(lit, re.compile(rx), rep) for lit, (rx, rep) in zip(_TITLE_SUB_NEEDS, _TITLE_SUBS, strict=True)]
+_WORD_RX = re.compile(r"[a-z0-9+#]+")
 _ENG = {"engineer", "engineers", "developer", "developers", "programmer", "sde", "swe", "mts", "coder"}
 _SOFTWARE_DOMAINS = {"frontend", "backend", "fullstack", "web", "mobile", "android", "ios", "application", "app",
                      "platform", "sde", "swe", "mts", "react", "node", "java", "python", "golang", "dotnet", "flutter",
@@ -143,10 +171,11 @@ def _tokens(title: str) -> set[str]:
 
 def _tokens_raw(title: str) -> set[str]:
     t = (title or "").lower()
-    for rx, rep in _TITLE_SUBS:
-        t = re.sub(rx, rep, t)
+    for lit, rx, rep in _TITLE_SUBS_RX:
+        if lit in t:
+            t = rx.sub(rep, t)
     out = set()
-    for w in re.findall(r"[a-z0-9+#]+", t):
+    for w in _WORD_RX.findall(t):
         if w in _STOP:
             continue
         out.add("ENG" if w in _ENG else w[:-1] if len(w) > 4 and w.endswith("s") and not w.endswith("ss") else w)

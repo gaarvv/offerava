@@ -341,10 +341,15 @@ IMPLIED_BY_TEXT = {  # skill -> words in the resume that show it
 
 
 def implied(text: str, have: set[str]) -> set[str]:
+    return set(_implied(text or "", frozenset(have)))
+
+
+@functools.lru_cache(maxsize=64)  # the same resume is asked about for every job in a search: read it once
+def _implied(text: str, have: frozenset) -> frozenset:
     out = {k for k, srcs in IMPLIES.items() if have & set(srcs)}
-    low = (text or "").lower()
+    low = text.lower()
     out |= {k for k, rx in IMPLIED_BY_TEXT.items() if re.search(rx, low)}
-    return out - have
+    return frozenset(out - have)
 
 
 # ----------------------------------------------------------------------------- the score

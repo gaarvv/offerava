@@ -996,6 +996,7 @@ def _results(a: Actor, key: str, p: dict) -> dict:
         s = resumeai.score(text, skills, yoe, j)
         pot = resumeai.potential(text, skills, yoe, j, s)
         out.append({"key": j.key, "title": j.title, "company": j.company, "location": j.location, "url": j.url,
+                    "domain": _domain_of(j.company, j.url),
                     "posted": (j.posted or "")[:10], "source": livesearch.source_label(j),
                     # boards that give no date (IBM): when our scrape first saw it, shown as "found", never "posted"
                     "seen": "" if j.posted or not j.extra.get("first_seen")
@@ -1459,6 +1460,27 @@ def _tracked_jobs():
     return [j for j in jobstore.pool_all() if j.source not in livesearch.LIVE_SOURCES]
 
 
+_dom_cache: dict = {}
+
+
+def _domain_of(company: str, url: str = "") -> str:
+    """A company's own web domain, for its logo. Worked out once per pool for every tracked company (its careers board
+    and its job links), and from the one job's link for anyone else."""
+    pool = jobstore.pool_all()
+    if _dom_cache.get("pool") is not pool:
+        links: dict[str, list] = defaultdict(list)
+        for j in pool:
+            k = companies.key(j.company)
+            if j.source not in livesearch.LIVE_SOURCES and len(links[k]) < 12:
+                links[k].append(j.url)
+        d = companies.directory(CFG)
+        _dom_cache.update(pool=pool, by={k: companies.domain(c["name"], c.get("careers", ""), links.get(k, ()))
+                                         for k, c in d.items()})
+    k = companies.key(company)
+    d = _dom_cache["by"].get(k) or companies.domain(company, "", [url] if url else ())
+    return "" if d in companies.NO_LOGO else d
+
+
 @app.get("/api/companies")
 def company_search(request: Request, q: str = Query("", max_length=80), loc: str = Query("", max_length=40),
                    cat: str = Query("", max_length=40)):
@@ -1485,7 +1507,7 @@ def company_search(request: Request, q: str = Query("", max_length=80), loc: str
             continue
         n = counts.get(k, {"all": 0, "here": 0, "fresher": 0})
         row = {**c, "category": companies.category(c["name"], c.get("kind", "")), "jobs": n["here"], "jobs_all": n["all"],
-               "fresher_jobs": n["fresher"]}
+               "fresher_jobs": n["fresher"], "domain": _domain_of(c["name"])}
         cats[row["category"]] += 1
         if cat and row["category"] != cat:
             continue
@@ -1647,7 +1669,7 @@ def tracker_list(user=Depends(current_user)):
     for r in rows:
         j = jobstore.get(r["job_key"])
         out.append({**dict(r), "open": j is not None, "location": j.location if j else "",
-                    "posted": j.posted if j else ""})
+                    "posted": j.posted if j else "", "domain": _domain_of(r["company"] or "", r["url"] or "")})
     return {"items": out}
 
 
@@ -2227,7 +2249,7 @@ def sample(response: Response):
         title = _short_title(j.title)
         pot = resumeai.potential(text, skills, 0, j, s)
         metro = livesearch.city_of(j.location)
-        out.append({"title": title, "company": j.company[:40], "where": metro[0] if metro else
+        out.append({"title": title, "company": j.company[:40], "domain": _domain_of(j.company, j.url), "where": metro[0] if metro else
                     ("Remote" if livesearch.workplace(j) == "remote" else j.location.split(",")[0][:24]),
                     "posted": (j.posted or "")[:10], "source": livesearch.source_label(j),
                     "salary": j.extra.get("salary", ""), "sponsor": j.extra.get("sponsor", ""),

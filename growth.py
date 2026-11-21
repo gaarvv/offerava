@@ -96,14 +96,17 @@ def _short_date(iso: str) -> str:
 SEO_CSS = """
 @font-face{font-family:Geist;font-style:normal;font-weight:400 700;font-display:swap;src:url("/static/fonts/geist-latin.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2212}
 @font-face{font-family:Geist;font-style:normal;font-weight:400 700;font-display:swap;src:url("/static/fonts/geist-latin-ext.woff2") format("woff2");unicode-range:U+0100-02BA,U+20A0-20AB,U+20AD-20C4}
-:root{color-scheme:light;--bg:#f3f3f0;--surface:#fff;--surface-2:#f7f7f4;--tone:#ebebe6;--fg:#141412;--mute:#55554e;--acc:#2342e0;--acc-ink:#1a32b8}
+:root{color-scheme:dark;--bg:#05060a;--surface:#0c0e15;--surface-2:#1a1d28;--tone:#1a1d28;--fg:#eef0f6;--mute:#969bab;--acc:#3b5bff;--acc-ink:#5470ff;--acc-text:#9cadff;--acc-soft:#131a3a}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.55 Geist,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+#stars{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none}
+.bar,.seo,footer{position:relative;z-index:1}
 a{color:inherit}
-:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+:focus-visible{outline:2px solid var(--acc-text);outline-offset:2px}
 .bar{display:flex;align-items:center;justify-content:space-between;gap:16px;max-width:1240px;margin:0 auto;padding:14px 20px}
 .brand{display:flex;align-items:center;gap:10px;font-weight:600;font-size:19px;text-decoration:none;letter-spacing:-.01em}
-.brand i{width:18px;height:18px;border-radius:5px;background:var(--acc)}
+.brand i{position:relative;width:18px;height:18px;border-radius:50%;box-shadow:inset 0 0 0 2px currentColor}
+.brand i::after{content:"";position:absolute;top:-1px;right:-1px;width:6px;height:6px;border-radius:50%;background:var(--acc)}
 .btn{display:inline-flex;align-items:center;min-height:44px;padding:0 20px;border-radius:999px;background:var(--acc);color:#fff;
   font-weight:600;font-size:15px;text-decoration:none;white-space:nowrap;transition:background .15s}
 .btn:hover{background:var(--acc-ink)}
@@ -114,25 +117,25 @@ a{color:inherit}
 .seo-links{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:36px}
 .seo-links a{display:inline-flex;align-items:center;font-size:14px;font-weight:500;color:var(--mute);text-decoration:none;padding:0 14px;min-height:36px;border-radius:999px;background:var(--tone)}
 .seo-links a:hover{color:var(--fg)}
-.seo-links a[aria-current]{background:var(--fg);color:#fff}
+.seo-links a[aria-current]{background:var(--fg);color:var(--bg)}
 .seo-cta{display:flex;gap:16px 24px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:24px;border-radius:14px;
-  margin-bottom:12px;background:#e8ecff}
+  margin-bottom:12px;background:var(--acc-soft)}
 .seo-cta b{display:block;font-size:19px;letter-spacing:-.01em}
 .seo-cta span{color:var(--mute)}
 .seo ul{list-style:none;margin:0;padding:0;display:grid;gap:4px}
 .seo-job{padding:18px 20px;border-radius:12px;background:var(--surface)}
 .seo-job>a{font-weight:600;font-size:17px;line-height:1.35;text-decoration:none}
-.seo-job>a:hover{text-decoration:underline;text-underline-offset:3px}
+.seo-job>a:hover{color:var(--acc-text);text-decoration:underline;text-underline-offset:3px}
 .seo-sub{color:var(--mute);font-size:15px;margin-top:2px}
 .seo-skills{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
-.seo-skills span{font-size:13px;padding:3px 10px;border-radius:999px;background:var(--surface-2);color:var(--mute)}
+.seo-skills span{font-size:13px;padding:3px 10px;border-radius:999px;background:var(--surface-2);color:#c4c8d4}
 .seo-empty{padding:24px;border-radius:12px;background:var(--surface)}
 footer{max-width:880px;margin:0 auto;padding:0 20px 48px;color:var(--mute);font-size:14px}
 @media (max-width:560px){.bar .btn{padding:0 16px;font-size:14px}.seo{padding-top:32px}}
 """
 FAVICON = ("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' "
-           "height='64' rx='14' fill='%232342e0'/%3E%3Ccircle cx='32' cy='32' r='13' fill='none' stroke='%23fff' "
-           "stroke-width='7'/%3E%3C/svg%3E")
+           "height='64' rx='14' fill='%2305060a'/%3E%3Ccircle cx='32' cy='32' r='13' fill='none' stroke='%23fff' "
+           "stroke-width='6'/%3E%3Ccircle cx='44' cy='20' r='5' fill='%234d6bff'/%3E%3C/svg%3E")
 
 
 def render_page(slug: str | None) -> str:
@@ -163,10 +166,10 @@ def render_page(slug: str | None) -> str:
     empty = '<li class="seo-empty">No openings right now. New ones come in every day, so check back tomorrow.</li>'
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{e(h1)} · OfferOrbit</title><meta name="description" content="{e(desc)}"><link rel="canonical" href="{canonical}">
-<meta name="theme-color" content="#f3f3f0">{og_tags(h1 + " · OfferOrbit", desc, canonical)}
+<meta name="theme-color" content="#05060a">{og_tags(h1 + " · OfferOrbit", desc, canonical)}
 <link rel="icon" href="{FAVICON}">
 <link rel="preload" href="/static/fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin>
-<style>{SEO_CSS}</style></head><body>
+<style>{SEO_CSS}</style></head><body><canvas id="stars" aria-hidden="true"></canvas>
 <header class="bar"><a class="brand" href="/"><i aria-hidden="true"></i>OfferOrbit</a>
 <a class="btn" href="{start}">Score my resume</a></header>
 <main class="seo"><h1>{e(h1)}</h1><p class="lead">{e(desc)} <b>{len(jobs)}</b> openings right now.</p>
@@ -175,6 +178,7 @@ def render_page(slug: str | None) -> str:
 <a class="btn" href="{start}">Score my resume</a></div>
 <ul>{rows or empty}</ul></main>
 <footer>Every listing links to the original posting, and you apply there. © {datetime.now(IST).year} OfferOrbit · <a href="/legal">Terms and privacy</a></footer>
+<script src="/static/stars.js" defer></script><script>addEventListener("load",()=>window.Stars&&Stars.setMode("app"))</script>
 </body></html>"""
 
 

@@ -102,7 +102,7 @@ button{font:inherit}
 
 /* ============================================================ landing: sections */
 section.block{padding:110px 0;position:relative}
-.eyebrow{font:600 12px Inter;letter-spacing:.2em;text-transform:uppercase;color:var(--c)}
+.eyebrow{font:600 12px Inter;letter-spacing:.2em;text-transform:uppercase;color:var(--acc-text)}
 h2{font:700 clamp(30px,4.4vw,54px)/1.05 Geist,Inter,sans-serif;letter-spacing:-.03em;margin:12px 0 16px}
 .section-lead{color:var(--mute);max-width:620px;font-size:17px;margin:0 0 50px}
 .reveal{opacity:0;transform:perspective(1200px) rotateX(24deg) translateY(60px) translateZ(-120px);
@@ -166,7 +166,7 @@ h2{font:700 clamp(30px,4.4vw,54px)/1.05 Geist,Inter,sans-serif;letter-spacing:-.
 .faq details{border-radius:16px;background:var(--surface);border:1px solid var(--line);padding:4px 20px;transition:background .2s}
 .faq details[open]{background:var(--surface-2)}
 .faq summary{cursor:pointer;list-style:none;padding:16px 0;font-weight:600;display:flex;justify-content:space-between;gap:10px}
-.faq summary::after{content:"+";font-size:20px;color:var(--c);transition:transform .3s var(--spring)}
+.faq summary::after{content:"+";font-size:20px;color:var(--acc-text);transition:transform .3s var(--spring)}
 .faq details[open] summary::after{transform:rotate(45deg)}
 .faq p{color:var(--mute);margin:0 0 18px}
 
@@ -387,7 +387,7 @@ textarea.input{resize:vertical;min-height:84px;line-height:1.5}
 .modal-card p.m{color:var(--mute);margin:0 0 20px}
 .modal-card form{display:grid;gap:12px}
 .modal-card .alt{font-size:13px;color:var(--mute);text-align:center;margin-top:14px}
-.modal-card .alt a{color:var(--c);cursor:pointer}
+.modal-card .alt a{color:var(--acc-text);cursor:pointer}
 .err{color:#fda4af;font-size:13px;min-height:18px}
 .x{position:absolute;top:14px;right:14px}
 
@@ -442,7 +442,7 @@ code{font-size:12px;background:rgba(255,255,255,.07);padding:1px 5px;border-radi
 .mobile-only{display:none}
 .pro-tag{font:700 9.5px Inter;letter-spacing:.08em;padding:3px 6px;border-radius:6px;background:var(--grad);color:#fff;vertical-align:3px;margin-left:4px}
 .plan-sub{font-size:13px;color:var(--dim);margin:-8px 0 14px}
-.forgot{font-size:13px;color:var(--c);cursor:pointer;justify-self:end;margin-top:-4px}
+.forgot{font-size:13px;color:var(--acc-text);cursor:pointer;justify-self:end;margin-top:-4px}
 .fine{font-size:11.5px;color:var(--dim);text-align:center;margin:12px 0 0}
 .fine a{color:var(--mute)}
 .ok-note{color:var(--ok-fg);background:var(--ok-bg);padding:14px;border-radius:12px;margin:0}
@@ -479,7 +479,7 @@ code{font-size:12px;background:rgba(255,255,255,.07);padding:1px 5px;border-radi
 .tagx.lv-intern{background:rgba(34,211,238,.13);color:#67e8f9}
 .tagx.lv-junior{background:rgba(167,139,250,.14);color:#c4b5fd}
 .tagx.bad{background:rgba(244,114,182,.12);color:#f9a8d4}
-.st-dot{font:700 9.5px Inter;letter-spacing:.06em;text-transform:uppercase;color:var(--c)}
+.st-dot{font:700 9.5px Inter;letter-spacing:.06em;text-transform:uppercase;color:var(--acc-text)}
 .st-applied{color:#93c5fd}
 .st-interview{color:var(--mid)}
 .st-offer{color:var(--hi)}

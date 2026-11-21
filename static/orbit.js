@@ -9,6 +9,8 @@
                        3  fit: the rest move to an orbit set by their score, best fits closest
                        4  rewrite: the best fit pulls in beside the resume, and its score climbs to the rewrite's
      stop()          stops drawing and frees the GPU memory
+   opts.onPoint(job | null, x, y) is called when a card is pointed at (mouse) or tapped (touch), and with null when
+   nothing is. Dragging sideways spins the orbit.
    Nothing on the page depends on it: without WebGL, or with reduced motion, the page reads the same (reduced motion
    gets still frames that change per step, no drifting). */
 (() => {
@@ -174,6 +176,7 @@
 
     function setJobs(jobs) {
       cards.forEach(c => { world.remove(c.mesh); c.tex.dispose(); c.mat.dispose(); });
+      if (cards.length) { hover = pinned = -1; opts.onPoint?.(null); }
       const n = innerWidth < 700 ? 7 : 9;
       const real = (jobs || []).slice(0, n).map(j => ({ ...j }));  // copies: the cards keep their own state
       const all = [...real, ...GHOSTS.slice(0, 3).map(j => ({ ...j }))];
@@ -189,10 +192,73 @@
         world.add(mesh);
         const rank = ranked.indexOf(j);
         const fitR = j.ghost ? 9 : 2.45 + (rank / Math.max(1, ranked.length - 1)) * 2.7;
-        return { j, mesh, mat, tex, a0: (i / order.length) * Math.PI * 2, r0: ringOf(i), fitR, speed: .06 + (i % 3) * .018,
-                 drop: Math.random() * .6, best: j === best, scoreShown: j.score };
+        mesh.userData.card = i;
+        return { j, mesh, mat, tex, a0: (i / order.length) * Math.PI * 2, ang: 0, r0: ringOf(i), fitR, speed: .06 + (i % 3) * .018,
+                 drop: Math.random() * .6, best: j === best, scoreShown: j.score, lift: 0 };
       });
     }
+
+    /* Hands on: drag sideways to spin the orbit (it carries on a little after you let go); point at a card, or tap it,
+       to read it. A pointed-at card stops in its orbit and comes forward. */
+    const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+    let spin = 0, spinV = 0, drag = null, hover = -1, pinned = -1;
+    const fine = matchMedia('(pointer: fine)').matches;
+    function cardAt(e) {
+      const r = canvas.getBoundingClientRect();
+      ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+      ray.setFromCamera(ndc, camera);
+      const hit = ray.intersectObjects(cards.filter(c => c.mesh.visible && c.mat.opacity > .3).map(c => c.mesh), false)[0];
+      return hit ? hit.object.userData.card : -1;
+    }
+    function point(i, e) {
+      if (i === hover) { if (i >= 0) opts.onPoint?.(cards[i].j, e.clientX, e.clientY); return; }
+      hover = i;
+      canvas.classList.toggle('hovering', i >= 0);
+      opts.onPoint?.(i >= 0 ? cards[i].j : null, e.clientX, e.clientY);
+    }
+    const onDown = e => {
+      if (e.button > 0) return;
+      drag = { x: e.clientX, y: e.clientY, t: performance.now(), moved: false, id: e.pointerId };
+      spinV = 0;
+    };
+    const onMove = e => {
+      if (drag && e.pointerId === drag.id) {
+        const dx = e.clientX - drag.x, now = performance.now();
+        if (!drag.moved && Math.abs(dx) > 6 && Math.abs(dx) > Math.abs(e.clientY - drag.y)) {
+          drag.moved = true; canvas.classList.add('dragging'); canvas.setPointerCapture?.(e.pointerId);
+          if (pinned >= 0) { pinned = -1; opts.onPoint?.(null); }
+        }
+        if (drag.moved) {
+          const d = dx * .0065;
+          spin += d; spinV = d / Math.max(.008, (now - drag.t) / 1000);
+          drag.x = e.clientX; drag.t = now;
+          if (still) frame(performance.now());
+        }
+        return;
+      }
+      if (fine) point(e.target === canvas ? cardAt(e) : -1, e);  // over the words, nothing is pointed at
+    };
+    const onUp = e => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const tapped = !drag.moved;
+      canvas.classList.remove('dragging');
+      drag = null;
+      if (tapped && !fine) {  // touch: a tap reads the card under it, a second tap (or one elsewhere) puts it away
+        const i = cardAt(e);
+        pinned = i === pinned ? -1 : i;
+        opts.onPoint?.(pinned >= 0 ? cards[pinned].j : null, e.clientX, e.clientY);
+      }
+    };
+    const onLeave = () => { if (!drag && fine) point(-1, { clientX: 0, clientY: 0 }); };
+    // A tapped card is put away by a tap anywhere else (the menu, a button) or by scrolling on.
+    const putAway = e => { if (pinned >= 0 && e.target !== canvas) { pinned = -1; opts.onPoint?.(null); } };
+    canvas.addEventListener('pointerdown', onDown);
+    addEventListener('pointermove', onMove, { passive: true });
+    addEventListener('pointerup', onUp);
+    addEventListener('pointercancel', onUp);
+    addEventListener('pointerdown', putAway, true);
+    addEventListener('scroll', putAway, { passive: true });
+    canvas.addEventListener('pointerleave', onLeave);
 
     let story = 0, target = 0, w = 0, h = 0, raf = 0, running = false, t0 = performance.now(), last = t0, visible = true;
     const v = new THREE.Vector3();
@@ -251,8 +317,15 @@
       rings.forEach(ring => { ring.material.opacity = .16 + (span(s, 2.4, 3) - span(s, 3.3, 3.8)) * .22; });
 
       const fall = span(s, 1.6, 2.5), sort = span(s, 2.4, 3.3), pull = span(s, 3.3, 3.95);
+      // a flick keeps spinning for a moment, then settles
+      if (!drag && Math.abs(spinV) > .001) { spin += spinV * dt; spinV *= Math.pow(.06, dt); }
+      cards.forEach((c, i) => {
+        const held = i === hover || i === pinned;
+        c.lift = still ? (held ? 1 : 0) : lerp(c.lift, held ? 1 : 0, 1 - Math.pow(.0005, dt));
+        if (!still) c.ang += dt * c.speed * (1 - sort * .55) * (1 - c.lift);
+      });
       for (const c of cards) {
-        const ang = c.a0 + time * c.speed * (1 - sort * .55);
+        const ang = c.a0 + c.ang + spin;
         let r = lerp(c.r0, c.fitR, c.j.ghost ? 0 : sort);
         v.set(Math.cos(ang) * r, Math.sin(ang * 2 + c.a0) * .18, Math.sin(ang) * r).applyEuler(tilt.rotation);
         if (c.j.ghost) {  // greyed already from step 1's end; they drop out of the orbit in step 2
@@ -273,11 +346,12 @@
             c.tex.image = cv; c.tex.needsUpdate = true;
           }
         }
+        if (c.lift > .001) v.lerp(camera.position, c.lift * .12);  // the card being read comes toward you
         c.mesh.position.copy(v);
         c.mesh.lookAt(camera.position);  // world space: the card faces the viewer, then turns a little
-        c.mesh.rotateY(c.best ? lerp(.18, -.14, pull) : .18);
-        c.mesh.scale.setScalar(cardScale * (c.best ? 1 + pull * .3 : 1));
-        c.mesh.renderOrder = c.best ? 2 : 1;
+        c.mesh.rotateY((c.best ? lerp(.18, -.14, pull) : .18) * (1 - c.lift));
+        c.mesh.scale.setScalar(cardScale * (c.best ? 1 + pull * .3 : 1) * (1 + c.lift * .14));
+        c.mesh.renderOrder = c.lift > .5 ? 3 : c.best ? 2 : 1;
       }
       renderer.render(scene, camera);
       if (running && !still) raf = requestAnimationFrame(frame);
@@ -300,6 +374,9 @@
       setStory(s) { target = s; if (still) frame(performance.now()); },
       stop() {
         pause(); io.disconnect(); ro.disconnect(); document.removeEventListener('visibilitychange', onVis);
+        canvas.removeEventListener('pointerdown', onDown); canvas.removeEventListener('pointerleave', onLeave);
+        removeEventListener('pointermove', onMove); removeEventListener('pointerup', onUp); removeEventListener('pointercancel', onUp);
+        removeEventListener('pointerdown', putAway, true); removeEventListener('scroll', putAway);
         cards.forEach(c => { c.tex.dispose(); c.mat.dispose(); });
         sheetTex.forEach(t => t.dispose()); renderer.dispose();
       },
