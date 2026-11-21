@@ -77,7 +77,10 @@ function renderNav() {
   $('#navCta').innerHTML = me
     ? `${me.pro ? '<span class="pro-pill">PRO</span>' : '<a class="btn sm primary" href="#/billing">Go Pro</a>'}
        <button class="btn sm ghost nav-account" id="logout">Log out</button>`
-    : `<button class="btn sm ghost nav-account" data-auth="login">Log in</button><a class="btn sm primary" href="#/start"><span class="cta-long">Start with my resume</span><span class="cta-short">Upload resume</span></a>`;
+    : `<button class="btn sm ghost nav-account" data-auth="login">Log in</button>${store.get('oo.resume', false)
+      // a visitor whose resume is already on file: the next step is the free account that writes AI resumes
+      ? '<button type="button" class="btn sm primary" data-auth="signup"><span class="cta-long">Create a free account</span><span class="cta-short">Sign up free</span></button>'
+      : '<a class="btn sm primary" href="#/start"><span class="cta-long">Start with my resume</span><span class="cta-short">Upload resume</span></a>'}`;
   $('#logout')?.addEventListener('click', logout);
   // Where the top links don't fit, they move into the Menu sheet, with Log in / Log out at the end.
   $('#navSheet').innerHTML = links.map(link).join('') +
@@ -551,6 +554,15 @@ const ago = d => {
   const n = Math.round((Date.now() - new Date(d)) / 864e5);
   return n <= 0 ? 'today' : n === 1 ? 'yesterday' : n < 14 ? `${n} days ago` : n < 60 ? `${Math.round(n / 7)} weeks ago` : `${Math.round(n / 30)} months ago`;
 };
+// Yearly pay the way Indian postings say it: "₹ 3,20,000 - 3,40,000" → "₹3.2–3.4 LPA". Monthly or unusual figures stay as given.
+const lpa = s => {
+  const t = String(s || '');
+  if (/lpa|month|\/mo|week|hour|day/i.test(t)) return t;
+  const n = (t.match(/\d[\d,]*/g) || []).map(x => +x.replace(/,/g, ''));
+  if (!n.length || n.length > 2 || n.some(x => x < 50000)) return t;
+  const f = x => String(+(x / 1e5).toFixed(2));
+  return `₹${n.map(f).join('–')} LPA`;
+};
 const hue = s => [...String(s)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
 const initials = s => (String(s).replace(/[^A-Za-z0-9 ]/g, ' ').trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('') || '?').toUpperCase();
 const logoHTML = (co, lg) => `<span class="logo ${lg ? 'lg' : ''}" style="--h:${hue(co)}" aria-hidden="true">${esc(initials(co))}</span>`;
@@ -689,6 +701,7 @@ function wireUpload(drop, input, status) {
     try {
       const r = await api('/api/profile/resume', { method: 'POST', body: fd });
       state.profile = null; state.results = null;
+      if (!store.get('oo.resume', false)) { store.set('oo.resume', true); renderNav(); }
       if (r.ai_pending) readCloser(file); else closer = null;
       if ((location.hash || '').startsWith('#/start')) { history.replaceState(null, '', '#/start?step=resume'); renderStart(new URLSearchParams('step=resume')); }
       else { toast('Resume replaced. Rescoring…'); route(); }
@@ -823,7 +836,7 @@ const EXP_OPTS = [['0', 'Freshers welcome'], ['1', '1–2 years'], ['3', '3–5 
 const TYPE_OPTS = [['full-time', 'Full-time'], ['internship', 'Internship'], ['contract', 'Contract'], ['part-time', 'Part-time']];
 const TYPE_SHORT = Object.fromEntries(TYPE_OPTS);
 const expBucket = j => j.min_years == null ? 'na' : j.min_years === 0 ? '0' : j.min_years <= 2 ? '1' : j.min_years <= 5 ? '3' : '6';
-const daysOld = j => j.posted ? (Date.now() - new Date(j.posted)) / 864e5 : Infinity;
+const daysOld = j => (j.posted || j.seen) ? (Date.now() - new Date(j.posted || j.seen)) / 864e5 : Infinity;
 const workTag = w => `<span class="tagx">${esc(WORK_SHORT[w] || 'On-site')}</span>`;
 const jobExpTag = j => `<span class="tagx exp ${j.min_years == null ? '' : j.exp_ok ? 'ok' : 'bad'}" title="From the job posting">${esc(j.min_years == null ? 'Experience not stated' : j.min_years === 0 ? 'Freshers OK' : `${j.min_years}+ yrs`)}</span>`;
 const PARTS = [['keywords', 'Keywords the posting asks for', 55], ['title', 'The job title on your resume', 15], ['experience', 'Experience it asks for', 20], ['basics', 'Resume basics', 10]];
@@ -836,6 +849,7 @@ async function renderJobs(q) {
   try { d = fromSearch ? state.results : await api('/api/results'); }
   catch (e) { return authFail(e); }
   delete d._fresh;
+  if (store.get('oo.resume', false) !== (d.need !== 'resume')) { store.set('oo.resume', d.need !== 'resume'); renderNav(); }
   if (d.need === 'resume' || d.need === 'prefs') { location.replace('#/start'); return; }
   if (d.need === 'search') return runSearch(false);
   state.results = d;
@@ -913,7 +927,7 @@ async function renderJobs(q) {
     history.replaceState(null, '', `#/jobs${String(u) ? '?' + u : ''}`);
   };
   const qq = () => $('#q').value.trim().toLowerCase();
-  const relevance = j => j.score - Math.min(25, Math.max(0, (j.posted ? daysOld(j) : 30) - 14) / 3);
+  const relevance = j => j.score - Math.min(25, Math.max(0, (j.posted || j.seen ? daysOld(j) : 30) - 14) / 3);
   const test = {
     date: j => !F.date || daysOld(j) <= +F.date,
     exp: j => !F.exp.length || F.exp.includes(expBucket(j)),
@@ -1012,7 +1026,7 @@ async function renderJobs(q) {
 
   function draw() {
     list = d.jobs.filter(j => passes(j));
-    const recent = (a, b) => (b.posted || '').localeCompare(a.posted || '');
+    const recent = (a, b) => (b.posted || b.seen || '').localeCompare(a.posted || a.seen || '');
     if (F.sort === 'posted') list.sort(recent);
     else if (F.sort === 'gain') list.sort((a, b) => (b.potential - b.score) - (a.potential - a.score) || b.potential - a.potential);
     else if (F.sort === 'score') list.sort((a, b) => b.score - a.score || recent(a, b));
@@ -1150,7 +1164,7 @@ function jobRowHTML(j) {
       <span class="jtitle">${esc(j.title)}</span>
       <span class="jco">${esc(j.company)}</span>
       <span class="jsub">${where ? `${esc(where)} · ` : ''}${esc(WORK_SHORT[j.work] || 'On-site')}</span>
-      <span class="jmeta">${j.posted ? `<span class="${daysOld(j) <= 3 ? 'fresh' : ''}">${ago(j.posted)}</span> · ` : ''}via ${esc(j.source)}${j.salary ? ` · ${esc(j.salary)}` : ''}</span>
+      <span class="jmeta">${j.posted ? `<span class="${daysOld(j) <= 3 ? 'fresh' : ''}">${ago(j.posted)}</span> · ` : j.seen ? `found ${ago(j.seen)} · ` : ''}via ${esc(j.source)}${j.salary ? ` · ${esc(lpa(j.salary))}` : ''}</span>
       <span class="jtags">${jobExpTag(j)}${j.type && j.type !== 'full-time' ? `<span class="tagx">${TYPE_SHORT[j.type]}</span>` : ''}${j.related ? '<span class="tagx rel" title="Not a title you searched for, but the same kind of work">Related title</span>' : ''}</span>
     </span>
     <span class="jscore"><span class="pill" style="--t:${tierColor(j.score)}">${j.score}</span>${gain > 0 ? `<span class="gain" title="Up to ${j.potential} rewritten for this job">→ ${j.potential}</span>` : ''}${j.status ? `<span class="st-dot st-${j.status}">${esc(statusLabel(j.status))}</span>` : ''}</span>
@@ -1162,7 +1176,7 @@ function jobPanelHTML(j, tab, ctx) {
   return `<div class="jd-in">
     <button class="icon-btn sheet-close" data-act="close" aria-label="Close">✕</button>
     <div class="jd-head">${logoHTML(j.company, true)}<div style="min-width:0"><h2>${esc(j.title)}</h2><div class="co">${esc(j.company)}</div></div></div>
-    <div class="jd-meta">${j.location ? `<span>${esc(j.location)}</span>` : ''}<span>${esc(WORK_SHORT[j.work] || 'On-site')}</span>${j.posted ? `<span>Posted ${ago(j.posted)}</span>` : ''}<span class="${j.exp_ok ? '' : 'm-bad'}">${esc(j.min_years == null ? 'Experience not stated' : j.min_years === 0 ? 'Freshers OK' : `${j.min_years}+ years`)}</span>${j.salary ? `<span>${esc(j.salary)}</span>` : ''}<span>via ${esc(j.source)}</span></div>
+    <div class="jd-meta">${j.location ? `<span>${esc(j.location)}</span>` : ''}<span>${esc(WORK_SHORT[j.work] || 'On-site')}</span>${j.posted ? `<span>Posted ${ago(j.posted)}</span>` : j.seen ? `<span title="This site doesn’t show a posting date">Found ${ago(j.seen)}</span>` : ''}<span class="${j.exp_ok ? '' : 'm-bad'}">${esc(j.min_years == null ? 'Experience not stated' : j.min_years === 0 ? 'Freshers OK' : `${j.min_years}+ years`)}</span>${j.salary ? `<span>${esc(lpa(j.salary))}</span>` : ''}<span>via ${esc(j.source)}</span></div>
     ${j.exp_ok ? '' : `<div class="warn">This posting asks for <b>${j.min_years}+ years</b> of experience, more than the ${esc(expShort(state.results?.prefs?.yoe ?? 0).toLowerCase())} you told us. You can still apply, but expect it to be filtered.</div>`}
     <div class="jd-actions">
       <a class="btn primary" href="${esc(j.url)}" target="_blank" rel="noopener">Apply on ${esc(j.source === 'Company site' ? 'the company site' : j.source)} ↗</a>
@@ -1978,13 +1992,14 @@ async function renderCompanies(qs) {
     <div class="co-grid" id="coGrid"><div class="spinner"></div></div>
   </div>`;
 
-  let places = [], seq = 0, t, opts = [], at = -1;
+  let places = [], seq = 0, t, opts = [], at = -1, shown = 0, drawCards = () => {};
+  const PAGE = 24;  // ranked by open jobs, so the first screens hold the ones worth seeing; the rest load on request
   const sync = () => history.replaceState(null, '', `#/companies?q=${encodeURIComponent(S.q)}&loc=${encodeURIComponent(S.loc)}&cat=${encodeURIComponent(S.cat)}`);
   const load = async () => {
     const my = ++seq;
     $('#coGrid').classList.add('loading');
     const r = await api(`/api/companies?q=${encodeURIComponent(S.q)}&loc=${encodeURIComponent(S.loc)}&cat=${encodeURIComponent(S.cat)}`).catch(() => null);
-    if (my !== seq) return;
+    if (my !== seq || !$('#coGrid')) return;  // a newer search, or the visitor has left the page
     $('#coGrid').classList.remove('loading');
     if (!r) { $('#coGrid').innerHTML = '<p class="hint">Couldn’t load companies. Check your connection and try again.</p>'; return; }
     places = r.places;
@@ -2008,7 +2023,19 @@ async function renderCompanies(qs) {
     const none = S.q && !r.matched ? `<article class="co-card co-none"><h3>We don’t track “${esc(S.q)}” yet</h3>
       <p class="co-line">The most searched companies get added first, and we’ve noted this one.</p>
       <div class="tc-foot"><a class="btn sm" href="https://www.google.com/search?q=${encodeURIComponent(`${S.q} careers India`)}" target="_blank" rel="noopener">Find their careers page ↗</a></div></article>` : '';
-    $('#coGrid').innerHTML = none + r.companies.map(card).join('') || '<p class="hint">No companies in this category yet.</p>';
+    shown = PAGE;
+    drawCards = (from = 0) => {
+      const more = r.companies.length - shown;
+      const btn = more > 0 ? `<div class="co-more"><button type="button" class="btn" id="coMore">Show ${fmtN(Math.min(more, PAGE))} more <span class="hint">of ${fmtN(more)}</span></button></div>` : '';
+      $('#coMore')?.parentElement.remove();
+      if (!from) $('#coGrid').innerHTML = none + r.companies.slice(0, shown).map(card).join('') + btn || '<p class="hint">No companies in this category yet.</p>';
+      else {
+        $('#coGrid').insertAdjacentHTML('beforeend', r.companies.slice(from, shown).map(card).join('') + btn);
+        // keyboard users land on the first new card
+        $$('#coGrid .co-card')[from + (none ? 1 : 0)]?.querySelector('button, a')?.focus({ preventScroll: true });
+      }
+    };
+    drawCards();
   };
 
   // "Where": a combobox over the places, each with its open-job count
@@ -2040,7 +2067,10 @@ async function renderCompanies(qs) {
   $('#coQ').addEventListener('input', e => { S.q = e.target.value.trim(); clearTimeout(t); t = setTimeout(() => { sync(); load(); }, 250); });
   $('#coForm').onsubmit = e => { e.preventDefault(); S.q = $('#coQ').value.trim(); sync(); load(); };
   $('#coCats').onclick = e => { const b = e.target.closest('[data-cat]'); if (!b) return; S.cat = b.dataset.cat; sync(); load(); };
-  $('#coGrid').onclick = e => { const b = e.target.closest('[data-co]'); if (b) openCompany(b.dataset.co, S.loc); };
+  $('#coGrid').onclick = e => {
+    if (e.target.closest('#coMore')) { const from = shown; shown += PAGE; drawCards(from); return; }
+    const b = e.target.closest('[data-co]'); if (b) openCompany(b.dataset.co, S.loc);
+  };
   load();
 }
 
@@ -2666,10 +2696,17 @@ const PRIVATE = { '#/tracker': renderTracker, '#/builder': renderBuilder, '#/bil
 const PUBLIC = { '#/drives': renderDrives, '#/reset': renderReset, '#/verify': renderVerify, '#/companies': renderCompanies,
                  '#/login': q => renderLogin(q, 'login'), '#/signup': q => renderLogin(q, 'signup'),
                  '#/start': renderStart, '#/jobs': renderJobs };
+// Each screen names itself in the tab, the history list and bookmarks.
+const TITLES = { '#/jobs': 'My jobs', '#/start': 'Upload your resume', '#/companies': 'Companies', '#/drives': 'Campus drives',
+                 '#/tracker': 'Tracker', '#/builder': 'Resume builder', '#/billing': 'Billing', '#/settings': 'Settings',
+                 '#/admin': 'Dashboard', '#/fix': 'Resume Fix', '#/resumes': 'AI resumes', '#/resume': 'AI resume',
+                 '#/login': 'Log in', '#/signup': 'Create an account', '#/reset': 'Choose a new password', '#/verify': 'Confirm your email' };
+const HOME_TITLE = document.title;
 async function route() {
   const h = location.hash || '#/';
   const [path, qs = ''] = h.split('?');
   const base = path.split('#').slice(0, 2).join('#');
+  document.title = TITLES[base] ? `${TITLES[base]} · OfferOrbit` : HOME_TITLE;
   renderNav();
   trackView();
   view.onkeydown = view.onchange = view.onfocusout = view.onclick = null;  // page-level handlers belong to the page being left

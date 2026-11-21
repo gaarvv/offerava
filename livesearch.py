@@ -31,7 +31,7 @@ import requests
 from bs4 import BeautifulSoup
 
 import roles
-from scorer import INTERN, batches, level, required_years
+from scorer import INTERN, batches, level, placeholder, required_years, too_old
 from skills import extract_skills
 from sources import UA, Job, html_to_text, log
 
@@ -363,7 +363,7 @@ def prefs_key(p: dict) -> str:
 
 def wanted(job: Job, p: dict) -> bool:
     """Does a job pass every filter this person set? (Experience is labelled on the page, not filtered here.)"""
-    if not title_match(job.title, p["titles"]):
+    if not title_match(job.title, p["titles"]) or placeholder(job) or too_old(job):
         return False
     if not place_ok(job, p["cities"], p["work"]):
         return False
@@ -614,7 +614,9 @@ def internshala(path: str, deadline: float) -> list[Job]:
             if icon and span and icon.get("class"):
                 row[icon["class"][0]] = span.get_text(" ", strip=True)
         exp = row.get("ic-16-briefcase", "")
-        posted = c.select_one(".status-info span")
+        # Recent cards say "7 days ago" in .status-info; others carry "Today" or "1 week ago" in a status badge.
+        posted = c.select_one(".status-info span") or c.select_one(".status-info, .status-container, .status-inactive, "
+                                                                   ".status-success, .status")
         about = c.select_one(".about_job .text")
         tags = [s.get_text(strip=True) for s in c.select(".job_skill")]
         j = Job(source="Internshala", id=str(jid), title=a.get_text(" ", strip=True),
@@ -744,7 +746,10 @@ def dedupe_key(j: Job) -> str:
 def _better(a: Job, b: Job) -> Job:
     """Of two copies of one opening, keep the one with the fuller description; a company's own site wins ties."""
     rank = lambda j: (not j.extra.get("partial"), len(j.description or "") > 400, j.source not in LIVE_SOURCES)
-    return a if rank(a) >= rank(b) else b
+    keep, other = (a, b) if rank(a) >= rank(b) else (b, a)
+    if not keep.posted and other.posted:  # a saved copy with the fuller description may predate the date being read
+        keep.posted = other.posted
+    return keep
 
 
 def search(p: dict, budget: float = 24.0) -> tuple[list[Job], dict]:

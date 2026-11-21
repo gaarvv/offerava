@@ -6,6 +6,7 @@
 <title>OfferOrbit · A new resume for every job you apply to</title>
 <meta name="description" content="Upload your resume once. OfferOrbit finds jobs that fit you on job sites and company career pages, scores your resume against each one, and rewrites it for the job you pick, using only what's true about you.">
 <meta name="theme-color" content="#f3f3f0">
+<!--OG-->
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%232342e0'/%3E%3Ccircle cx='32' cy='32' r='13' fill='none' stroke='%23fff' stroke-width='7'/%3E%3C/svg%3E">
 <!-- Everything the first screen needs comes from this origin: no font or stylesheet waits on another host. -->
 <link rel="preload" href="/static/fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin>
@@ -50,7 +51,7 @@
     <nav aria-label="Explore"><h2>Explore</h2><a href="/jobs">Browse all jobs</a><a href="/jobs/react-developer-jobs">React jobs</a><a href="/jobs/software-jobs-bengaluru">Bengaluru jobs</a><a href="#/#faq">FAQ</a></nav>
     <nav aria-label="Legal"><h2>Legal</h2><a href="/legal#terms">Terms</a><a href="/legal#privacy">Privacy</a><a href="/legal#refunds">Refunds</a><a href="/legal#shipping">Delivery</a><a href="/legal#contact">Contact</a></nav>
   </div>
-  <div class="wrap sf-bottom"><span>&copy; <span id="sfYear"></span> OfferOrbit. Job listings link to their original postings.</span><span>Payments by Razorpay &middot; Made in India</span></div>
+  <div class="wrap sf-bottom"><span>&copy; <span id="sfYear"></span> OfferOrbit. Job listings link to their original postings.</span><span id="sfPay">Made in India</span></div>
 </footer>
 <nav class="tabbar" id="tabbar" aria-label="App sections" hidden></nav>
 
@@ -63,6 +64,7 @@
 <script>window.Scene=new Proxy({ok:false},{get:(t,k)=>k in t?t[k]:()=>{}})</script>
 <script>document.getElementById("sfYear").textContent=new Date().getFullYear()</script>
 <!--BOOT-->
+<script>(function(m){var e=document.getElementById("sfPay");if(m==="upi")e.textContent="Pay by UPI · Made in India";else if(m==="razorpay")e.textContent="Payments by Razorpay · Made in India"})(((window.OO_BOOT||{}).plans||{}).mode)</script>
 <!-- Deferred: they download alongside the stylesheets and run in this order once the page is parsed. -->
 <script src="/static/latex.js" defer></script>
 <script src="/static/scrollfx.js" defer></script>

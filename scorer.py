@@ -1,4 +1,5 @@
 """Relevance scoring: how well does a job fit the resume? Returns 0-100 plus reasons."""
+import os
 import re
 from dataclasses import dataclass, field
 from datetime import date, datetime
@@ -103,7 +104,30 @@ def keep(job: Job) -> bool:
 
 def keep_any(job: Job) -> bool:
     """Is this a tech or analytics job at any level? The search flow serves every experience level."""
-    return title_relevant(job.title) and not NON_SOFTWARE.search(job.title)
+    return (title_relevant(job.title) and not NON_SOFTWARE.search(job.title)
+            and not placeholder(job) and not too_old(job))
+
+
+# A posting older than this is very likely filled, even when the board still lists it.
+MAX_AGE_DAYS = int(os.environ.get("MAX_JOB_AGE_DAYS", "90"))
+# Requisitions a recruiter opened to try the system: "Software engineer test", "Test job - do not apply". The last
+# pattern is case-sensitive so real QA roles ("Software Development Engineer - Test", "Engineer in Test", "UI Test")
+# stay: a placeholder is a lowercase word, then a lowercase "test" with nothing after it.
+_PLACEHOLDER = re.compile(r"do not apply|please ignore|\bdummy\b|\btest (?:job|posting|requisition|req|position|"
+                          r"opening|role)\b|^\W*(?:test|testing|sample|demo)\W*$", re.I)
+_PLACEHOLDER_TAIL = re.compile(r"(?<![-–(/&])\s[a-z]+ test\W*$")
+
+
+def placeholder(job: Job) -> bool:
+    return bool(_PLACEHOLDER.search(job.title or "") or _PLACEHOLDER_TAIL.search(job.title or ""))
+
+
+def too_old(job: Job) -> bool:
+    """Posted more than MAX_AGE_DAYS ago. Undated postings pass: the board still lists them."""
+    try:
+        return (date.today() - date.fromisoformat((job.posted or "")[:10])).days > MAX_AGE_DAYS
+    except ValueError:
+        return False
 
 
 @dataclass

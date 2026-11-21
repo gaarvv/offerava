@@ -54,7 +54,7 @@ def categories() -> dict[str, dict]:
             fn = lambda j: re.search(r"full[\s-]?stack|mern", j.title, re.I)
         else:
             fn = lambda j: re.search(r"\b(ai|ml|machine learning|llm|genai|gen ai|data scientist)\b", j.title, re.I)
-        cats[f"{slug}-jobs"] = {"label": name, "h1": f"{name} jobs for freshers & juniors",
+        cats[f"{slug}-jobs"] = {"label": name, "h1": f"{name} jobs for freshers & juniors", "skill": skill,
                                 "desc": f"Entry-level {name} jobs from company career pages, refreshed every few hours.", "match": fn}
     cats["remote-software-jobs"] = {"label": "Remote", "h1": "Remote entry-level software jobs (open to India)",
                                     "desc": "Remote software jobs that hire from India or worldwide, for freshers and juniors.",
@@ -69,48 +69,111 @@ def jobs_for(slug: str, limit: int = 60) -> list[Job]:
     return out[:limit]
 
 
+OG_DESC = ("Upload your resume once. OfferOrbit finds jobs that fit you on job sites and company career pages, scores "
+           "your resume against each one, and rewrites it for the job you pick.")
+
+
+def og_tags(title: str, desc: str, url: str) -> str:
+    """Link previews for WhatsApp, LinkedIn, X and Telegram, the channels people share the site in."""
+    e = html.escape
+    return (f'<meta property="og:type" content="website"><meta property="og:site_name" content="OfferOrbit">'
+            f'<meta property="og:title" content="{e(title)}"><meta property="og:description" content="{e(desc)}">'
+            f'<meta property="og:url" content="{e(url)}"><meta property="og:image" content="{SITE_URL}/static/og.png">'
+            f'<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">'
+            f'<meta property="og:image:alt" content="OfferOrbit: a new resume for every job">'
+            f'<meta property="og:locale" content="en_IN"><meta name="twitter:card" content="summary_large_image">')
+
+
+def _short_date(iso: str) -> str:
+    try:
+        d = datetime.fromisoformat((iso or "")[:10])
+    except ValueError:
+        return ""
+    return f"{d.day} {d:%b}"
+
+
+SEO_CSS = """
+@font-face{font-family:Geist;font-style:normal;font-weight:400 700;font-display:swap;src:url("/static/fonts/geist-latin.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2212}
+@font-face{font-family:Geist;font-style:normal;font-weight:400 700;font-display:swap;src:url("/static/fonts/geist-latin-ext.woff2") format("woff2");unicode-range:U+0100-02BA,U+20A0-20AB,U+20AD-20C4}
+:root{color-scheme:light;--bg:#f3f3f0;--surface:#fff;--surface-2:#f7f7f4;--tone:#ebebe6;--fg:#141412;--mute:#55554e;--acc:#2342e0;--acc-ink:#1a32b8}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.55 Geist,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:inherit}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.bar{display:flex;align-items:center;justify-content:space-between;gap:16px;max-width:1240px;margin:0 auto;padding:14px 20px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:600;font-size:19px;text-decoration:none;letter-spacing:-.01em}
+.brand i{width:18px;height:18px;border-radius:5px;background:var(--acc)}
+.btn{display:inline-flex;align-items:center;min-height:44px;padding:0 20px;border-radius:999px;background:var(--acc);color:#fff;
+  font-weight:600;font-size:15px;text-decoration:none;white-space:nowrap;transition:background .15s}
+.btn:hover{background:var(--acc-ink)}
+.seo{max-width:880px;margin:0 auto;padding:56px 20px 96px}
+.seo h1{font:600 clamp(34px,5vw,56px)/1.02 Geist,sans-serif;letter-spacing:-.04em;margin:0 0 14px;text-wrap:balance}
+.lead{font-size:18px;margin:0 0 28px;max-width:40em}
+.lead b{font-variant-numeric:tabular-nums}
+.seo-links{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:36px}
+.seo-links a{display:inline-flex;align-items:center;font-size:14px;font-weight:500;color:var(--mute);text-decoration:none;padding:0 14px;min-height:36px;border-radius:999px;background:var(--tone)}
+.seo-links a:hover{color:var(--fg)}
+.seo-links a[aria-current]{background:var(--fg);color:#fff}
+.seo-cta{display:flex;gap:16px 24px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:24px;border-radius:14px;
+  margin-bottom:12px;background:#e8ecff}
+.seo-cta b{display:block;font-size:19px;letter-spacing:-.01em}
+.seo-cta span{color:var(--mute)}
+.seo ul{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+.seo-job{padding:18px 20px;border-radius:12px;background:var(--surface)}
+.seo-job>a{font-weight:600;font-size:17px;line-height:1.35;text-decoration:none}
+.seo-job>a:hover{text-decoration:underline;text-underline-offset:3px}
+.seo-sub{color:var(--mute);font-size:15px;margin-top:2px}
+.seo-skills{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.seo-skills span{font-size:13px;padding:3px 10px;border-radius:999px;background:var(--surface-2);color:var(--mute)}
+.seo-empty{padding:24px;border-radius:12px;background:var(--surface)}
+footer{max-width:880px;margin:0 auto;padding:0 20px 48px;color:var(--mute);font-size:14px}
+@media (max-width:560px){.bar .btn{padding:0 16px;font-size:14px}.seo{padding-top:32px}}
+"""
+FAVICON = ("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' "
+           "height='64' rx='14' fill='%232342e0'/%3E%3Ccircle cx='32' cy='32' r='13' fill='none' stroke='%23fff' "
+           "stroke-width='7'/%3E%3C/svg%3E")
+
+
 def render_page(slug: str | None) -> str:
-    """Server-rendered, crawlable HTML (no JS needed) that funnels visitors to sign up."""
+    """Server-rendered, crawlable HTML (no JS needed) that funnels visitors to the search. Same look as the app."""
     e = html.escape
     cats = categories()
     if slug:
         cat = cats[slug]
         h1, desc, jobs = cat["h1"], cat["desc"], jobs_for(slug)
+        lead = cat.get("skill")
     else:
+        lead = None
         h1, desc = "Fresh software jobs for freshers & juniors", "Browse entry-level software jobs in India by city and skill."
         jobs = jobs_for("fresher-software-jobs-india", 30)
-    rows = "".join(f"""<li class="seo-job"><div><a href="{e(j.url)}" rel="nofollow noopener" target="_blank">{e(j.title)}</a>
-        <div class="jsub">{e(j.company)} · {e(j.location)}{' · ' + e(j.posted) if j.posted else ''}</div>
-        <div class="chips">{''.join(f'<span class="chip plain">{e(s)}</span>' for s in j.extra.get('skills', [])[:5])}</div></div></li>""" for j in jobs)
-    links = "".join(f'<a href="/jobs/{s}" class="{"on" if s == slug else ""}">{e(c["label"])}</a>'
+
+    def row(j: Job) -> str:
+        when = _short_date(j.posted)
+        have = j.extra.get("skills", [])  # on a skill's page, that skill's chip comes first
+        skills = "".join(f"<span>{e(s)}</span>" for s in ([lead] if lead in have else []) + [x for x in have if x != lead][:5 - (lead in have)])
+        return (f'<li class="seo-job"><a href="{e(j.url)}" rel="nofollow noopener" target="_blank">{e(j.title)}</a>'
+                f'<div class="seo-sub">{e(j.company)} · {e(j.location)}{" · " + when if when else ""}</div>'
+                f'<div class="seo-skills">{skills}</div></li>')
+    rows = "".join(row(j) for j in jobs)
+    links = "".join(f'<a href="/jobs/{s}"{" aria-current=page" if s == slug else ""}>{e(c["label"])}</a>'
                     for s, c in cats.items())
     canonical = f"{SITE_URL}/jobs/{slug}" if slug else f"{SITE_URL}/jobs"
+    start = f"/?utm_source=seo&amp;utm_medium={e(slug or 'jobs')}#/start"
+    empty = '<li class="seo-empty">No openings right now. New ones come in every day, so check back tomorrow.</li>'
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{e(h1)} · OfferOrbit</title><meta name="description" content="{e(desc)}"><link rel="canonical" href="{canonical}">
-<meta property="og:title" content="{e(h1)}"><meta property="og:description" content="{e(desc)}">
-<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/app.css"><style>
-.seo{{position:relative;z-index:2;max-width:980px;margin:0 auto;padding:110px 16px 60px}}
-.seo h1{{font:700 clamp(30px,5vw,46px)/1.1 "Space Grotesk";letter-spacing:-.02em;margin:0 0 10px}}
-.seo .lead{{color:var(--mute);margin:0 0 20px}}
-.seo-links{{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:22px}}
-.seo-links a{{font-size:13px;color:var(--mute);text-decoration:none;padding:6px 11px;border-radius:999px;border:1px solid var(--line)}}
-.seo-links a.on,.seo-links a:hover{{color:var(--fg);background:rgba(255,255,255,.06)}}
-.seo-cta{{display:flex;gap:16px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:20px;border-radius:18px;margin-bottom:20px;
-  background:linear-gradient(120deg,rgba(139,92,246,.22),rgba(34,211,238,.12));border:1px solid var(--line-2)}}
-.seo-cta b{{font:600 17px "Space Grotesk"}}
-.seo ul{{list-style:none;margin:0;padding:0;border-radius:18px;background:var(--surface);border:1px solid var(--line);overflow:hidden}}
-.seo-job{{padding:16px 18px;border-top:1px solid rgba(150,160,255,.07)}}.seo-job:first-child{{border-top:0}}
-.seo-job a{{font:600 16px "Space Grotesk";text-decoration:none}}.seo-job a:hover{{color:var(--c)}}
-.seo-job .chips{{margin-top:8px}}
-</style></head><body>
-<header class="nav" style="animation:none"><a class="brand" href="/"><span class="orb"></span>OfferOrbit</a>
-<div class="nav-cta"><a class="btn sm primary" href="/?utm_source=seo&utm_medium={e(slug or 'jobs')}#/">Match my resume</a></div></header>
-<main class="seo"><h1>{e(h1)}</h1><p class="lead">{e(desc)} {len(jobs)} openings right now.</p>
+<meta name="theme-color" content="#f3f3f0">{og_tags(h1 + " · OfferOrbit", desc, canonical)}
+<link rel="icon" href="{FAVICON}">
+<link rel="preload" href="/static/fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin>
+<style>{SEO_CSS}</style></head><body>
+<header class="bar"><a class="brand" href="/"><i aria-hidden="true"></i>OfferOrbit</a>
+<a class="btn" href="{start}">Score my resume</a></header>
+<main class="seo"><h1>{e(h1)}</h1><p class="lead">{e(desc)} <b>{len(jobs)}</b> openings right now.</p>
 <nav class="seo-links" aria-label="Browse jobs">{links}</nav>
-<div class="seo-cta"><div><b>Which of these actually fit you?</b><div class="jsub">Upload your resume and get every job scored 0–100 on your skills. Free.</div></div>
-<a class="btn primary" href="/?utm_source=seo&utm_medium={e(slug or 'jobs')}#/">Get my match scores →</a></div>
-<ul>{rows or '<li class="seo-job">No openings right now. Check back in a few hours.</li>'}</ul></main>
+<div class="seo-cta"><div><b>Which of these fit you?</b><span>Upload your resume and every job gets a score out of 100. Free, no account.</span></div>
+<a class="btn" href="{start}">Score my resume</a></div>
+<ul>{rows or empty}</ul></main>
+<footer>Every listing links to the original posting, and you apply there. © {datetime.now(IST).year} OfferOrbit · <a href="/legal">Terms and privacy</a></footer>
 </body></html>"""
 
 

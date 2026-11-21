@@ -989,6 +989,9 @@ def _results(a: Actor, key: str, p: dict) -> dict:
         pot = resumeai.potential(text, skills, yoe, j, s)
         out.append({"key": j.key, "title": j.title, "company": j.company, "location": j.location, "url": j.url,
                     "posted": (j.posted or "")[:10], "source": livesearch.source_label(j),
+                    # boards that give no date (IBM): when our scrape first saw it, shown as "found", never "posted"
+                    "seen": "" if j.posted or not j.extra.get("first_seen")
+                    else time.strftime("%Y-%m-%d", time.gmtime(j.extra["first_seen"])),
                     "work": j.extra.get("workplace") or livesearch.workplace(j), "salary": j.extra.get("salary", ""),
                     "min_years": j.extra.get("min_years"), "level": j.extra.get("level", ""),
                     "exp_ok": livesearch.exp_ok(j, yoe), "partial": bool(j.extra.get("partial")),
@@ -2214,7 +2217,11 @@ def _versioned(page: str) -> str:
     return re.sub(r"/static/([\w./-]+\.(?:js|css|woff2))(?=[\"'])", stamp, page)
 
 
-_INDEX = _versioned((HERE / "static" / "index.html").read_text(encoding="utf-8").replace("<!--ANALYTICS-->", _analytics_snippet()))
+_INDEX = _versioned((HERE / "static" / "index.html").read_text(encoding="utf-8")
+                    .replace("<!--ANALYTICS-->", _analytics_snippet())
+                    .replace("<!--OG-->", f'<link rel="canonical" href="{growth.SITE_URL}/">'
+                             + growth.og_tags("OfferOrbit · A new resume for every job you apply to", growth.OG_DESC,
+                                              growth.SITE_URL + "/")))
 
 
 @app.get("/{path:path}")

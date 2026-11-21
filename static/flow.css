@@ -502,3 +502,7 @@ body{overflow-x:clip}  /* hidden made body a scroll box, so nothing inside it co
 /* Toasts size to their text, up to the screen minus its gutters: left:50% alone squeezed long ones into half the width */
 .toast{width:max-content;max-width:min(560px,calc(100vw - 32px));text-align:center;line-height:1.4}
 @media (max-width:560px){.toast{border-radius:14px}}
+
+/* Companies: the list loads 24 at a time */
+.co-more{grid-column:1/-1;display:flex;justify-content:center;padding:12px 0 4px}
+.co-more .hint{margin-left:6px;font-weight:400}
