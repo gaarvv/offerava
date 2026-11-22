@@ -831,6 +831,11 @@ async function renderJobs(q) {
   $('#sort').value = F.sort;
   $('#again').onclick = () => { state.results = null; runSearch(true); };
   wireUpload(null, $('#reup'), $('#upState'));
+  // the filter bar wraps to a second row (and loses one when Clear all hides), so the job's panel, which sticks just
+  // below it, reads its height from --fbar rather than a guess
+  const fbarEl = $('.fbar-wrap'), jobsPage = $('.jobs-page');
+  const fbarRO = new ResizeObserver(() => fbarEl.isConnected ? jobsPage.style.setProperty('--fbar', fbarEl.offsetHeight + 'px') : fbarRO.disconnect());
+  fbarRO.observe(fbarEl);
 
   let list = [], sel = q?.get('job') || null, tab = q?.get('tab') || 'score', pop = null;
   const jd = {}, ai = {}, busy = new Set();  // busy: jobs whose resume is being polished in this tab right now

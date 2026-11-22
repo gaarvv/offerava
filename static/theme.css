@@ -317,13 +317,14 @@ input[type=file][hidden]{display:none!important}
 .tagx.exp.bad{background:var(--miss-bg);color:var(--miss-fg)}
 .jd-meta .m-bad{background:var(--miss-bg);color:var(--miss-fg)}
 .exp-box{border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-top:14px;background:var(--surface-2)}
-.exp-box.ok{border-color:#b7dcc6;background:var(--ok-bg)}
+.exp-box.ok{border-color:#1f4a33;background:var(--ok-bg)}
 .exp-box.bad{border-color:#4d3a17;background:var(--miss-bg)}
 .exp-box h4{margin:0 0 4px}
 .exp-big{font:700 20px/1.3 Geist,Inter,system-ui,sans-serif;margin:0 0 8px}
 .exp-big small{font-size:13px;font-weight:500;color:var(--mute)}
-.exp-box blockquote{margin:0;padding:8px 12px;border-left:3px solid var(--line-2);background:rgba(255,255,255,.6);border-radius:6px;font-size:14px;color:var(--fg)}
-.exp-box cite{display:block;margin-top:4px;font-size:12px;font-style:normal;color:var(--mute)}
+/* the posting's own line: text on the box's own tint, no box of its own (light text on a pale inset was unreadable) */
+.exp-box blockquote{margin:0;padding:0;border:0;background:none;font-size:15px;line-height:1.5;color:var(--ink-2,var(--fg))}
+.exp-box cite{display:block;margin-top:6px;font-size:13px;font-style:normal;color:var(--mute)}
 .jrow.locked .jtitle,.jrow.locked .jsub{opacity:.75}
 .pill.lock{background:var(--s3);border-color:var(--line-2);font-size:13px}
 .unlock-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px 14px;margin:6px 8px;

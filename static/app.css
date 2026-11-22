@@ -262,6 +262,7 @@ select option{background:var(--bg2);color:var(--fg)}
 .jd-head .co{color:var(--mute);font-size:14px}
 .jd-meta{display:flex;flex-wrap:wrap;gap:6px;margin:16px 0}
 .jd-meta span{font-size:12px;color:var(--mute);padding:4px 10px;border-radius:999px;background:rgba(255,255,255,.05);border:1px solid var(--line)}
+.jd-in > .warn{margin:0 0 16px}  /* the experience warning: the same 16px above (from .jd-meta) and below, before the buttons */
 .jd-actions{display:flex;gap:8px;flex-wrap:wrap;padding-bottom:20px;border-bottom:1px solid var(--line)}
 .jd-sec{padding:20px 0;border-bottom:1px solid var(--line)}
 .jd-sec:last-child{border-bottom:0;padding-bottom:0}
@@ -603,5 +604,5 @@ code{font-size:12px;background:rgba(255,255,255,.07);padding:1px 5px;border-radi
 
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation:none!important;transition:none!important}
-  .card,.reveal{opacity:1;transform:none}
+  .card,.reveal,.jrow{opacity:1;transform:none}  /* .jrow starts at opacity 0 and relies on rowIn, which is off here */
 }

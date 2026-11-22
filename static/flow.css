@@ -124,8 +124,8 @@
 .ai-steps li.now .dot{border-color:var(--line-2);border-top-color:var(--acc);animation:spin 1s linear infinite}
 @media (prefers-reduced-motion:reduce){.ai-steps li.now .dot{animation:none;border-color:var(--acc)}}
 .warn-list{background:var(--miss-bg);border:1px solid #4d3a17;border-radius:12px;padding:14px 16px!important;margin-top:14px}
-.warn-list h4,.warn-list h3{margin:0 0 6px!important;color:#6b4300!important}
-.warn-list ul{margin:0;padding-left:18px;display:grid;gap:4px;font-size:14px;color:#5c3b00}
+.warn-list h4,.warn-list h3{margin:0 0 6px!important;color:var(--miss-fg)!important}
+.warn-list ul{margin:0;padding-left:18px;display:grid;gap:4px;font-size:14px;color:var(--ink-2,var(--fg))}
 ul.plain{margin:0;padding-left:18px;display:grid;gap:6px;font-size:14.5px;line-height:1.5}
 .ai-mini{position:relative;width:100%;aspect-ratio:210/297;overflow:hidden;background:#fff;border:1px solid var(--line);border-radius:6px}
 .ai-mini-in{position:absolute;top:0;left:0;width:794px;transform-origin:0 0}
@@ -427,7 +427,12 @@ body{overflow-x:clip}  /* hidden made body a scroll box, so nothing inside it co
 .jrow .jmeta .fresh{color:var(--hi);font-weight:600}
 .jrow .jtags:empty{display:none}
 .tagx.rel{background:var(--surface-2);color:var(--mute)}
-.jobs-page .job-detail{top:calc(var(--top) + 68px);max-height:calc(100svh - var(--top) - 84px)}
+/* phones: the job's sheet runs from under the filter bar all the way to the bottom edge (no strip of list below it) */
+.jobs-page .job-detail{top:calc(var(--top) + 68px);max-height:calc(100svh - var(--top) - 68px)}
+/* side by side, the panel sticks 10px under the filter bar, however many rows the bar wraps to (--fbar: app.js) */
+@media (min-width:901px){
+  .jobs-page .job-detail{top:calc(var(--top) + var(--fbar,58px) + 10px);max-height:calc(100svh - var(--top) - var(--fbar,58px) - 26px)}
+}
 @media (max-width:900px){
   .jobs-page{--top:60px}
   .fbar-wrap{padding:8px 0}
