@@ -9,6 +9,9 @@
                        3  fit: the rest move to an orbit set by their score, best fits closest
                        4  rewrite: the best fit pulls in beside the resume, and its score climbs to the rewrite's
      stop()          stops drawing and frees the GPU memory
+     layout()        fit the scene to opts.area() again (call when the words beside it change size)
+   opts.area() returns the free space the scene may use, in the canvas's CSS pixels: {x0, x1, y0, y1, side}, side true
+   when that space is beside the words, false when it is above them. The scene fits inside it, so it never covers them.
    opts.onPoint(job | null, x, y) is called when a card is pointed at (mouse) or tapped (touch), and with null when
    nothing is. Dragging sideways spins the orbit.
    Nothing on the page depends on it: without WebGL, or with reduced motion, the page reads the same (reduced motion
@@ -263,32 +266,49 @@
     let story = 0, target = 0, w = 0, h = 0, raf = 0, running = false, t0 = performance.now(), last = t0, visible = true;
     const v = new THREE.Vector3();
 
-    // Where the scene sits on screen. Wide: in the right half, beside the words. Narrow: in the top half, above them.
-    // The camera backs off until the outer orbit fits that space, and the view is shifted rather than the scene, so
-    // the perspective stays centred on the resume.
-    let dist = 20, wide = true, cardScale = 1;
+    // Where the scene sits on screen: in the free space opts.area() names, beside the words on wide screens and
+    // above them on narrow ones (by default the right half, or the top half). The camera backs off until the outer
+    // orbit, its cards and their spin fit that space, and the view is shifted rather than the scene, so the
+    // perspective stays centred on the resume.
+    // the fit glides when the space changes (a new step's words), and is exact on the first frame and when still
+    let dist = 20, wide = true, cardScale = 1, fit = null, view = null;
     function resize() {
       const r = canvas.getBoundingClientRect();
       if (!r.width || !r.height) return;
       w = r.width; h = r.height;
-      wide = w > 900;
+      const a = opts.area?.() || (w > 900 ? { x0: w * .49, x1: w, y0: 0, y1: h, side: true }
+                                          : { x0: 0, x1: w, y0: 0, y1: h * .5, side: false });
+      wide = a.side;
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
       const tanH = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-      const fillW = wide ? .52 : 1.05;             // share of the width the outer orbit spans
+      const aw = Math.max(1, a.x1 - a.x0), ah = Math.max(1, a.y1 - a.y0);
+      // share of the width the outer orbit and its cards span, with room for a card swinging out at either side
+      const fillW = aw / w * (wide ? .9 : .94);
       const scale = wide ? 1 : .8;
       world.scale.setScalar(scale);
       cardScale = wide ? 1.22 : 1.35;
-      dist = Math.max(14, Math.min(46, (R_OUT * scale / fillW) / (tanH * camera.aspect)));
-      if (!wide) dist = Math.max(dist, (R_OUT * scale * 1.1) / tanH / 1.9);  // and fits the top half's height
-      camera.setViewOffset(w, h, wide ? -w * .25 : 0, wide ? 0 : h * .25, w, h);
-      camera.updateProjectionMatrix();
+      let d = Math.max(14, Math.min(60, (R_OUT * scale / fillW) / (tanH * camera.aspect)));
+      // and its height: seen from a little above, the orbit and its cards stand about 0.7 of its radius tall
+      d = Math.max(d, (R_OUT * scale * .7) / (2 * tanH * (ah / h) * .9));
+      // the scene's centre sits a little above the middle of its space: the near cards hang lower than the far ones
+      const cx = (a.x0 + a.x1) / 2, cy = (a.y0 + a.y1) / 2 - ah * .06;
+      fit = { d, x: w / 2 - cx, y: h / 2 - cy };
+      if (!view || still) { view = { ...fit }; dist = fit.d; aim(); }
+    }
+    function aim() { camera.setViewOffset(w, h, view.x, view.y, w, h); camera.updateProjectionMatrix(); }
+    function glide(dt) {
+      if (!fit || (Math.abs(view.d - fit.d) < .01 && Math.abs(view.x - fit.x) < .5 && Math.abs(view.y - fit.y) < .5)) return;
+      const k = 1 - Math.pow(.004, dt);
+      view.d = lerp(view.d, fit.d, k); view.x = lerp(view.x, fit.x, k); view.y = lerp(view.y, fit.y, k);
+      dist = view.d; aim();
     }
 
     function frame(now) {
       const dt = Math.min(.05, (now - last) / 1000); last = now;
       const time = still ? 0 : (now - t0) / 1000;
       story = still ? target : lerp(story, target, 1 - Math.pow(.0015, dt));
+      if (!still) glide(dt);
       const s = story;
       // Step 4 moves in on the resume and the job it's rewritten for.
       // Step 3 rises to look down on the orbits, so each card's distance from the resume reads as its fit;
@@ -372,6 +392,7 @@
     return {
       setJobs(jobs) { setJobs(jobs); if (still) frame(performance.now()); },
       setStory(s) { target = s; if (still) frame(performance.now()); },
+      layout() { resize(); if (still) frame(performance.now()); },
       stop() {
         pause(); io.disconnect(); ro.disconnect(); document.removeEventListener('visibilitychange', onVis);
         canvas.removeEventListener('pointerdown', onDown); canvas.removeEventListener('pointerleave', onLeave);

@@ -117,6 +117,7 @@ kbd,.kbd{font:600 12px/1 var(--font);background:var(--s4);color:var(--ink-2);bor
 .lx-canvas.dragging{cursor:grabbing}
 .lx-canvas.hovering{cursor:pointer}
 .lx-stage.is-flat{display:none}
+.lx-canvas{transition:opacity .4s ease}.lx-stage.is-waiting .lx-canvas{opacity:0;pointer-events:none}
 .lx-steps{position:relative;z-index:1;margin-top:-100vh;margin-top:-100svh;pointer-events:none}
 .lx-step-in{pointer-events:auto}
 .lx-stage.is-flat+.lx-steps{margin-top:0}
@@ -488,7 +489,8 @@ dl.keys dt{margin:0}dl.keys dd{margin:0;color:var(--ink-2)}
   .nav .btn.sm{padding:0 13px}
   .nav .btn.nav-menu{padding:0 12px}
 }
-@media (max-width:400px){.nav .brand-logo{height:17px}}
+@media (max-width:400px){.nav{gap:4px;padding:0 10px}.nav .brand-logo{height:16px}.nav .btn.sm{padding:0 11px}
+  .nav .btn.nav-menu{padding:0 9px}.nav .nav-search+.nav-cta{margin-left:4px}}
 @media (max-width:374px){.nav .brand-logo{height:22px;width:36px}}
 
 /* a button waiting on the server keeps its label and shows a small spinner */

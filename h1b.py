@@ -31,7 +31,8 @@ def record(company: str) -> dict | None:
 # different employer, so these only take the record when the job comes from the company's own careers board.
 AMBIGUOUS = {"bandwidth", "blend", "block", "box", "cadence", "column", "continental", "dave", "glean", "harness", "hex",
              "hopper", "materialize", "mercury", "notion", "outreach", "ramp", "render", "target", "temporal", "toast",
-             "tonal", "upgrade", "visa", "wise", "astronomer"}
+             "tonal", "upgrade", "visa", "wise", "astronomer", "writer", "modal", "harvey", "sanity", "ro", "cursor", "carta", "sardine", "persona",
+             "attentive"}
 # feeds that relay other sites' postings under whatever employer name they were given (livesearch.LIVE_SOURCES and
 # the remote boards); every other source is a company's own careers board
 AGGREGATORS = {"LinkedIn", "Hirist", "Instahyre", "Internshala", "JSearch", "Adzuna", "RemoteOK", "Remotive"}

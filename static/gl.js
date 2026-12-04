@@ -36,7 +36,7 @@
     docH = Math.max(1, document.documentElement.scrollHeight - innerHeight);
   }
   addEventListener('resize', layout);
-  addEventListener('hashchange', () => setTimeout(layout, 400));
+  addEventListener('oo:route', () => setTimeout(layout, 400));
   addEventListener('pointermove', e => { mx = e.clientX / innerWidth - .5; my = e.clientY / innerHeight - .5; }, { passive: true });
   addEventListener('scroll', () => { sTarget = scrollY; }, { passive: true });
   layout();

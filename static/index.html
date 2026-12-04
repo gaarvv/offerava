@@ -44,15 +44,41 @@ window.OO = {
   /* The first requests a page makes start here, while the scripts are still downloading; app.js takes the answers. */
   pre: {},
 };
+/* Clean addresses: every screen has a real path (/start, /my-jobs, /companies…) and the landing page's sections are
+   anchors on / (/#pricing). OO.here() is where we are, OO.go(url) moves without a reload, and every same-site link to a
+   screen does the same. Addresses from before (#/jobs, /?utm_source=seo#/start, emails' /#/reset?t=…) still work:
+   they are rewritten here, before anything reads the address. */
+OO.APP = ['/my-jobs', '/start', '/companies', '/drives', '/reset', '/verify', '/login', '/signup', '/tracker', '/builder',
+          '/billing', '/settings', '/admin', '/fix', '/resumes', '/resume', '/matches'];
+OO.here = () => location.pathname + location.search + (location.pathname === '/' ? location.hash : '');
+OO.go = (url, replace) => {
+  history[replace || url === OO.here() ? 'replaceState' : 'pushState'](null, '', url);
+  setTimeout(() => dispatchEvent(new Event('oo:route')));  // after the caller, as a hash change used to be
+};
+if (location.hash.startsWith('#/')) {
+  const [p, q] = location.hash.slice(1).replace(/^\/(jobs|matches)(?=\?|$)/, '/my-jobs').split('?');
+  const qs = [location.search.slice(1), q].filter(Boolean).join('&');
+  history.replaceState(null, '', p.startsWith('/#') ? '/' + (qs ? '?' + qs : '') + p.slice(1) : p + (qs ? '?' + qs : ''));
+}
+addEventListener('popstate', () => dispatchEvent(new Event('oo:route')));
+document.addEventListener('click', e => {
+  if (e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  const a = e.target.closest?.('a[href]');
+  if (!a || (a.target && a.target !== '_self') || a.hasAttribute('download')) return;
+  const u = new URL(a.href, location.href);
+  if (u.origin !== location.origin || !(u.pathname === '/' || OO.APP.includes(u.pathname))) return;
+  e.preventDefault();
+  OO.go(u.pathname + u.search + u.hash);
+});
 (() => {
   const get = p => fetch(p, { credentials: 'same-origin' }).then(r => r.ok ? r.json() : Promise.reject(r)).catch(() => undefined);
-  const h = location.hash || '#/', landing = h === '#/' || h.startsWith('#/#');
+  const h = OO.here(), landing = location.pathname === '/';
   OO.pre.me = get('/api/me');
   // (three.js isn't preloaded: it would share the line with the page's own scripts. landing.js asks for it once the
   // words are up.)
   if (landing) OO.pre.sample = get('/api/sample');
-  if (h.startsWith('#/jobs')) OO.pre.results = get('/api/results');
-  if (h.startsWith('#/companies')) OO.pre.companies = get('/api/companies' + (h.split('?')[1] ? '?' + h.split('?')[1] : ''));
+  if (h.startsWith('/my-jobs')) OO.pre.results = get('/api/results');
+  if (h.startsWith('/companies')) OO.pre.companies = get('/api/companies' + (h.split('?')[1] ? '?' + h.split('?')[1] : ''));
 })();
 </script>
 <!--ANALYTICS-->
@@ -69,7 +95,7 @@ window.OO = {
 <a class="skip" href="#view">Skip to content</a>
 
 <header class="nav" id="nav">
-  <a class="brand" href="#/" aria-label="OfferOrbit home"><svg class="brand-logo" viewBox="0 0 1126.28 150" preserveAspectRatio="xMinYMid slice" aria-hidden="true" focusable="false"><use href="#oo-logo"/></svg></a>
+  <a class="brand" href="/" aria-label="OfferOrbit home"><svg class="brand-logo" viewBox="0 0 1126.28 150" preserveAspectRatio="xMinYMid slice" aria-hidden="true" focusable="false"><use href="#oo-logo"/></svg></a>
   <nav class="links" id="navLinks"></nav>
   <div class="nav-cta" id="navCta"></div>
   <button class="btn sm ghost nav-menu" id="navMenu" type="button" aria-expanded="false" aria-controls="navSheet">Menu</button>
@@ -80,10 +106,10 @@ window.OO = {
 <footer class="site-footer" id="siteFooter">
   <div class="wrap sf-grid">
     <div class="sf-brand">
-      <a class="brand" href="#/" aria-label="OfferOrbit home"><svg class="brand-logo" viewBox="0 0 1126.28 150" aria-hidden="true" focusable="false"><use href="#oo-logo"/></svg></a>
+      <a class="brand" href="/" aria-label="OfferOrbit home"><svg class="brand-logo" viewBox="0 0 1126.28 150" aria-hidden="true" focusable="false"><use href="#oo-logo"/></svg></a>
       <p>Real jobs from employers’ own career pages, ranked against your resume, with a resume written for each one you pick.</p>
     </div>
-    <nav aria-label="Product"><h2>Product</h2><a href="#/start">Score my resume</a><a href="#/jobs">My jobs</a><a href="#/companies">Companies</a><a href="#/builder">Resume builder</a><a href="#/#pricing">Pricing</a><a href="#/#faq">Questions</a></nav>
+    <nav aria-label="Product"><h2>Product</h2><a href="/start">Score my resume</a><a href="/my-jobs">My jobs</a><a href="/companies">Companies</a><a href="/builder">Resume builder</a><a href="/#pricing">Pricing</a><a href="/#faq">Questions</a></nav>
     <nav aria-label="Legal"><h2>Company</h2><a href="/legal#terms">Terms</a><a href="/legal#privacy">Privacy</a><a href="/legal#refunds">Refunds</a><a href="/legal#contact">Contact</a></nav>
   </div>
   <div class="wrap sf-bottom"><span>&copy; <span id="sfYear"></span> OfferOrbit. Every job links to the employer’s own posting.</span></div>

@@ -54,7 +54,7 @@ def send_due() -> dict:
                             f"<p>Hi {_first(r['name'])}, you asked us to tell you when passes go on sale. They are now: "
                             f"{_price('sprint')} for 2 weeks, {_price('month')} for 30 days, or {_price('season')} for "
                             "3 months. Each is a one-time payment, and nothing renews.</p>"
-                            + emailer.button(f"{SITE_URL}/#/billing?utm_source=email_open", "See the passes")):
+                            + emailer.button(f"{SITE_URL}/billing?utm_source=email_open", "See the passes")):
                 track("mail_passes_open", user_id=r["id"])
                 sent["opened"] += 1
 
@@ -73,7 +73,7 @@ def send_due() -> dict:
                         f"<p>Hi {_first(r['name'])}, you started getting <b>{html.escape(plan['name'])}</b> "
                         f"({_price(r['plan'])}) but didn't finish. {how}</p>"
                         "<p>Stuck on something? Just reply to this email and we'll help.</p>"
-                        + emailer.button(f"{SITE_URL}/#/billing?utm_source=email_abandon", "Finish my order")):
+                        + emailer.button(f"{SITE_URL}/billing?utm_source=email_abandon", "Finish my order")):
             track("mail_abandon", user_id=r["id"])
             sent["abandoned"] += 1
 
@@ -88,7 +88,7 @@ def send_due() -> dict:
                         "tailoring goes back to the free limit.</p>"
                         f"<p>Still applying? A Season pass (3 months) is {_price('season')}, and a 2-week Sprint "
                         f"is {_price('sprint')}. Buying now adds to the days you have left.</p>"
-                        + emailer.button(f"{SITE_URL}/#/billing?utm_source=email_expiring", "Extend Pro")):
+                        + emailer.button(f"{SITE_URL}/billing?utm_source=email_expiring", "Extend Pro")):
             track("mail_expiring", user_id=r["id"])
             sent["expiring"] += 1
 
@@ -101,7 +101,7 @@ def send_due() -> dict:
                         f"<p>Hi {_first(r['name'])}, your Pro just ended. Your matches, tracker and resume are all "
                         "still here, and new jobs keep coming in every day.</p>"
                         f"<p>Pick it back up from {_price('sprint')} for 2 weeks whenever you're applying again.</p>"
-                        + emailer.button(f"{SITE_URL}/#/billing?utm_source=email_expired", "Get Pro again")):
+                        + emailer.button(f"{SITE_URL}/billing?utm_source=email_expired", "Get Pro again")):
             track("mail_expired", user_id=r["id"])
             sent["expired"] += 1
 

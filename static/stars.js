@@ -331,7 +331,7 @@
   // The page may have set a mode before this script ran (index.html's stand-in keeps it).
   const prior = window.Scene && window.Scene.mode;
   window.Scene = { ok: true, setMode: api.setMode };
-  api.setMode(prior || (/^#\/(#.*)?$/.test(location.hash || '#/') ? 'landing' : 'app'));
+  api.setMode(prior || (location.pathname === '/' ? 'landing' : 'app'));
 
   // The sky starts once the page has painted its words: it's the backdrop, not something to wait for.
   function boot() {

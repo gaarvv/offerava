@@ -50,8 +50,8 @@ def send_due(cfg: dict) -> int:
         body = (f"<p>Hi {e((u['name'] or '').split(' ')[0] or 'there')}, {len(top)} new "
                 f"{'job fits' if len(top) == 1 else 'jobs fit'} your resume. Early applicants hear back more often.</p>"
                 f"<table style='border-collapse:collapse;width:100%'>{rows}</table>"
-                + emailer.button(f"{SITE_URL}/#/matches?utm_source=alert", "See all my matches")
-                + f"<p style='color:#6b7080;font-size:12px'>Turn alerts off any time in <a href='{SITE_URL}/#/settings'>Settings</a>.</p>")
+                + emailer.button(f"{SITE_URL}/my-jobs?utm_source=alert", "See all my matches")
+                + f"<p style='color:#6b7080;font-size:12px'>Turn alerts off any time in <a href='{SITE_URL}/settings'>Settings</a>.</p>")
         if emailer.send(u["email"], f"{len(top)} new {'job matches' if len(top) > 1 else 'job match'}: "
                         f"{top[0].job.title} at {top[0].job.company}", body):
             db.execute("UPDATE users SET last_alert=? WHERE id=?", (now, u["id"]))

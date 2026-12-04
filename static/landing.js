@@ -59,7 +59,7 @@
     ['Where do the jobs come from?', 'From employers’ own career sites: the job boards companies run on Greenhouse, Lever, Ashby and Workday, plus the career sites of Amazon, Google, Microsoft, Apple and others. We read them every day. Every listing links to the employer’s own posting, and you apply there.'],
     ['What counts as a ghost job, and how do you leave them out?', 'A posting that stays up with no real hiring behind it. We can’t see inside a company, so we leave out what the signs point to: postings older than 90 days, recruiters’ test listings, and copies of the same job. When a job comes down on the employer’s site, it comes down here.'],
     ['How is the score worked out?', 'It’s how well your resume reads to that one posting, out of 100: the skills it asks for that your resume shows (55), its job title on your resume (15), the experience it asks for against yours (20), and the basics every resume needs (10). Every job shows its parts.'],
-    ['How do you know whether a job sponsors visas?', 'From the posting’s own words. “We are unable to sponsor” means no; “visa sponsorship is available” means yes; export-control and clearance language means citizenship or a green card is required. Most postings say nothing, so beside the posting’s words we show the company’s own record: how many new H-1B petitions USCIS approved for it in its latest full fiscal year, from USCIS’s public Employer Data Hub. That is history, labelled as history, never a promise for one job.'],
+    ['How do you know whether a job sponsors visas?', 'From the posting’s own words. “We are unable to sponsor” means no; “visa sponsorship is available” means yes; export-control and clearance language means citizenship or a green card is required. Most postings say nothing, so beside the posting’s words we show the company’s own record: how many new H-1B petitions USCIS approved for it in fiscal {FY}, the latest full year USCIS has published, from its public Employer Data Hub. That is history, labelled as history, never a promise for one job.'],
     ['What will the AI change on my resume, and what won’t it touch?', 'It rewords your points in the posting’s language where they’re true, puts the most relevant work first and fits it to one page. It never changes your employers, titles, dates or school, never adds a skill you don’t show, and never invents a number. Anything it can’t confirm is flagged for you.'],
     ['Does anything renew?', 'No. Every pass is a one-time payment for a fixed number of days. When it ends you’re back on Free, and there’s nothing to cancel.'],
     ['Is my resume shared with anyone?', 'No. It’s used to score jobs for you and, when you ask, to write a version for a job. It’s never sold or shown to employers.'],
@@ -93,7 +93,7 @@
         <header class="lx-step lx-hero" data-step="0"><div class="lx-step-in">
           <h1>Real jobs, ranked against your resume.</h1>
           <p class="lx-lead">OfferOrbit reads employers’ own career pages every day, scores every opening against your resume, and rewrites your resume for the ones you pick. Nothing invented, nothing that renews.</p>
-          <div class="lx-ctas"><a class="btn primary lg" href="${esc(cta[0])}" data-cta>${esc(cta[1])}</a><a class="lx-textlink" href="#/#how">How it works</a></div>
+          <div class="lx-ctas"><a class="btn primary lg" href="${esc(cta[0])}" data-cta>${esc(cta[1])}</a><a class="lx-textlink" href="/#how">How it works</a></div>
           <p class="lx-note" data-live="hero">Free to search. No account needed.</p>
           <p class="lx-hint" data-orbit-hint hidden>Point at a job in the orbit to read it, or drag to spin it.</p>
         </div></header>
@@ -124,7 +124,7 @@
     <section class="lx-sec lx-fine" data-nav="light"><div class="lx-wrap lx-split">
       <div class="lx-copy lx-rise">
         <h2>We read the fine print, so the filters work.</h2>
-        <p>Years of experience, visa sponsorship, pay and work style come from each posting’s own words. When a posting doesn’t say, you see “not stated” instead of a guess, and for visas, how many new H-1Bs USCIS approved for the company, labelled as its history.</p>
+        <p>Years of experience, visa sponsorship, pay and work style come from each posting’s own words. When a posting doesn’t say, you see “not stated” instead of a guess, and for visas, how many new H-1Bs USCIS approved for the company${cfg?.h1b_fy ? ` in fiscal ${cfg.h1b_fy}` : ''}, labelled as its history.</p>
         <p class="lx-proof" data-live="pay" hidden></p>
       </div>
       <figure class="lx-posting lx-rise" aria-label="A sample posting, with the four facts read from it">
@@ -183,7 +183,7 @@
 
     <section class="lx-sec lx-faq" id="faq" data-nav="light"><div class="lx-wrap lx-faq-grid">
       <h2 class="lx-rise">Questions</h2>
-      <div class="lx-faq-list lx-rise">${FAQ.map(([q, a]) => `<details><summary>${esc(q)}</summary><p>${esc(a)}</p></details>`).join('')}</div>
+      <div class="lx-faq-list lx-rise">${FAQ.map(([q, a]) => `<details><summary>${esc(q)}</summary><p>${esc(a.replace('fiscal {FY}', cfg?.h1b_fy ? `fiscal ${cfg.h1b_fy}` : 'its latest full fiscal year'))}</p></details>`).join('')}</div>
     </div></section>
 
     <section class="lx-close" data-nav="dark"><div class="lx-wrap">
@@ -214,7 +214,7 @@
     // The 3D story: the scroll position through the four steps drives the scene.
     const canvas = view.querySelector('.lx-canvas'), stage = view.querySelector('.lx-stage');
     const steps = [...view.querySelectorAll('.lx-step')];
-    let orbit = null, data = null, ticking = false, waitThree = 0;
+    let orbit = null, data = null, ticking = false, waitThree = 0, active = 0;
     function onScroll() {
       if (ticking) return; ticking = true;
       requestAnimationFrame(() => {
@@ -227,6 +227,7 @@
         }
         orbit?.setStory(s);
         steps.forEach((el, i) => el.classList.toggle('is-on', i === Math.round(s)));
+        if (Math.round(s) !== active) { active = Math.round(s); orbit?.layout(); }
         // The sky: full and bright through the story, with the stars behind its words dimmed; calmer after it.
         const S = window.Stars; if (!S) return;
         if (story.getBoundingClientRect().bottom > vh * .45) {
@@ -270,9 +271,31 @@
       tip.classList.add('on');
     }
     const hint = view.querySelector('[data-orbit-hint]');
+    // The space the orbit may use, never over the words. Wide screens (the same 900px line as the CSS): beside the
+    // opening words. Narrow ones: above the words of the step being read, which sit at the foot of the screen; when
+    // a short phone leaves too little room above the headline, the orbit waits until the story starts.
+    const hero = view.querySelector('.lx-hero .lx-step-in'), stepWords = steps.map(el => el.querySelector('.lx-step-in'));
+    const area = () => {
+      const w = canvas.clientWidth, h = canvas.clientHeight;
+      const bar = (document.getElementById('nav')?.offsetHeight || 64) + 12;
+      if (innerWidth > 900) {
+        const right = Math.max(...[...hero.children].filter(el => el.offsetWidth && !el.hidden)
+          .map(el => el.matches('.lx-ctas') ? Math.max(...[...el.children].map(c => c.getBoundingClientRect().right))
+                                            : el.getBoundingClientRect().right));
+        stage.classList.remove('is-waiting');
+        return { x0: right + 40, x1: w - 16, y0: bar, y1: h - 24, side: true };
+      }
+      // where the step's words start within its full-screen section, which is where they rest while it is read
+      const words = stepWords[active] || hero, sec = steps[active] || steps[0];
+      const y1 = words.getBoundingClientRect().top - sec.getBoundingClientRect().top - 18;
+      stage.classList.toggle('is-waiting', y1 - bar < 150);
+      return { x0: 0, x1: w, y0: bar, y1: Math.max(bar + 150, y1), side: false };
+    };
+    const roHero = new ResizeObserver(() => orbit?.layout());
+    stepWords.forEach(el => el && roHero.observe(el));
     const startOrbit = () => {
       if (!canvas.isConnected) return;
-      orbit = window.Orbit?.mount(canvas, { still: reduce, jobs: data?.jobs || [], onPoint }) || null;
+      orbit = window.Orbit?.mount(canvas, { still: reduce, jobs: data?.jobs || [], onPoint, area }) || null;
       stage.classList.toggle('is-flat', !orbit);
       if (orbit) { onScroll(); if (hint && matchMedia('(pointer: fine)').matches) hint.hidden = false; }
     };
@@ -310,7 +333,7 @@
     });
 
     return () => {
-      clearInterval(waitThree); orbit?.stop(); orbit = null; tip.remove(); window.Stars?.setMask(null);
+      clearInterval(waitThree); orbit?.stop(); orbit = null; tip.remove(); window.Stars?.setMask(null); roHero.disconnect();
       removeEventListener('scroll', onScroll); removeEventListener('resize', onScroll);
       rise.disconnect(); navIO.disconnect(); roTex?.disconnect();
       delete document.documentElement.dataset.nav;
@@ -346,7 +369,7 @@
       <p class="lx-price"><b>${esc(p.price)}</b><span>${isFree ? '' : '/ '}${esc(p.per)}</span></p>
       <p class="lx-per">${esc(p.note)}${isFree ? '' : ' · one-time'}</p>
       <ul>${items.map(x => `<li>${esc(x)}</li>`).join('')}</ul>
-      ${isFree ? '<a class="btn" href="#/start">Start free</a>' : `<button type="button" class="btn${p.hot ? ' primary' : ''}" data-pick="${esc(p.id)}">Get ${esc(p.name)}</button>`}
+      ${isFree ? '<a class="btn" href="/start">Start free</a>' : `<button type="button" class="btn${p.hot ? ' primary' : ''}" data-pick="${esc(p.id)}">Get ${esc(p.name)}</button>`}
     </div>`;
   }
 

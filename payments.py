@@ -99,7 +99,7 @@ def _dodo_checkout(order_id: str, user_id: int, plan: str, email: str, name: str
         "product_cart": [{"product_id": DODO_PRODUCTS[plan], "quantity": 1}],
         "customer": customer,
         "return_url": f"{site}/billing/return/{order_id}",
-        "cancel_url": f"{site}/#/billing",
+        "cancel_url": f"{site}/billing",
         "metadata": {"order_id": order_id, "user_id": str(user_id), "plan": plan},
     })
     if not r.ok:

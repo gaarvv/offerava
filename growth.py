@@ -187,7 +187,7 @@ ICONS = ('<link rel="icon" href="/static/brand/favicon.ico" sizes="32x32">'
 def _shell(title: str, desc: str, canonical: str, utm: str, main: str, head_extra: str = "") -> str:
     """The page around any public SEO page: bar, stars, footer. Same look as the app, no JS needed to read it."""
     e = html.escape
-    start = f"/?utm_source=seo&amp;utm_medium={e(utm)}#/start"
+    start = f"/start?utm_source=seo&amp;utm_medium={e(utm)}"
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{e(title)}</title><meta name="description" content="{e(desc)}"><link rel="canonical" href="{canonical}">
 <meta name="theme-color" content="#05060a">{og_tags(title, desc, canonical)}
@@ -368,7 +368,8 @@ def render_h1b_company(slug: str) -> str:
 
 
 def sitemap() -> str:
-    urls = ([SITE_URL + "/", SITE_URL + "/jobs"] + [f"{SITE_URL}/jobs/{s}" for s in categories()]
+    urls = ([SITE_URL + "/", SITE_URL + "/start", SITE_URL + "/companies", SITE_URL + "/jobs"]
+            + [f"{SITE_URL}/jobs/{s}" for s in categories()]
             + [SITE_URL + "/h1b"] + [f"{SITE_URL}/h1b/{s}" for s in h1b_companies()])
     today = datetime.now(IST).date().isoformat()
     return ('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'

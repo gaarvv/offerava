@@ -25,9 +25,9 @@ const dialog = (html, opts = {}) => {
 };
 
 /* ------------------------------------------------ command palette: pages, your jobs, companies */
-const PAGES = [['#/', 'Home'], ['#/jobs', 'My jobs'], ['#/companies', 'Companies'], ['#/start', 'Score my resume'],
-  ['#/start?step=role', 'Change my job search'], ['#/builder', 'Resume builder'], ['#/resumes', 'AI resumes'],
-  ['#/tracker', 'Application tracker'], ['#/#pricing', 'Pricing'], ['#/#faq', 'Questions'], ['#/billing', 'Billing'], ['#/settings', 'Settings']];
+const PAGES = [['/', 'Home'], ['/my-jobs', 'My jobs'], ['/companies', 'Companies'], ['/start', 'Score my resume'],
+  ['/start?step=role', 'Change my job search'], ['/builder', 'Resume builder'], ['/resumes', 'AI resumes'],
+  ['/tracker', 'Application tracker'], ['/#pricing', 'Pricing'], ['/#faq', 'Questions'], ['/billing', 'Billing'], ['/settings', 'Settings']];
 let jobsCache = null;
 async function loadJobs() {
   if (jobsCache) return jobsCache;
@@ -35,7 +35,7 @@ async function loadJobs() {
   catch { jobsCache = []; }
   return jobsCache;
 }
-addEventListener('hashchange', () => { if (location.hash.startsWith('#/jobs')) jobsCache = null; });  // a new search
+addEventListener('oo:route', () => { if (location.pathname === '/my-jobs') jobsCache = null; });  // a new search
 const ICON = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>';
 async function openPalette() {
   if ($('#cmdk')) return;
@@ -48,7 +48,7 @@ async function openPalette() {
   const input = $('#cmdkq', d);
   const run = it => {
     d.dismiss();
-    if (it.href) location.hash = it.href;
+    if (it.href) OO.go(it.href);
     if (it.q) setTimeout(() => { const q = $('#q'); if (q) { q.value = it.q; q.dispatchEvent(new Event('input')); } }, 450);
   };
   const findCompanies = q => {
@@ -66,12 +66,12 @@ async function openPalette() {
     const q = (input.value || '').trim().toLowerCase();
     const pages = PAGES.filter(p => !q || p[1].toLowerCase().includes(q)).slice(0, q ? 5 : 8).map(p => ({ href: p[0], t: p[1], g: 'Pages' }));
     const js = q.length < 2 ? [] : jobs.filter(j => `${j.title} ${j.company} ${j.location}`.toLowerCase().includes(q)).slice(0, 6)
-      .map(j => ({ href: `#/jobs?job=${encodeURIComponent(j.key)}`, t: j.title, g: 'Your jobs', s: `${j.company} · ${j.score}`, logo: logo(j.company, j.domain) }));
+      .map(j => ({ href: `/my-jobs?job=${encodeURIComponent(j.key)}`, t: j.title, g: 'Your jobs', s: `${j.company} · ${j.score}`, logo: logo(j.company, j.domain) }));
     const cs = q.length < 2 ? [] : cos.map(c => ({
-      href: `#/companies?q=${encodeURIComponent(c.name)}`, t: c.name, g: 'Companies', logo: logo(c.name, c.domain),
+      href: `/companies?q=${encodeURIComponent(c.name)}`, t: c.name, g: 'Companies', logo: logo(c.name, c.domain),
       s: c.tracked ? (c.jobs ? `${c.jobs} open ${c.jobs === 1 ? 'job' : 'jobs'}` : 'No openings right now') : 'Careers site' }));
     const skills = q.length < 2 ? [] : [...new Set(jobs.flatMap(j => [...j.matched, ...j.missing]))].filter(s => s.toLowerCase().includes(q)).slice(0, 3)
-      .map(s => ({ href: '#/jobs', q: s, t: `Your jobs that ask for ${s}`, g: 'Skills' }));
+      .map(s => ({ href: '/my-jobs', q: s, t: `Your jobs that ask for ${s}`, g: 'Skills' }));
     items = [...pages, ...js, ...cs, ...skills]; at = Math.min(at, Math.max(0, items.length - 1));
     let last = '';
     $('#cmdkList', d).innerHTML = items.map((it, n) => (it.g !== last ? `<h4>${last = it.g}</h4>` : '') +

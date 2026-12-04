@@ -218,7 +218,7 @@ def _send_verify(user_id: int, email: str) -> bool:
     t = _new_token(user_id, "verify", 72)
     return emailer.send(email, "Confirm your email for OfferOrbit",
                         "<p>Confirm your email so we can send you job alerts and let you reset your password.</p>"
-                        + emailer.button(f"{growth.SITE_URL}/#/verify?t={t}", "Confirm my email")
+                        + emailer.button(f"{growth.SITE_URL}/verify?t={t}", "Confirm my email")
                         + "<p style='color:#6b7080'>The link works for 3 days.</p>")
 
 
@@ -301,7 +301,7 @@ def invite_link(code: str):
     """A friend's invite link: keep the code for signup (30 days), then open the home page."""
     code = code.strip().lower()
     ok = REF_RX.fullmatch(code) and conn().execute("SELECT 1 FROM users WHERE ref_code=?", (code,)).fetchone()
-    resp = RedirectResponse("/?utm_source=invite#/" if ok else "/", status_code=302)
+    resp = RedirectResponse("/?utm_source=invite" if ok else "/", status_code=302)
     if ok:  # readable by the page, which shows who invited them; it's only a code, nothing secret
         resp.set_cookie("oo_ref", code, max_age=30 * 86400, samesite="lax", secure=SECURE_COOKIES, path="/")
     return resp
@@ -331,8 +331,9 @@ def _google_redirect_uri() -> str:
 
 
 def _safe_next(n: str) -> str:
-    """Where to land after signing in: only a page of this app (a hash route), never another site."""
-    return n if re.fullmatch(r"/#/[A-Za-z0-9/_?=&%.:+-]{0,300}", n or "") else ""
+    """Where to land after signing in: only a page of this app (a path on this site, or an old /#/ address), never
+    another site: a second slash (//evil.example) would leave it."""
+    return n if re.fullmatch(r"/(?![/\\])[A-Za-z0-9/_?=&%.:+#-]{0,300}", n or "") else ""
 
 
 @app.get("/api/auth/google")
@@ -354,7 +355,7 @@ def google_start(next: str = Query("", max_length=320)):
 @app.get("/api/auth/google/callback")
 def google_callback(request: Request, code: str = "", state: str = "", error: str = ""):
     """Step 2: Google sends the browser back with a code; swap it for the verified identity and sign in."""
-    fail = RedirectResponse("/#/login?error=google", status_code=302)
+    fail = RedirectResponse("/login?error=google", status_code=302)
     if error or not code or not GOOGLE_CLIENT_ID or not secrets.compare_digest(request.cookies.get("g_state", ""), state or "-"):
         return fail
     try:
@@ -383,7 +384,7 @@ def google_callback(request: Request, code: str = "", state: str = "", error: st
     else:
         uid = row["id"]
         db.execute("UPDATE users SET google_sub=?, verified=1 WHERE id=?", (sub, uid))
-    resp = RedirectResponse(_safe_next(request.cookies.get("g_next", "")) or "/#/jobs", status_code=302)
+    resp = RedirectResponse(_safe_next(request.cookies.get("g_next", "")) or "/my-jobs", status_code=302)
     resp.delete_cookie("g_state", path="/")
     resp.delete_cookie("g_next", path="/")
     _start_session(resp, uid)
@@ -407,7 +408,7 @@ def public_config() -> dict:
     return {"google": bool(GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET), "sources": livesearch.enabled_sources(),
             "companies": len({j.company for j in jobstore.pool_all() if j.source not in livesearch.LIVE_SOURCES}),
             "cities": list(livesearch.CITIES),
-            "experience": livesearch.EXPERIENCE, "writer": resumeai.ai_enabled(),
+            "experience": livesearch.EXPERIENCE, "writer": resumeai.ai_enabled(), "h1b_fy": h1b.LATEST_FY, "support": SUPPORT_EMAIL,
             "limits": {"free_ai": FREE_AI_PER_DAY, "pro_ai": PRO_AI_PER_DAY, "referral_days": payments.REFERRAL_DAYS}}
 
 
@@ -436,7 +437,7 @@ def forgot(body: ForgotIn, request: Request):
         t = _new_token(row["id"], "reset", 1)
         emailer.send(email, "Reset your OfferOrbit password",
                      "<p>Someone (hopefully you) asked to reset your password.</p>"
-                     + emailer.button(f"{growth.SITE_URL}/#/reset?t={t}", "Choose a new password")
+                     + emailer.button(f"{growth.SITE_URL}/reset?t={t}", "Choose a new password")
                      + "<p style='color:#6b7080'>The link works for 1 hour. If you didn't ask, ignore this email.</p>")
     return {"ok": True}
 
@@ -1867,7 +1868,7 @@ def billing_return(order_id: str, payment_id: str = Query("", max_length=100), s
     order_id = order_id[:80]
     ok = bool(payment_id) and payments.dodo_confirm(order_id, payment_id)
     flag = "" if ok or status in ("", "succeeded", "processing") else "&failed=1"
-    return RedirectResponse(f"/#/billing?paid={quote(order_id)}{flag}", status_code=303)
+    return RedirectResponse(f"/billing?paid={quote(order_id)}{flag}", status_code=303)
 
 
 class ClaimIn(BaseModel):
@@ -1898,7 +1899,7 @@ def upi_claim(body: ClaimIn, user=Depends(current_user)):
                    + (f"<p>Notes: {e(row['notes'])}</p>" if row["notes"] else "")
                    + (f"<p>Pro is already on for {days} days. Approve to add the rest of the plan, or reject to take those "
                       "days back.</p>" if early else "<p>Check your bank app for this UTR, then approve it on the dashboard.</p>")
-                   + emailer.button(f"{growth.SITE_URL}/#/admin", "Open the dashboard"),
+                   + emailer.button(f"{growth.SITE_URL}/admin", "Open the dashboard"),
                    f"₹{row['amount'] // 100} UPI from {user['email']}, UTR {body.utr.strip().upper()}"
                    + (f". Pro started for {days} days." if early else "."))
     return {"ok": True, "pro_now": bool(early), "early_days": payments.PROVISIONAL_DAYS if early else 0}
@@ -1908,7 +1909,7 @@ def _notify_admins(subject: str, body_html: str, short: str = "") -> None:
     """Email every admin (needs RESEND_API_KEY) and ping the Telegram chat (TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID)."""
     for addr in ADMIN_EMAILS:
         emailer.send(addr, subject, body_html)
-    growth.telegram(f"{short or subject}\nConfirm it: {growth.SITE_URL}/#/admin")
+    growth.telegram(f"{short or subject}\nConfirm it: {growth.SITE_URL}/admin")
 
 
 class VerifyIn(BaseModel):
@@ -1925,7 +1926,7 @@ def verify(body: VerifyIn, user=Depends(current_user)):
     if row and row["plan"] in payments.SERVICE_PLANS:
         _notify_admins(f"New Resume Fix order from {user['email']}",
                        f"<p>Target: {html.escape(row['notes'] or '')}</p>"
-                       + emailer.button(f"{growth.SITE_URL}/#/admin", "Open the queue"))
+                       + emailer.button(f"{growth.SITE_URL}/admin", "Open the queue"))
     return {"ok": True}
 
 
@@ -1983,9 +1984,14 @@ def health():
     return {"ok": True, "jobs": len(jobstore.pool())}
 
 
-@app.get("/legal")
+# Where people write to us. One setting, so moving to an address on our own domain is an environment change.
+SUPPORT_EMAIL = os.environ.get("SUPPORT_EMAIL", "offerorbit.support@gmail.com")
+
+
+@app.get("/legal", response_class=HTMLResponse)
 def legal():
-    return FileResponse(HERE / "static" / "legal.html")
+    page = (HERE / "static" / "legal.html").read_text(encoding="utf-8")
+    return HTMLResponse(page.replace("offerorbit.support@gmail.com", html.escape(SUPPORT_EMAIL)), headers=SHARED_CACHE)
 
 
 # ----------------------------------------------------------------------------- analytics
@@ -2117,14 +2123,14 @@ def admin_order_action(order_id: str, action: str, user=Depends(current_user)):
         emailer.send(row["email"], "Payment confirmed, Resume Fix is underway" if service else "Payment confirmed, you're on Pro",
                      f"<p>Hi {first}, we've confirmed your payment of ₹{row['amount'] // 100}. Pro is active on your account.</p>"
                      + ("<p>Your rewritten resume will reach this inbox within 48 hours.</p>" if service else "")
-                     + emailer.button(f"{growth.SITE_URL}/#/matches", "See my matches"))
+                     + emailer.button(f"{growth.SITE_URL}/my-jobs", "See my matches"))
     elif action == "delivered":
         has_kit = conn().execute("SELECT kit FROM payments WHERE order_id=?", (order_id,)).fetchone()["kit"]
         if has_kit:
             emailer.send(row["email"], "Your Resume Fix is ready",
                          f"<p>Hi {first}, your rewritten resume is ready, along with a shortlist of open jobs that fit "
                          "it and referral messages you can send today.</p>"
-                         + emailer.button(f"{growth.SITE_URL}/#/fix?utm_source=email_fix", "Open my Resume Fix")
+                         + emailer.button(f"{growth.SITE_URL}/fix?utm_source=email_fix", "Open my Resume Fix")
                          + "<p style='color:#6b7080'>Load it into the resume builder to download it as a PDF. "
                            "Reply to this email if you'd like any changes.</p>")
     elif action == "reject":
@@ -2471,12 +2477,25 @@ _INDEX = _versioned((HERE / "static" / "index.html").read_text(encoding="utf-8")
                                               growth.SITE_URL + "/")))
 
 
+# The app's screens, each at its own address (static/index.html's OO.APP). The public ones are their own page for
+# search engines; the rest (behind a login, or one-off links) point them at the home page.
+APP_PATHS = {"my-jobs", "start", "companies", "drives", "reset", "verify", "login", "signup", "tracker", "builder",
+             "billing", "settings", "admin", "fix", "resumes", "resume", "matches"}
+PUBLIC_PATHS = {"start", "companies", "drives"}
+
+
 @app.get("/{path:path}")
 def spa(path: str):
     if path.startswith("api/"):
         raise HTTPException(404)
+    path = path.strip("/")
     # What the landing page would otherwise ask the API for before it could draw anything. Nothing here is about the
     # visitor, so the page stays the same for everyone and the CDN can serve it (a deploy clears the CDN's copy).
     boot = json.dumps({"config": public_config(), "plans": _plans(None)}, separators=(",", ":")).replace("<", "\\u003c")
     page = _INDEX.replace("<!--BOOT-->", f"<script>window.OO_BOOT={boot}</script>")
-    return HTMLResponse(page, headers=SHARED_CACHE)
+    if path in PUBLIC_PATHS:
+        page = page.replace(f'<link rel="canonical" href="{growth.SITE_URL}/">',
+                            f'<link rel="canonical" href="{growth.SITE_URL}/{path}">', 1)
+    # anything else is not a page: the app still draws (its home page), but crawlers and links see a 404
+    status = 200 if path in APP_PATHS or not path else 404
+    return HTMLResponse(page, status_code=status, headers=SHARED_CACHE)

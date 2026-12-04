@@ -3,6 +3,9 @@
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// where people write to us: the server's SUPPORT_EMAIL setting
+const support = () => state.config?.support || 'offerorbit.support@gmail.com';
+const supportLink = () => `<a href="mailto:${esc(support())}">${esc(support())}</a>`;
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const fine = matchMedia('(pointer: fine)').matches;
 const view = $('#view');
@@ -31,7 +34,7 @@ const FIRST = (() => {  // referrer + utm of the landing visit, sent once
 })();
 let tracked = false;
 function trackView() {
-  const body = { path: (location.hash || '#/').split('?')[0].slice(0, 200), ref: tracked ? '' : FIRST.ref, utm: tracked ? '' : FIRST.utm };
+  const body = { path: OO.here().split('?')[0].slice(0, 200), ref: tracked ? '' : FIRST.ref, utm: tracked ? '' : FIRST.utm };
   tracked = true;
   api('/api/track', { method: 'POST', json: body }).catch(() => {});
 }
@@ -95,27 +98,27 @@ function toast(msg) {
 
 /* ------------------------------------------------------------------ nav */
 // Signed in: the four places people work in, then their account. The builder lives under Resumes.
-const APP_LINKS = [['#/jobs', 'Jobs'], ['#/resumes', 'Resumes'], ['#/tracker', 'Tracker'], ['#/companies', 'Companies'],
-                   ['#/settings', 'Account']];
+const APP_LINKS = [['/my-jobs', 'Jobs'], ['/resumes', 'Resumes'], ['/tracker', 'Tracker'], ['/companies', 'Companies'],
+                   ['/settings', 'Account']];
 function renderNav() {
-  const me = state.me, route = (location.hash || '#/').split('?')[0];
+  const me = state.me, route = OO.here().split('?')[0];
   const links = me
-    ? [...APP_LINKS.slice(0, 4), ...(me.admin ? [['#/admin', 'Dashboard']] : [])]
-    : [['#/#how', 'How it works'], ['#/companies', 'Companies'], ['#/#pricing', 'Pricing'], ['#/#faq', 'Questions']];
+    ? [...APP_LINKS.slice(0, 4), ...(me.admin ? [['/admin', 'Dashboard']] : [])]
+    : [['/#how', 'How it works'], ['/companies', 'Companies'], ['/#pricing', 'Pricing'], ['/#faq', 'Questions']];
   const link = ([h, t]) => `<a href="${h}" class="${route === h ? 'on' : ''}"${route === h ? ' aria-current="page"' : ''}>${t}</a>`;
   $('#nav').classList.toggle('user', !!me);
   $('#navLinks').innerHTML = links.map(link).join('');
   $('#navCta').innerHTML = me
-    ? `${me.pro ? '<span class="pro-pill">Pro</span>' : '<a class="btn sm primary" href="#/billing">Get a pass</a>'}
-       <a class="btn sm ghost nav-account" href="#/settings">Account</a>
+    ? `${me.pro ? '<span class="pro-pill">Pro</span>' : '<a class="btn sm primary" href="/billing">Get a pass</a>'}
+       <a class="btn sm ghost nav-account" href="/settings">Account</a>
        <button class="btn sm ghost nav-account" id="logout">Log out</button>`
     : `<button class="btn sm ghost nav-account" data-auth="login">Log in</button>${store.get('oo.resume', false)
       // a visitor whose resume is already on file: the next step is the free account that writes AI resumes
       ? '<button type="button" class="btn sm primary" data-auth="signup"><span class="cta-long">Create a free account</span><span class="cta-short">Sign up free</span></button>'
-      : '<a class="btn sm primary" href="#/start"><span class="cta-long">Score my resume</span><span class="cta-short">Score resume</span></a>'}`;
+      : '<a class="btn sm primary" href="/start"><span class="cta-long">Score my resume</span><span class="cta-short">Score resume</span></a>'}`;
   $('#logout')?.addEventListener('click', logout);
   // Where the top links don't fit, they move into the Menu sheet, with Log in / Log out at the end.
-  $('#navSheet').innerHTML = links.map(link).join('') + (me ? link(['#/settings', 'Account']) : '') +
+  $('#navSheet').innerHTML = links.map(link).join('') + (me ? link(['/settings', 'Account']) : '') +
     (me ? '<button type="button" id="logout3">Log out</button>' : '<button type="button" data-auth="login">Log in</button>');
   $('#logout3')?.addEventListener('click', logout);
   closeMenu();
@@ -152,7 +155,7 @@ document.addEventListener('click', e => {
 });
 async function logout() {
   await api('/api/logout', { method: 'POST' }).catch(() => {});
-  state.me = null; state.profile = null; state.results = null; location.hash = '#/'; renderNav();
+  state.me = null; state.profile = null; state.results = null; OO.go('/'); renderNav();
 }
 
 /* ------------------------------------------------------------------ shared 3D helpers */
@@ -191,7 +194,7 @@ addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#modal').hidden
    opts.after: what to do after an email sign-in instead of going to next. */
 function openAuth(kind, swap, opts = {}) {
   if (kind === 'forgot') return openForgot(swap);
-  const signup = kind === 'signup', next = opts.next || (location.hash.startsWith('#/jobs') ? location.hash : '#/jobs');
+  const signup = kind === 'signup', next = opts.next || (OO.here().startsWith('/my-jobs') ? OO.here() : '/my-jobs');
   const free = state.config?.limits?.free_ai ?? 1;
   openModal(`
     <h2>${signup ? (opts.why === 'ai' ? 'Create a free account for your AI resume' : 'Create your free account') : 'Welcome back'}</h2>
@@ -218,7 +221,7 @@ function openAuth(kind, swap, opts = {}) {
       await api(signup ? '/api/signup' : '/api/login', { method: 'POST', json: f });
       closeModal(); await loadMe(); state.profile = null;
       if (opts.after) opts.after();
-      else if (location.hash === next) route(); else location.hash = next;
+      else OO.go(next);
     } catch (err) { $('#authErr').textContent = err.message; btn.disabled = false; }
   };
 }
@@ -401,7 +404,7 @@ const LP_SAMPLE = {  // a sample rewrite for the landing page, marked as a sampl
   have: ['React.js', 'TypeScript', 'REST APIs'], missing: ['Jest'],
 };
 
-const ctaFor = p => p?.search ? ['#/jobs', 'See my jobs'] : p?.resume ? ['#/start', 'Finish my search'] : ['#/start', 'Score my resume'];
+const ctaFor = p => p?.search ? ['/my-jobs', 'See my jobs'] : p?.resume ? ['/start', 'Finish my search'] : ['/start', 'Score my resume'];
 
 async function renderLanding() {
   // The page itself lives in landing.js (the 3D story, then the light sections); this hands it what it needs.
@@ -435,15 +438,15 @@ function planCard(p, yes, no = [], tag = '', sub = '') {
     ${free ? '' : `<div class="valid">Pro until <b>${fmtDate(proBase() + p.days * 86400)}</b>${state.me?.pro ? ', added on to your current Pro' : ''}</div>`}
     ${sub ? `<p class="plan-sub">${esc(sub)}</p>` : ''}
     <ul>${yes.map(x => `<li>${esc(x)}</li>`).join('')}${no.map(x => `<li class="no">${esc(x)}</li>`).join('')}</ul>
-    ${free ? (state.me ? `<a class="btn" href="#/jobs">Your jobs</a>` : `<a class="btn" href="#/start">Start free</a>`)
+    ${free ? (state.me ? `<a class="btn" href="/my-jobs">Your jobs</a>` : `<a class="btn" href="/start">Start free</a>`)
            : `<button class="btn ${tag ? 'primary' : ''}" data-plan="${p.id}">${label}</button>`}
   </div>`;
 }
 
 function footerHTML() {
-  return `<footer><div class="wrap"><div><a class="brand" href="#/" style="margin-bottom:8px" aria-label="OfferOrbit home"><svg class="brand-logo" viewBox="0 0 1126.28 150" aria-hidden="true" focusable="false"><use href="#oo-logo"/></svg></a>
+  return `<footer><div class="wrap"><div><a class="brand" href="/" style="margin-bottom:8px" aria-label="OfferOrbit home"><svg class="brand-logo" viewBox="0 0 1126.28 150" aria-hidden="true" focusable="false"><use href="#oo-logo"/></svg></a>
     <div>© ${new Date().getFullYear()} OfferOrbit. Jobs link to their original postings.</div></div>
-    <div><a href="/jobs">Browse jobs</a><a href="#/drives">Drives</a><a href="/legal#terms">Terms</a><a href="/legal#privacy">Privacy</a><a href="/legal#refunds">Refunds</a><a href="/legal#shipping">Delivery</a><a href="/legal#contact">Contact</a></div></div></footer>`;
+    <div><a href="/jobs">Browse jobs</a><a href="/drives">Drives</a><a href="/legal#terms">Terms</a><a href="/legal#privacy">Privacy</a><a href="/legal#refunds">Refunds</a><a href="/legal#shipping">Delivery</a><a href="/legal#contact">Contact</a></div></div></footer>`;
 }
 
 /* ------------------------------------------------------------------ matches */
@@ -499,9 +502,9 @@ async function migrateLocalTracker() {
 const htmlEl = h => { const t = document.createElement('template'); t.innerHTML = h.trim(); return t.content.firstChild; };
 
 /* ------------------------------------------------------------------ the search flow
-   #/start   resume -> roles + experience -> places + work type (each step in the URL, so Back works)
-   #/jobs    every opening found, scored against the resume, with what a rewrite can reach and the AI resume
-   #/resumes and #/resume?id=  the AI resumes someone has had written */
+   /start    resume -> roles + experience -> places + work type (each step in the URL, so Back works)
+   /my-jobs  every opening found, scored against the resume, with what a rewrite can reach and the AI resume
+   /resumes and /resume?id=  the AI resumes someone has had written */
 const WORK = [['remote', 'Remote / work from home'], ['hybrid', 'Hybrid'], ['onsite', 'On-site']];
 const WORK_SHORT = { remote: 'Remote', hybrid: 'Hybrid', onsite: 'On-site' };
 const TOP_CITIES = ['SF Bay Area', 'New York', 'Seattle', 'Austin', 'Boston', 'Los Angeles', 'Washington DC', 'Chicago', 'Denver', 'Atlanta'];
@@ -530,7 +533,7 @@ function stepsNav(step, p) {
   const at = STEPS.findIndex(s => s[0] === step);
   return `<ol class="steps-nav" aria-label="Search setup">${STEPS.map(([k, label], i) => {
     const cls = i < at ? 'done' : i === at ? 'now' : '';
-    const inner = can[k] && i !== at ? `<a href="#/start?step=${k}">${label}</a>` : `<span>${label}</span>`;
+    const inner = can[k] && i !== at ? `<a href="/start?step=${k}">${label}</a>` : `<span>${label}</span>`;
     return `<li class="${cls}"${i === at ? ' aria-current="step"' : ''}>${inner}</li>`; }).join('')}</ol>`;
 }
 
@@ -558,7 +561,7 @@ function stepResume(p, cfg, shell) {
         <label class="btn primary lg">Choose a file<input type="file" accept=".pdf,.docx,.txt" hidden id="file"></label>
         <p class="hint" id="upState" aria-live="polite">No account needed to search. Your resume is only used to find and score jobs for you.</p>
       </div>
-      <p class="hint">No resume yet? <a href="#/builder" data-need-auth="#/builder">Make one in the LaTeX builder</a>.</p>`);
+      <p class="hint">No resume yet? <a href="/builder" data-need-auth="/builder">Make one in the LaTeX builder</a>.</p>`);
     wireUpload($('#drop'), $('#file'), $('#upState'));
     return;
   }
@@ -574,7 +577,7 @@ function stepResume(p, cfg, shell) {
       </dl>
       ${closer ? '<p class="hint read-closer"><span class="spin-inline" aria-hidden="true"></span> Reading it more closely. This updates by itself; you can carry on.</p>' : ''}
     </div>
-    <div class="ob-actions"><a class="btn primary lg" href="#/start?step=role">Choose the jobs you want</a>
+    <div class="ob-actions"><a class="btn primary lg" href="/start?step=role">Choose the jobs you want</a>
       <label class="linkish" style="cursor:pointer">Upload a different file<input type="file" accept=".pdf,.docx,.txt" hidden id="file"></label></div>
     <p class="hint" id="upState" aria-live="polite"></p>`);
   wireUpload(null, $('#file'), $('#upState'));
@@ -596,7 +599,7 @@ function readCloser(file) {
     .finally(() => {
       if (closer !== p) return;  // a newer upload took over
       closer = null;
-      const onCard = /^#\/start(\?step=resume)?$/.test(location.hash) && $('.read-card');
+      const onCard = /^\/start(\?step=resume)?$/.test(OO.here()) && $('.read-card');
       if (onCard && document.activeElement?.id !== 'rdName') renderStart(new URLSearchParams('step=resume'));
     });
 }
@@ -613,7 +616,7 @@ function wireUpload(drop, input, status) {
       state.profile = null; state.results = null;
       if (!store.get('oo.resume', false)) { store.set('oo.resume', true); renderNav(); }
       if (r.ai_pending) readCloser(file); else closer = null;
-      if ((location.hash || '').startsWith('#/start')) { history.replaceState(null, '', '#/start?step=resume'); renderStart(new URLSearchParams('step=resume')); }
+      if (location.pathname === '/start') { history.replaceState(null, '', '/start?step=resume'); renderStart(new URLSearchParams('step=resume')); }
       else { toast('Resume replaced. Rescoring…'); route(); }
     } catch (e) { status.textContent = e.message; drop?.classList.remove('busy'); }
   };
@@ -640,7 +643,7 @@ function stepRole(p, cfg, shell) {
         <select class="input" id="yoe">${exps.map(v => `<option value="${v}" ${v === yoe ? 'selected' : ''}>${expOption(v)}</option>`).join('')}</select>
         <span class="hint">Internships don’t count. Jobs that ask for more are hidden at first, and you can show them.</span></div>
       <p class="err" id="roleErr" role="alert"></p>
-      <div class="ob-actions"><button class="btn primary lg" type="submit" id="toPlace">Choose locations</button><a class="linkish" href="#/start?step=resume">Back</a></div>
+      <div class="ob-actions"><button class="btn primary lg" type="submit" id="toPlace">Choose locations</button><a class="linkish" href="/start?step=resume">Back</a></div>
     </form>`);
   const draw = () => {
     $('#tChips').innerHTML = picked.map((t, i) => `<span class="tchip">${esc(t)}<button type="button" data-rm="${i}" aria-label="Remove ${esc(t)}">×</button></span>`).join('');
@@ -667,7 +670,7 @@ function stepRole(p, cfg, shell) {
     const btn = $('#toPlace'); btn.disabled = true;
     try {
       await api('/api/profile/prefs', { method: 'PUT', json: { titles: picked, yoe: +$('#yoe').value, cities: p.prefs?.cities || [], work: p.prefs?.work || ['remote', 'hybrid', 'onsite'] } });
-      state.profile = null; location.hash = '#/start?step=place';
+      state.profile = null; OO.go('/start?step=place');
     } catch (err) { $('#roleErr').textContent = err.message; btn.disabled = false; }
   };
   draw();
@@ -687,7 +690,7 @@ function stepPlace(p, cfg, shell) {
           <select class="input" id="moreCity"><option value="">Add a city…</option>${more.map(c => `<option>${esc(c)}</option>`).join('')}</select></div>
         <p class="hint" id="cityHint"></p></fieldset>
       <p class="err" id="placeErr" role="alert"></p>
-      <div class="ob-actions"><button class="btn primary lg" type="submit" id="go">Find my jobs</button><a class="linkish" href="#/start?step=role">Back</a></div>
+      <div class="ob-actions"><button class="btn primary lg" type="submit" id="go">Find my jobs</button><a class="linkish" href="/start?step=role">Back</a></div>
     </form>`);
   const draw = () => {
     const onlyRemote = work.size === 1 && work.has('remote');
@@ -730,12 +733,12 @@ async function runSearch(fresh) {
   try {
     state.results = { ...await api('/api/search', { method: 'POST', json: { fresh } }), _fresh: true };
     clearInterval(tick);
-    if (location.hash.startsWith('#/jobs')) renderJobs(new URLSearchParams(location.hash.split('?')[1] || ''));
-    else location.hash = '#/jobs';
+    if (location.pathname === '/my-jobs') renderJobs(new URLSearchParams(location.search));
+    else OO.go('/my-jobs');
   } catch (e) {
     clearInterval(tick);
     view.innerHTML = `<div class="app wrap flow"><h1>The search didn’t finish</h1><p class="sub">${esc(e.message)}</p>
-      <div class="ob-actions"><button class="btn primary" id="retry">Search again</button><a class="linkish" href="#/start?step=place">Change the search</a></div></div>`;
+      <div class="ob-actions"><button class="btn primary" id="retry">Search again</button><a class="linkish" href="/start?step=place">Change the search</a></div></div>`;
     $('#retry').onclick = () => runSearch(fresh);
   }
 }
@@ -770,7 +773,7 @@ async function renderJobs(q) {
   catch (e) { return authFail(e); }
   delete d._fresh;
   if (store.get('oo.resume', false) !== (d.need !== 'resume')) { store.set('oo.resume', d.need !== 'resume'); renderNav(); }
-  if (d.need === 'resume' || d.need === 'prefs') { location.replace('#/start'); return; }
+  if (d.need === 'resume' || d.need === 'prefs') { OO.go('/start', true); return; }
   if (d.need === 'search') return runSearch(false);
   state.results = d;
   const cfg = await loadConfig(), me = state.me, p = d.prefs;
@@ -810,7 +813,7 @@ async function renderJobs(q) {
   view.innerHTML = `<div class="app wrap page-in jobs-page">
     <div class="app-head"><div><h1 id="jobsH1">My jobs</h1>
       <div class="sub">${esc(listWords(p.titles))} · ${esc(placeLine(p))} · ${esc(expShort(p.yoe))} · scored against <b>${esc(d.resume.filename)}</b> · searched ${agoTxt}</div></div>
-      <div class="right"><a class="btn sm" href="#/start?step=role">Edit search</a><button class="btn sm" id="again">Search again</button>
+      <div class="right"><a class="btn sm" href="/start?step=role">Edit search</a><button class="btn sm" id="again">Search again</button>
         <label class="btn sm" style="cursor:pointer" title="PDF, DOCX or TXT">Replace resume<input type="file" accept=".pdf,.docx,.txt" hidden id="reup"></label></div></div>
     <p class="hint" id="upState" aria-live="polite"></p>
     <div class="fbar-wrap">
@@ -859,7 +862,7 @@ async function renderJobs(q) {
     if (F.sort !== 'relevant') u.set('sort', F.sort);
     if (cmp.length) u.set('cmp', cmp.map(encodeURIComponent).join(','));
     if (sel) { u.set('job', sel); u.set('tab', tab); }
-    history.replaceState(null, '', `#/jobs${String(u) ? '?' + u : ''}`);
+    history.replaceState(null, '', `/my-jobs${String(u) ? '?' + u : ''}`);
   };
   const qq = () => $('#q').value.trim().toLowerCase();
   const relevance = j => j.score - Math.min(25, Math.max(0, (j.posted || j.seen ? daysOld(j) : 30) - 14) / 3);
@@ -978,7 +981,7 @@ async function renderJobs(q) {
       : F.saved && !d.jobs.some(j => j.status) ? `<div class="jd-empty">Nothing saved yet. Press <kbd>S</kbd> on a job, or its Save button, to keep it here.<br>
         <div class="ob-actions" style="justify-content:center;margin-top:12px"><button class="btn sm" id="clearF">Show all jobs</button></div></div>`
       : `<div class="jd-empty">No jobs fit these filters.${d.total ? '' : ' Try more titles, more cities or another way of working.'}<br>
-        <div class="ob-actions" style="justify-content:center;margin-top:12px">${d.total ? '<button class="btn sm" id="clearF">Clear filters</button>' : ''}<a class="btn sm" href="#/start?step=role">Edit search</a></div></div>`;
+        <div class="ob-actions" style="justify-content:center;margin-top:12px">${d.total ? '<button class="btn sm" id="clearF">Clear filters</button>' : ''}<a class="btn sm" href="/start?step=role">Edit search</a></div></div>`;
     $('#clearF')?.addEventListener('click', () => { Object.assign(F, { ...F0, sort: F.sort, fits: false }); LISTS.forEach(k => F[k] = []); $('#q').value = ''; changed(); });
     if (!list.some(j => j.key === sel) && !d.jobs.some(j => j.key === sel)) sel = list[0]?.key ?? null;
     select(sel, false);
@@ -1016,7 +1019,7 @@ async function renderJobs(q) {
   }
 
   async function write(j) {
-    if (!state.me) return openAuth('signup', false, { why: 'ai', next: `#/jobs?job=${encodeURIComponent(j.key)}&tab=ai&write=1`, after: () => { state.results = null; renderJobs(new URLSearchParams(`job=${encodeURIComponent(j.key)}&tab=ai&write=1`)); } });
+    if (!state.me) return openAuth('signup', false, { why: 'ai', next: `/my-jobs?job=${encodeURIComponent(j.key)}&tab=ai&write=1`, after: () => { state.results = null; renderJobs(new URLSearchParams(`job=${encodeURIComponent(j.key)}&tab=ai&write=1`)); } });
     const pasted = ($('#jdPaste')?.value || '').trim();
     ai[j.key] = { starting: true }; select(j.key, false, 'ai');
     let r;
@@ -1142,7 +1145,7 @@ async function renderJobs(q) {
     if (act === 'go-ai') return select(sel, false, 'ai');
     if (act === 'continue' && cur?.id) return polish(j, { ...cur, error: '' });
     if (act === 'finish' && cur?.id) return polish(j, { ...cur, error: '' }, true);
-    if (act === 'signup' || act === 'login') return openAuth(act, false, { why: 'ai', next: `#/jobs?job=${encodeURIComponent(j.key)}&tab=ai&write=1`, after: () => { state.results = null; renderJobs(new URLSearchParams(`job=${encodeURIComponent(j.key)}&tab=ai&write=1`)); } });
+    if (act === 'signup' || act === 'login') return openAuth(act, false, { why: 'ai', next: `/my-jobs?job=${encodeURIComponent(j.key)}&tab=ai&write=1`, after: () => { state.results = null; renderJobs(new URLSearchParams(`job=${encodeURIComponent(j.key)}&tab=ai&write=1`)); } });
     if (act === 'buy') return checkout(t.dataset.plan);
     if (act === 'pdf' && cur?.resume) return printResume(cur.resume);
     if (act === 'tex' && cur?.resume) return downloadTeX(cur.resume);
@@ -1179,7 +1182,7 @@ async function renderJobs(q) {
   draw();
   const go = q?.get('write') === '1' && state.me && sel && d.jobs.find(x => x.key === sel);
   if (go) {
-    history.replaceState(null, '', `#/jobs?job=${encodeURIComponent(sel)}&tab=ai`);
+    history.replaceState(null, '', `/my-jobs?job=${encodeURIComponent(sel)}&tab=ai`);
     if (!aiByJob[sel]) write(go); else select(sel, false, 'ai');
   }
   if ((go || q?.get('job')) && sel && innerWidth <= 900) $('#detail').classList.add('open');  // phones: the job's sheet
@@ -1287,7 +1290,7 @@ function aiTabHTML(j, ctx) {
   if (!ctx.me) return `<div class="tool-empty">
       <h4>Create a free account to get this resume</h4>
       <p>We rewrite your resume for <b>${esc(j.title)}</b> at ${esc(j.company)}, check it three more times, and give you a PDF to send. Free accounts get ${ctx.cfg?.limits?.free_ai ?? 1} a day. Your resume and this search come with you.</p>
-      <div class="auth-stack">${ctx.cfg?.google ? googleBtn('Continue with Google', `#/jobs?job=${encodeURIComponent(j.key)}&tab=ai&write=1`) : ''}
+      <div class="auth-stack">${ctx.cfg?.google ? googleBtn('Continue with Google', `/my-jobs?job=${encodeURIComponent(j.key)}&tab=ai&write=1`) : ''}
         <button class="btn ${ctx.cfg?.google ? '' : 'primary'} lg" data-act="signup">Sign up with email</button></div>
       <p class="hint">Have an account? <button class="linkish" data-act="login">Log in</button></p></div>`;
   if (!r || r.start || r.starting) {
@@ -1327,8 +1330,8 @@ function aiProgressHTML(r, busy) {
 function aiUpsell(msg, pro) {
   return `<div class="tool-empty"><p>${esc(msg)}</p>
     ${pro ? '' : `<button class="btn primary" data-act="buy" data-plan="sprint">Get ${state.config?.limits?.pro_ai ?? 25} a day with a pass</button>
-    <p class="hint">Or come back tomorrow for another. <a href="#/billing" class="linkish">See all plans</a></p>
-    <p class="hint"><a href="#/billing?invite=1" class="linkish">Invite a friend</a>: when they buy a plan, you both get ${daysOf(refDays())} of Pro.</p>`}</div>`;
+    <p class="hint">Or come back tomorrow for another. <a href="/billing" class="linkish">See all plans</a></p>
+    <p class="hint"><a href="/billing?invite=1" class="linkish">Invite a friend</a>: when they buy a plan, you both get ${daysOf(refDays())} of Pro.</p>`}</div>`;
 }
 
 function aiDoneHTML(r, j) {
@@ -1340,7 +1343,7 @@ function aiDoneHTML(r, j) {
     <div class="jd-sec"><div class="ai-mini" role="img" aria-label="Preview of your resume for this job"><div class="ai-mini-in">${TeX.page(resumeTeX(r.resume), r.resume.fit)}</div></div>
       ${r.resume.fit ? '' : '<p class="hint" role="status">Fitting it to exactly one page…</p>'}
       <div class="ai-actions"><button class="btn primary" data-act="pdf">Download PDF</button><button class="btn" data-act="tex">Download .tex</button>
-        <a class="btn" href="#/resume?id=${r.id}">Open full page</a><button class="btn ghost" data-act="builder">Edit in the builder</button></div></div>
+        <a class="btn" href="/resume?id=${r.id}">Open full page</a><button class="btn ghost" data-act="builder">Edit in the builder</button></div></div>
     ${r.to_fill_in?.length ? `<div class="jd-sec"><h4>Add these yourself</h4><ul class="plain">${r.to_fill_in.map(f => `<li>${esc(f)}</li>`).join('')}</ul></div>` : ''}
     ${r.changes?.length ? `<div class="jd-sec"><h4>What changed</h4><ul class="plain">${r.changes.map(f => `<li>${esc(f)}</li>`).join('')}</ul>
       ${pairs.length ? `<details class="diff"><summary>Line by line · ${pairs.length}</summary>${pairs.map(([a, b]) => `<div class="dl">${a ? `<del>${esc(a)}</del>` : ''}<ins>${esc(b)}</ins></div>`).join('')}</details>` : ''}</div>` : ''}
@@ -1382,20 +1385,20 @@ async function renderResumes() {
   const u = d.usage;
   view.innerHTML = `<div class="app wrap page-in" style="max-width:920px">
     <div class="app-head"><div><h1>AI resumes</h1><div class="sub">${u.left ? `${u.left} of ${u.limit} left today` : `All ${u.limit} used today`}, resets at midnight. ${u.pro ? '' : `Pro writes ${state.config?.limits?.pro_ai ?? 25} a day.`}</div></div>
-      <div class="right"><a class="btn sm primary" href="#/jobs">Find a job to write one for</a></div></div>
-    ${d.items.length ? `<div class="panel res-list">${d.items.map(x => `<a class="res-row" href="#/resume?id=${x.id}">
+      <div class="right"><a class="btn sm primary" href="/my-jobs">Find a job to write one for</a></div></div>
+    ${d.items.length ? `<div class="panel res-list">${d.items.map(x => `<a class="res-row" href="/resume?id=${x.id}">
         ${logoHTML(x.company)}<span style="min-width:0"><span class="jtitle">${esc(x.title)}</span><span class="jsub">${esc(x.company)} · ${new Date(x.created * 1000).toLocaleDateString('en-US', { day: 'numeric', month: 'short' })}${x.status === 'done' ? '' : ' · not finished'}</span></span>
         <span class="res-score"><b style="color:${tierColor(x.score_before)}">${x.score_before}</b> → <b style="color:${tierColor(x.score_after ?? x.score_before)}">${x.score_after ?? '–'}</b></span></a>`).join('')}</div>`
-      : `<div class="empty-card"><h2>No AI resumes yet</h2><p>Open any job in your results and choose <b>Write my resume for this job</b>. It appears here with its PDF.</p><a class="btn primary" href="#/jobs">See my jobs</a></div>`}
+      : `<div class="empty-card"><h2>No AI resumes yet</h2><p>Open any job in your results and choose <b>Write my resume for this job</b>. It appears here with its PDF.</p><a class="btn primary" href="/my-jobs">See my jobs</a></div>`}
   </div>`;
 }
 
 async function renderResume(q) {
   Scene.setMode('app');
   view.innerHTML = skeleton();
-  let r; try { r = await api(`/api/ai-resume/${encodeURIComponent(q?.get('id') || '')}`); } catch (e) { return e.status === 401 ? authFail(e) : (view.innerHTML = `<div class="app wrap"><div class="empty-card"><h2>That resume isn’t here</h2><p>${esc(e.message)}</p><a class="btn" href="#/resumes">All AI resumes</a></div></div>`); }
+  let r; try { r = await api(`/api/ai-resume/${encodeURIComponent(q?.get('id') || '')}`); } catch (e) { return e.status === 401 ? authFail(e) : (view.innerHTML = `<div class="app wrap"><div class="empty-card"><h2>That resume isn’t here</h2><p>${esc(e.message)}</p><a class="btn" href="/resumes">All AI resumes</a></div></div>`); }
   if (r.status === 'done' && r.resume && !r.resume.fit) { try { r = await fitResume(r); } catch {} }
-  if (!r.resume) { view.innerHTML = `<div class="app wrap"><div class="empty-card"><h2>Still being written</h2><p>Open the job to finish it.</p><a class="btn primary" href="#/jobs?job=${encodeURIComponent(r.job_key)}&tab=ai">Open the job</a></div></div>`; return; }
+  if (!r.resume) { view.innerHTML = `<div class="app wrap"><div class="empty-card"><h2>Still being written</h2><p>Open the job to finish it.</p><a class="btn primary" href="/my-jobs?job=${encodeURIComponent(r.job_key)}&tab=ai">Open the job</a></div></div>`; return; }
   view.innerHTML = `<div class="app wrap page-in res-page">
     <div class="app-head"><div><h1>${esc(r.title)}</h1><div class="sub">${esc(r.company)}${r.location ? ' · ' + esc(r.location) : ''} · score <b>${r.score_before}</b> → <b>${r.score_after}</b>${r.status === 'done' ? '' : ' · not finished'}</div></div>
       <div class="right"><button class="btn sm primary" id="pdf">Download PDF</button><button class="btn sm" id="tex">Download .tex</button><button class="btn sm" id="bld">Edit in the builder</button>
@@ -1408,7 +1411,7 @@ async function renderResume(q) {
         ${r.changes?.length ? `<div class="panel"><h3>What changed</h3><ul class="plain">${r.changes.map(f => `<li>${esc(f)}</li>`).join('')}</ul></div>` : ''}
         ${r.referral ? `<div class="panel"><h3>Referral request</h3><div class="copybox" id="rRef">${esc(r.referral)}</div><button class="btn sm ghost" data-copy="#rRef">Copy</button></div>
           <div class="panel"><h3>Cold email</h3><div class="copybox" id="rMail">${esc(r.email)}</div><button class="btn sm ghost" data-copy="#rMail">Copy</button></div>` : ''}
-        <a class="linkish" href="#/jobs?job=${encodeURIComponent(r.job_key)}&tab=ai">Back to the job</a>
+        <a class="linkish" href="/my-jobs?job=${encodeURIComponent(r.job_key)}&tab=ai">Back to the job</a>
       </div></div></div>`;
   $('#pdf').onclick = () => printResume(r.resume);
   $('#tex').onclick = () => downloadTeX(r.resume);
@@ -1437,13 +1440,13 @@ function toBuilder(R) {
     <p class="m">It replaces what’s in your LaTeX builder now. Your job scores keep using your main resume.</p>
     <div class="ob-actions"><button class="btn primary" id="tbGo">Replace and open the builder</button><button class="btn" data-close>Cancel</button></div>`, false);
   $('#tbGo').onclick = async () => {
-    try { await api('/api/builder', { method: 'PUT', json: { data: R, use_for_matching: false } }); closeModal(); location.hash = '#/builder'; }
+    try { await api('/api/builder', { method: 'PUT', json: { data: R, use_for_matching: false } }); closeModal(); OO.go('/builder'); }
     catch (e) { toast(e.message); }
   };
 }
 
 function authFail(e) {
-  if (e.status === 401) { state.me = null; renderNav(); location.hash = '#/'; openAuth('login'); }
+  if (e.status === 401) { state.me = null; renderNav(); OO.go('/'); openAuth('login'); }
   else view.innerHTML = `<div class="app wrap"><div class="empty">${esc(e.message)}</div></div>`;
 }
 
@@ -1848,7 +1851,7 @@ async function renderBuilder() {
     try {
       const r = await api('/api/builder', { method: 'PUT', json: { data: R, use_for_matching: true, text: $('#sheetInner .tex-body')?.innerText || '' } });
       toast(`Using your LaTeX resume: ${r.skills.length} skills found`);
-      await loadMe(); state.results = null; state.profile = null; location.hash = '#/jobs';
+      await loadMe(); state.results = null; state.profile = null; OO.go('/my-jobs');
     } catch (e) { toast(e.message); }
   };
 
@@ -1889,10 +1892,10 @@ async function renderTracker() {
   view.innerHTML = `<div class="app wrap page-in">
     <div class="app-head"><div><h1>Application <span class="grad-text">tracker</span></h1>
       <div class="sub">${items.length ? `${items.length} ${items.length === 1 ? 'job' : 'jobs'} tracked · ${week} moved forward this week` : 'Track jobs from your matches with “I applied” or the status menu.'}</div></div>
-      <div class="right"><a class="btn sm primary" href="#/jobs">Find more jobs</a></div></div>
+      <div class="right"><a class="btn sm primary" href="/my-jobs">Find more jobs</a></div></div>
     ${items.length ? `<div class="board">${STATUSES.map(([s, t]) => `<section class="col col-${s}"><h3>${t}<i>${by[s].length}</i></h3>
       ${by[s].map(cardHTML).join('') || '<p class="col-empty">Nothing here yet.</p>'}</section>`).join('')}</div>`
-      : `<div class="empty-card"><h2>No applications yet</h2><p>When you apply to a job from your results, tap <b>“I applied”</b>. It shows up here so you can follow up, prepare for interviews and see your progress.</p><a class="btn primary" href="#/jobs">Go to my jobs</a></div>`}
+      : `<div class="empty-card"><h2>No applications yet</h2><p>When you apply to a job from your results, tap <b>“I applied”</b>. It shows up here so you can follow up, prepare for interviews and see your progress.</p><a class="btn primary" href="/my-jobs">Go to my jobs</a></div>`}
   </div>`;
   function cardHTML(i) {
     return `<article class="tcard" data-k="${esc(i.job_key)}">
@@ -1950,7 +1953,7 @@ async function renderDrives() {
         <div class="tc-foot"><a class="btn sm primary" href="${esc(d.url)}" target="_blank" rel="noopener">Official link ↗</a>
           ${me?.admin ? `<button class="btn sm ghost" data-del="${d.id}">Delete</button>` : ''}</div>
       </article>`; }).join('')}</div>`
-      : `<div class="empty-card"><h2>No open drives listed right now</h2><p>New drives are added as companies announce them. Meanwhile, search for openings that fit your resume.</p>${me ? '<a class="btn primary" href="#/jobs">See my jobs</a>' : '<a class="btn primary" href="#/start">Start with my resume</a>'}</div>`}
+      : `<div class="empty-card"><h2>No open drives listed right now</h2><p>New drives are added as companies announce them. Meanwhile, search for openings that fit your resume.</p>${me ? '<a class="btn primary" href="/my-jobs">See my jobs</a>' : '<a class="btn primary" href="/start">Start with my resume</a>'}</div>`}
   </div>`;
   tiltify();
   $('#driveForm')?.addEventListener('submit', async e => {
@@ -1972,7 +1975,7 @@ async function renderFix() {
   try { k = await api('/api/fix'); } catch (e) {
     if (e.status === 401) return authFail(e);
     view.innerHTML = `<div class="app wrap page-in" style="max-width:760px"><div class="empty-card"><h2>${esc(e.message)}</h2>
-      <p>We email you as soon as it’s done, within 48 hours of your payment being confirmed.</p><a class="btn primary" href="#/billing">See my orders</a></div></div>`;
+      <p>We email you as soon as it’s done, within 48 hours of your payment being confirmed.</p><a class="btn primary" href="/billing">See my orders</a></div></div>`;
     return;
   }
   store.set('oo.fixSeen', true);
@@ -2004,7 +2007,7 @@ async function renderFix() {
   view.onclick = e => { const b = e.target.closest('[data-copy]'); if (b) navigator.clipboard?.writeText($(b.dataset.copy).innerText).then(() => toast('Copied'), () => toast('Select the text to copy it')); };
   $('#loadFix')?.addEventListener('click', async () => {
     if (!confirm('Load your Resume Fix into the builder? It replaces your current builder draft, and your matches are re-scored against it.')) return;
-    try { await api('/api/fix/load', { method: 'POST' }); await loadMe(); toast('Loaded. Download it as a PDF from here.'); location.hash = '#/builder'; }
+    try { await api('/api/fix/load', { method: 'POST' }); await loadMe(); toast('Loaded. Download it as a PDF from here.'); OO.go('/builder'); }
     catch (err) { toast(err.message); }
   });
 }
@@ -2037,7 +2040,7 @@ async function renderCompanies(qs) {
 
   let places = [], seq = 0, t, opts = [], at = -1, shown = 0, drawCards = () => {};
   const PAGE = 24;  // ranked by open jobs, so the first screens hold the ones worth seeing; the rest load on request
-  const sync = () => history.replaceState(null, '', `#/companies?q=${encodeURIComponent(S.q)}&loc=${encodeURIComponent(S.loc)}&cat=${encodeURIComponent(S.cat)}`);
+  const sync = () => history.replaceState(null, '', `/companies?q=${encodeURIComponent(S.q)}&loc=${encodeURIComponent(S.loc)}&cat=${encodeURIComponent(S.cat)}`);
   const load = async () => {
     const my = ++seq;
     $('#coGrid').classList.add('loading');
@@ -2145,17 +2148,17 @@ async function openCompany(name, loc) {
 
 /* ------------------------------------------------------------------ login page (email or Google) */
 async function loadConfig() { if (!state.config) state.config = await api('/api/config').catch(() => ({ google: false })); return state.config; }
-const googleBtn = (label, next = '') => `<a class="btn lg google-btn" href="/api/auth/google${next ? '?next=' + encodeURIComponent('/' + next) : ''}"><svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.6 5.4 2.7 13.3l7.9 6.1C12.5 13.6 17.8 9.5 24 9.5z"/><path fill="#4285F4" d="M46.1 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.4c-.5 2.9-2.2 5.3-4.6 6.9l7.4 5.8c4.3-4 6.9-9.9 6.9-17.2z"/><path fill="#FBBC05" d="M10.6 28.6c-.5-1.4-.8-3-.8-4.6s.3-3.2.8-4.6l-7.9-6.1C1 16.6 0 20.2 0 24s1 7.4 2.7 10.7l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.4-5.8c-2.1 1.4-4.8 2.3-8.5 2.3-6.2 0-11.5-4.1-13.4-9.9l-7.9 6.1C6.6 42.6 14.6 48 24 48z"/></svg>${label}</a>`;
+const googleBtn = (label, next = '') => `<a class="btn lg google-btn" href="/api/auth/google${next ? '?next=' + encodeURIComponent(next) : ''}"><svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.6 5.4 2.7 13.3l7.9 6.1C12.5 13.6 17.8 9.5 24 9.5z"/><path fill="#4285F4" d="M46.1 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.4c-.5 2.9-2.2 5.3-4.6 6.9l7.4 5.8c4.3-4 6.9-9.9 6.9-17.2z"/><path fill="#FBBC05" d="M10.6 28.6c-.5-1.4-.8-3-.8-4.6s.3-3.2.8-4.6l-7.9-6.1C1 16.6 0 20.2 0 24s1 7.4 2.7 10.7l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.4-5.8c-2.1 1.4-4.8 2.3-8.5 2.3-6.2 0-11.5-4.1-13.4-9.9l-7.9 6.1C6.6 42.6 14.6 48 24 48z"/></svg>${label}</a>`;
 
 async function renderLogin(q, kind) {
   Scene.setMode('app');
-  if (state.me) { location.hash = '#/jobs'; return; }
+  if (state.me) { OO.go('/my-jobs'); return; }
   const cfg = await loadConfig(), signup = kind === 'signup';
   view.innerHTML = `<div class="app wrap page-in" style="max-width:460px"><div class="panel narrow login-card">
     <h1 class="h-sm">${signup ? 'Create your free account' : 'Log in to OfferOrbit'}</h1>
     <p class="m">${signup ? 'Upload your resume and see jobs that fit your experience.' : 'Your matches, tracker and resume are waiting.'}</p>
     ${q?.get('error') === 'google' ? '<div class="warn" style="margin:0 0 14px">Google sign-in didn’t complete. Try again, or use your email below.</div>' : ''}
-    ${cfg.google ? `${googleBtn('Continue with Google', '#/jobs')}<div class="or"><span>or with email</span></div>` : ''}
+    ${cfg.google ? `${googleBtn('Continue with Google', '/my-jobs')}<div class="or"><span>or with email</span></div>` : ''}
     <form id="lpForm" class="stack-form">
       ${signup ? '<input class="input" name="name" placeholder="Your name" autocomplete="name">' : ''}
       <input class="input" name="email" type="email" placeholder="Email" required autocomplete="email">
@@ -2163,12 +2166,12 @@ async function renderLogin(q, kind) {
       <div class="err" id="lpErr"></div>
       <button class="btn primary lg" type="submit">${signup ? 'Create account' : 'Log in'}</button>
     </form>
-    <div class="alt">${signup ? 'Already have an account? <a href="#/login">Log in</a>' : 'New here? <a href="#/signup">Create an account</a> · <a data-auth="forgot">Forgot password?</a>'}</div>
+    <div class="alt">${signup ? 'Already have an account? <a href="/login">Log in</a>' : 'New here? <a href="/signup">Create an account</a> · <a data-auth="forgot">Forgot password?</a>'}</div>
     ${signup ? '<p class="fine">By signing up you agree to our <a href="/legal#terms" target="_blank">terms</a> and <a href="/legal#privacy" target="_blank">privacy policy</a>.</p>' : ''}
   </div></div>`;
   $('#lpForm').onsubmit = async e => {
     e.preventDefault(); const btn = $('button[type=submit]', e.target); btn.disabled = true; $('#lpErr').textContent = '';
-    try { await api(signup ? '/api/signup' : '/api/login', { method: 'POST', json: Object.fromEntries(new FormData(e.target)) }); await loadMe(); state.profile = null; location.hash = '#/jobs'; }
+    try { await api(signup ? '/api/signup' : '/api/login', { method: 'POST', json: Object.fromEntries(new FormData(e.target)) }); await loadMe(); state.profile = null; OO.go('/my-jobs'); }
     catch (err) { $('#lpErr').textContent = err.message; btn.disabled = false; }
   };
 }
@@ -2183,7 +2186,7 @@ function renderReset(q) {
   $('#rsForm').onsubmit = async e => {
     e.preventDefault(); const btn = $('button', e.target); btn.disabled = true;
     try { await api('/api/password/reset', { method: 'POST', json: { token: q.get('t') || '', password: e.target.password.value } });
-      await loadMe(); toast('Password updated. You’re logged in.'); location.hash = '#/jobs'; }
+      await loadMe(); toast('Password updated. You’re logged in.'); OO.go('/my-jobs'); }
     catch (err) { $('#rsErr').textContent = err.message; btn.disabled = false; }
   };
 }
@@ -2192,8 +2195,8 @@ async function renderVerify(q) {
   Scene.setMode('app');
   view.innerHTML = `<div class="app wrap page-in" style="max-width:460px"><div class="panel narrow" id="vf"><div class="spinner" style="margin:20px auto"></div></div></div>`;
   try { await api('/api/verify', { method: 'POST', json: { token: q.get('t') || '' } }); await loadMe();
-    $('#vf').innerHTML = `<h1 class="h-sm">Email confirmed ✓</h1><p class="m">You’ll now get job alerts (with Pro) and can reset your password by email.</p><a class="btn primary" href="#/jobs">Go to my jobs</a>`; }
-  catch (err) { $('#vf').innerHTML = `<h1 class="h-sm">That link didn’t work</h1><p class="m">${esc(err.message)}</p>${state.me ? '<a class="btn" href="#/settings">Send a new link from Settings</a>' : ''}`; }
+    $('#vf').innerHTML = `<h1 class="h-sm">Email confirmed ✓</h1><p class="m">You’ll now get job alerts (with Pro) and can reset your password by email.</p><a class="btn primary" href="/my-jobs">Go to my jobs</a>`; }
+  catch (err) { $('#vf').innerHTML = `<h1 class="h-sm">That link didn’t work</h1><p class="m">${esc(err.message)}</p>${state.me ? '<a class="btn" href="/settings">Send a new link from Settings</a>' : ''}`; }
 }
 
 /* ------------------------------------------------------------------ billing */
@@ -2241,7 +2244,7 @@ async function renderBilling(q) {
   // Back from Dodo's checkout (/billing/return sends them here), or a pass picked before signing in.
   if (q?.get?.('paid')) confirmPaid(q.get('paid'), q.has('failed'));
   else if (q?.get?.('buy') && state.plans.plans.some(p => p.id === q.get('buy'))) {
-    history.replaceState(null, '', '#/billing');
+    history.replaceState(null, '', '/billing');
     checkout(q.get('buy'));
   }
 }
@@ -2249,7 +2252,7 @@ async function renderBilling(q) {
 /* Dodo sends the buyer back here. The server has usually confirmed the payment already (it looks it up, and Dodo's
    webhook says so too); if not yet, ask every couple of seconds for a minute and a half. */
 async function confirmPaid(orderId, failed) {
-  history.replaceState(null, '', '#/billing');
+  history.replaceState(null, '', '/billing');
   if (failed) {
     openModal(`<h2>The payment didn’t go through</h2><p class="m">Nothing was charged for this pass. Try again, or use another card.</p>
       <button class="btn primary" data-close>OK</button>`);
@@ -2266,25 +2269,25 @@ async function confirmPaid(orderId, failed) {
   if ($('#modal').hidden) return;
   $('#modalCard').innerHTML = `<button class="icon-btn x" data-close aria-label="Close">✕</button><h2>Still waiting on the card company</h2>
     <p class="m">If your payment went through, your pass switches on within a few minutes; refresh this page to check. If it doesn’t, email
-    <a href="mailto:offerorbit.support@gmail.com">offerorbit.support@gmail.com</a> with your order number <b>${esc(orderId)}</b>.</p>
+    ${supportLink()} with your order number <b>${esc(orderId)}</b>.</p>
     <button class="btn primary" data-close>OK</button>`;
 }
 
 /* While passes aren't on sale: note who wants one, so they hear when checkout opens. */
 async function notifyMe(plan) {
-  if (!state.me) return openAuth('signup', false, { why: 'pass', next: `#/billing${plan ? '?buy=' + plan : ''}` });
+  if (!state.me) return openAuth('signup', false, { why: 'pass', next: `/billing${plan ? '?buy=' + plan : ''}` });
   try { await api('/api/billing/notify', { method: 'POST', json: { plan: plan || '' } }); } catch {}
   store.set('oo.notified', true);
   toast(`Thanks. We’ll email ${state.me.email} when passes go on sale.`);
-  if (location.hash.startsWith('#/billing')) renderBilling();
+  if (location.pathname === '/billing') renderBilling();
 }
 
 function ordersHTML(orders) {
   if (!orders.length) return '';
   const line = o => o.status === 'claimed' && o.early ? 'Pro is on while we check your UPI payment. The rest of your plan is added once it’s confirmed, usually within a few hours.'
     : o.status === 'claimed' ? 'Checking your UPI payment. Pro switches on as soon as it’s confirmed, usually within a few hours. We’ll email you.'
-    : o.status === 'rejected' ? 'We couldn’t find this payment. If money left your account, email <a href="mailto:offerorbit.support@gmail.com">offerorbit.support@gmail.com</a> with a screenshot.'
-    : o.delivered && o.has_kit ? 'Delivered ✓ <a href="#/fix">Open your Resume Fix →</a>'
+    : o.status === 'rejected' ? 'We couldn’t find this payment. If money left your account, email ${supportLink()} with a screenshot.'
+    : o.delivered && o.has_kit ? 'Delivered ✓ <a href="/fix">Open your Resume Fix →</a>'
     : o.delivered ? 'Delivered ✓ Check your inbox (and spam) for your rewritten resume.'
     : `In progress. Your rewritten resume arrives by email by ${new Date((o.created + 172800) * 1000).toLocaleDateString('en-US', { weekday: 'short', day: 'numeric', month: 'short' })}.`;
   return `<div class="panel orders"><h3>Your orders</h3>${orders.map(o => `<div class="order-row">
@@ -2343,7 +2346,7 @@ async function afterPayment(plan) {
     ${service ? `<p class="m">Your rewritten resume arrives by email by <b>${new Date(Date.now() + 172800e3).toLocaleDateString('en-US', { weekday: 'short', day: 'numeric', month: 'short' })}</b>, and shows up under Resume Fix here.</p>` : ''}
     <h3 class="perk-h">Unlocked now</h3>
     <ul class="perk-list">${PLAN_FEATURES().map(f => `<li>${esc(f)}</li>`).join('')}</ul>
-    <div class="ob-actions"><a class="btn primary" href="#/jobs" data-close>See my jobs</a><a class="btn" href="#/billing" data-close>Receipt</a></div>`, false);
+    <div class="ob-actions"><a class="btn primary" href="/my-jobs" data-close>See my jobs</a><a class="btn" href="/billing" data-close>Receipt</a></div>`, false);
   party(140);
 }
 
@@ -2362,7 +2365,7 @@ function openReceipt(x) {
     h1{font-size:22px;margin:0 0 4px}.m{color:#5c5a50;margin:0}table{width:100%;border-collapse:collapse;margin:24px 0}
     td{padding:10px 0;border-bottom:1px solid #e6e2d7;vertical-align:top}td:last-child{text-align:right;font-weight:600}
     button{font:inherit;padding:8px 16px;border-radius:8px;border:1px solid #16140f;background:#16140f;color:#fff;cursor:pointer}@media print{button{display:none}}</style></head><body>
-    <h1>OfferOrbit · payment receipt</h1><p class="m">offerorbit.vercel.app · offerorbit.support@gmail.com</p>
+    <h1>OfferOrbit · payment receipt</h1><p class="m">${esc(location.host)} · ${esc(support())}</p>
     <table>${row('Billed to', `${esc(me.name || '')}<br>${esc(me.email)}`)}${row('Receipt no.', esc(x.ref))}${row('Date', fmtDate(x.paid_at))}
       ${row('Plan', esc(x.plan_name))}${row('Validity', `${x.days} days${x.valid_until ? ` · Pro until ${fmtDate(x.valid_until)}` : ''}`)}
       ${row('Paid with', esc(x.method) + (x.utr ? ` · UTR ${esc(x.utr)}` : ''))}${row('Amount', money(x.amount, x.currency))}</table>
@@ -2372,7 +2375,7 @@ function openReceipt(x) {
 }
 
 async function checkout(plan, notes) {
-  if (!state.me) return openAuth('signup', false, { why: 'pass', next: `#/billing?buy=${plan}` });
+  if (!state.me) return openAuth('signup', false, { why: 'pass', next: `/billing?buy=${plan}` });
   await loadPlans();
   if (state.plans.mode === 'disabled' && !couponFor(plan)) return notifyMe(plan);
   const btns = $$(`[data-plan="${plan}"]`);
@@ -2425,13 +2428,13 @@ function renderSettings() {
       <div class="panel"><h3>Your job search</h3><p class="m">${me.prefs?.titles?.length
           ? `${esc(listWords(me.prefs.titles))} · ${esc(placeLine({ titles: me.prefs.titles, cities: me.prefs.cities || [], work: me.prefs.work?.length ? me.prefs.work : ['remote', 'hybrid', 'onsite'] }))}`
           : 'You haven’t searched yet.'}</p>
-        <a class="btn sm" href="#/start?step=role">${me.prefs?.titles?.length ? 'Change the search' : 'Set up my search'}</a></div>
+        <a class="btn sm" href="/start?step=role">${me.prefs?.titles?.length ? 'Change the search' : 'Set up my search'}</a></div>
       <div class="panel plan-panel ${me.pro ? 'is-pro' : ''}"><h3>Your plan · ${me.pro ? '<span class="pro-pill">PRO</span>' : 'Free'}</h3>
         <p class="m">${me.pro ? `Pro until ${new Date(me.pro_until * 1000).toLocaleDateString('en-US', { day: 'numeric', month: 'long', year: 'numeric' })} · ${Math.ceil((me.pro_until - Date.now() / 1000) / 86400)} days left.` : me.pro_until ? `Your Pro ended on ${fmtDate(me.pro_until)}. You’re on the free plan.` : 'You’re on the free plan.'}</p>
         <ul class="entitle">${COMPARE({ ...me.limits, free_matches: state.plans?.limits?.free_matches }).map(([f, a, b]) => {
           const yours = me.pro ? b : a, locked = !me.pro && (a === '–' || a !== b && a !== '✓');
           return `<li class="${a === '–' && !me.pro ? 'off' : ''}"><span>${esc(f)}</span><b>${esc(yours === '✓' ? 'Included' : yours === '–' ? 'Pro only' : yours)}</b>${locked ? '<i class="lock-chip">Pro: ' + esc(b === '✓' ? 'included' : b) + '</i>' : ''}</li>`; }).join('')}</ul>
-        <a class="btn sm ${me.pro ? '' : 'primary'}" href="#/billing">${me.pro ? 'Extend Pro' : 'Upgrade to Pro'}</a></div>
+        <a class="btn sm ${me.pro ? '' : 'primary'}" href="/billing">${me.pro ? 'Extend Pro' : 'Upgrade to Pro'}</a></div>
       ${me.features?.email && !me.verified ? `<div class="panel"><h3>Email</h3><p class="m">Confirm your email to get alerts and reset your password if you forget it.</p><button class="btn sm" id="sendVerify">Send confirmation link</button></div>` : ''}
       <form class="panel" id="pwForm"><h3>Change password</h3>
         <div class="two"><input class="input" type="password" name="current" placeholder="Current password" required autocomplete="current-password">
@@ -2453,7 +2456,7 @@ function renderSettings() {
     catch (err) { $('#pwErr').textContent = err.message; }
   };
   $('#sendVerify')?.addEventListener('click', async e => { e.target.disabled = true; try { await api('/api/verify/send', { method: 'POST' }); toast('Sent. Check your inbox.'); } catch (err) { toast(err.message); e.target.disabled = false; } });
-  $('#logout2').onclick = async () => { await api('/api/logout', { method: 'POST' }); state.me = null; location.hash = '#/'; renderNav(); };
+  $('#logout2').onclick = async () => { await api('/api/logout', { method: 'POST' }); state.me = null; OO.go('/'); renderNav(); };
 }
 
 /* ------------------------------------------------------------------ admin dashboard */
@@ -2464,7 +2467,7 @@ const pct = (a, b) => b ? Math.round(a / b * 1000) / 10 + '%' : '–';
 
 async function renderAdmin(days = 30) {
   Scene.setMode('app');
-  if (!state.me?.admin) { location.hash = '#/jobs'; return; }
+  if (!state.me?.admin) { OO.go('/my-jobs'); return; }
   view.innerHTML = skeleton();
   let d, q;
   try { [d, q] = await Promise.all([api('/api/admin/stats?days=' + days), api('/api/admin/orders')]); } catch (e) { return authFail(e); }
@@ -2571,7 +2574,7 @@ async function renderAdmin(days = 30) {
   clearInterval(adminWatch);
   const seen = q.orders.map(o => o.order_id + o.status).join();
   adminWatch = setInterval(async () => {
-    if (!location.hash.startsWith('#/admin')) return clearInterval(adminWatch);
+    if (location.pathname !== '/admin') return clearInterval(adminWatch);
     if (document.hidden || !$('#modal').hidden || document.activeElement?.closest('form')) return;
     const now = await api('/api/admin/orders').catch(() => null);
     if (now && now.orders.map(o => o.order_id + o.status).join() !== seen) {
@@ -2698,16 +2701,16 @@ function barChart(el, series, key, fmt) {
 }
 
 /* ------------------------------------------------------------------ router */
-const PRIVATE = { '#/tracker': renderTracker, '#/builder': renderBuilder, '#/billing': renderBilling, '#/settings': renderSettings,
-                  '#/admin': () => renderAdmin(), '#/fix': renderFix, '#/resumes': renderResumes, '#/resume': renderResume };
-const PUBLIC = { '#/drives': renderDrives, '#/reset': renderReset, '#/verify': renderVerify, '#/companies': renderCompanies,
-                 '#/login': q => renderLogin(q, 'login'), '#/signup': q => renderLogin(q, 'signup'),
-                 '#/start': renderStart, '#/jobs': renderJobs };
+const PRIVATE = { '/tracker': renderTracker, '/builder': renderBuilder, '/billing': renderBilling, '/settings': renderSettings,
+                  '/admin': () => renderAdmin(), '/fix': renderFix, '/resumes': renderResumes, '/resume': renderResume };
+const PUBLIC = { '/drives': renderDrives, '/reset': renderReset, '/verify': renderVerify, '/companies': renderCompanies,
+                 '/login': q => renderLogin(q, 'login'), '/signup': q => renderLogin(q, 'signup'),
+                 '/start': renderStart, '/my-jobs': renderJobs };
 // Each screen names itself in the tab, the history list and bookmarks.
-const TITLES = { '#/jobs': 'My jobs', '#/start': 'Upload your resume', '#/companies': 'Companies', '#/drives': 'Campus drives',
-                 '#/tracker': 'Tracker', '#/builder': 'Resume builder', '#/billing': 'Billing', '#/settings': 'Settings',
-                 '#/admin': 'Dashboard', '#/fix': 'Resume Fix', '#/resumes': 'AI resumes', '#/resume': 'AI resume',
-                 '#/login': 'Log in', '#/signup': 'Create an account', '#/reset': 'Choose a new password', '#/verify': 'Confirm your email' };
+const TITLES = { '/my-jobs': 'My jobs', '/start': 'Upload your resume', '/companies': 'Companies', '/drives': 'Campus drives',
+                 '/tracker': 'Tracker', '/builder': 'Resume builder', '/billing': 'Billing', '/settings': 'Settings',
+                 '/admin': 'Dashboard', '/fix': 'Resume Fix', '/resumes': 'AI resumes', '/resume': 'AI resume',
+                 '/login': 'Log in', '/signup': 'Create an account', '/reset': 'Choose a new password', '/verify': 'Confirm your email' };
 const HOME_TITLE = document.title;
 // A page change: the bar along the top runs until the new page has drawn, and the stars rush past once.
 const routeBar = $('#routeBar');
@@ -2719,7 +2722,7 @@ function barStart() {
 function barDone() { routeBar.classList.replace('go', 'done'); barT = setTimeout(() => routeBar.classList.remove('done'), 600); }
 
 async function route() {
-  const h = location.hash || '#/';
+  const h = OO.here();
   const [path] = h.split('?');
   const base = path.split('#').slice(0, 2).join('#');
   const changed = lastBase !== null && base !== lastBase;
@@ -2737,28 +2740,28 @@ async function routeTo(h) {
   view.onkeydown = view.onchange = view.onfocusout = view.onclick = null;  // page-level handlers belong to the page being left
   pageKeys = null;
   $('#detail')?.classList.remove('open');
-  if (base === '#/matches') { location.replace('#/jobs'); return; }  // the old results page
+  if (base === '/matches') { OO.go('/my-jobs', true); return; }  // the old results page
   if (PUBLIC[base] || PRIVATE[base]) { stopLandingFX(); stopLandingFX = () => {}; }
   if (PUBLIC[base]) { scrollTo(0, 0); return PUBLIC[base](new URLSearchParams(qs)); }
   if (PRIVATE[base]) {
-    if (!state.me) { location.hash = '#/'; openAuth('login', false, { next: h }); return; }
+    if (!state.me) { OO.go('/'); openAuth('login', false, { next: h }); return; }
     scrollTo(0, 0); return PRIVATE[base](new URLSearchParams(qs));
   }
   if (!$('.lx')) await renderLanding();
-  const anchor = path.slice(2).startsWith('#') ? path.slice(3) : '';
-  if (anchor) $('#' + anchor)?.scrollIntoView({ behavior: 'smooth' }); else if (h === '#/') scrollTo({ top: 0, behavior: 'smooth' });
+  const anchor = path.startsWith('/#') ? path.slice(2) : '';
+  if (anchor) $('#' + CSS.escape(anchor))?.scrollIntoView({ behavior: 'smooth' }); else if (path === '/') scrollTo({ top: 0, behavior: 'smooth' });
 }
-addEventListener('hashchange', route);
+addEventListener('oo:route', route);
 
 (async () => {
   // A visitor who isn't signed in sees the landing page straight away; the account check runs alongside it.
-  const h = location.hash || '#/', early = (h === '#/' || h.startsWith('#/#')) && !store.get('oo.in', false);
+  const early = location.pathname === '/' && !store.get('oo.in', false);
   const ready = Promise.all([loadMe(), loadConfig()]);
   if (early) route();
   await ready;
   if ((state.me?.orders || []).some(o => o.status === 'claimed')) watchPayments();
   inviteArrived();
-  if (state.me && (!location.hash || location.hash === '#/')) location.hash = '#/jobs';
+  if (state.me && location.pathname === '/' && !location.hash) OO.go('/my-jobs', true);
   else if (!early) route();
 })();
 })();

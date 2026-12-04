@@ -1,10 +1,18 @@
 """Build h1b_data.py: each company's approved H-1B petitions, from USCIS's public H-1B Employer Data Hub.
 
-    python tools/h1b_build.py <folder with h1b_datahubexport-YYYY.csv files> [--review]
+    python tools/h1b_build.py <folder with one CSV per fiscal year, the year in its name> [--review] [--partial YYYY]
 
-Source: https://www.uscis.gov/archive/h-1b-employer-data-hub-files (one CSV per fiscal year; FY2023 is the newest the
-archive publishes as a file). Columns used: Employer, Initial Approval (new H-1B employment, the number that matters to
-someone being hired), Continuing Approval (extensions and transfers), and the two denial columns.
+Source: USCIS's H-1B Employer Data Hub (https://www.uscis.gov/tools/reports-and-studies/h-1b-employer-data-hub), FY2009
+to the latest finished fiscal year. Each year's full crosstab downloads as CSV from its "H1B Public" sheet (note the
+three spaces USCIS puts after "Fiscal Year"; the year goes in the URL):
+
+    curl -L -o hub-2026.csv "https://bigdataanalyticspub-sb.uscis.dhs.gov/views/H1BEmployerDataHub-Final/H1BPublic.csv?Fiscal%20Year%20%20%20=2026"
+
+That file is long: one row per employer, place and measure. "New Employment" approvals and denials are the new H-1B
+hires, the number that matters to someone being hired; every other approval (continuation, change with the same or a
+new employer, amended, concurrent) counts as an extension or transfer. The older archive files
+(https://www.uscis.gov/archive/h-1b-employer-data-hub-files: Initial and Continuing Approval columns, to FY2023) still
+read the same way. --partial YYYY leaves out a year whose file isn't a whole year yet.
 
 Matching a company to USCIS's legal names is the risky part: a wrong match would put a false number on screen. Rules:
   1. exact match after normalizing (case, punctuation, legal suffixes such as INC, LLC, CORP);
@@ -18,6 +26,7 @@ import re
 import sqlite3
 import sys
 from collections import defaultdict
+from functools import lru_cache
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -56,6 +65,25 @@ ALIASES = {
     "Cadence": ["CADENCE DESIGN SYSTEMS"], "Citi": ["CITIBANK", "CITIGROUP TECHNOLOGY", "CITIGROUP GLOBAL MARKETS"],
     "Continental": ["CONTINENTAL AUTOMOTIVE SYSTEMS"],
     "Adobe": ["=ADOBE", "ADOBE SYSTEMS"], "Cohere": ["COHERE US"], "Peloton": ["PELOTON INTERACTIVE"], "Tempo": [],
+    # checked against the FY2024-25 hub (2026-12-04): the main petitioner, and not the namesakes the plain rule finds
+    "State Street": ["STATE STREET BANK AND TRUST"], "SoFi": ["SOCIAL FINANCE", "SOFI BANK"],
+    "Bosch": ["ROBERT BOSCH", "BOSCH"], "Harness": ["=HARNESS"], "Writer": ["=WRITER"],
+    "Sanity": [],  # Sanity (the CMS) files under no name we can tell apart; SANITY SOLUTIONS is another firm
+    # FY2026 refresh: PERSONA AI, OUTREACH MEDIA SOLUTIONS, HEX INC DBA HEXTRONICS, ATTENTIVE INC and THE CITADEL (the
+    # college) are namesakes; FIN INNOVATIONS can't be tied to any Fin we list
+    "Persona": ["PERSONA IDENTITIES"], "Outreach": ["=OUTREACH"], "Hex": ["HEX TECHNOLOGIES"], "Fin": [],
+    "Attentive": ["ATTENTIVE MOBILE"],
+    "Citadel": ["CITADEL AMERICAS SERVICES", "CITADEL ENTERPRISE AMERICAS SERVICES", "CITADEL SECURITIES AMERICAS"],
+    # companies that file under a different legal name (checked against the FY2022-26 hub, 2026-12-04)
+    "Robinhood": ["ROBINHOOD MARKETS"], "Instacart": ["MAPLEBEAR"], "Cursor": ["ANYSPHERE"], "Sentry": ["FUNCTIONAL SOFTWARE"],
+    "HackerRank": ["INTERVIEWSTREET"], "Gopuff": ["GOBRANDS"], "EarnIn": ["ACTIVEHOURS"], "1Password": ["AGILEBITS"],
+    "Carta": ["ESHARES"], "Elastic": ["ELASTICSEARCH"], "Elevenlabs": ["ELEVEN LABS"], "Together AI": ["TOGETHER COMPUTER"],
+    "CircleCI": ["CIRCLE INTERNET SERVICES"], "NielsenIQ": ["NIELSEN CONSUMER"], "Observe.AI": ["OBSERVEAI"],
+    "Sardine": ["SARDINEAI"], "Motional": ["MOTIONAL AD"], "Acorns": ["ACORNS GROW"], "Faire": ["FAIRE WHOLESALE"],
+    "BlackRock": ["BLACKROCK"], "Marvell": ["MARVELL SEMICONDUCTOR"], "FIS": ["FIS MANAGEMENT SERVICES"], "HP": ["=HP"],
+    "Lowe's": ["LOWES COMPANIES", "LOWE S COMPANIES"], "Warner Bros. Discovery": ["WARNER BROS"],
+    "Oscar Health": ["OSCAR INSURANCE", "OSCAR HEALTH"], "Ro": ["ROMAN HEALTH VENTURES"], "ŌURA": ["OURARING"],
+    "Cresta": ["CRESTA INTELLIGENCE"],
     "Amazon": ["AMAZON COM SERVICES", "AMAZON WEB SERVICES", "AMAZON DEVELOPMENT CENTER", "AMAZON DATA SERVICES",
                "AMAZON TECHNOLOGIES", "AMAZON COM", "AMAZON FULFILLMENT", "AMAZON ADVERTISING", "AMAZON PAYMENTS"],
     "Apple": ["=APPLE"],
@@ -97,9 +125,13 @@ EXCLUDE = {"TARGET": {"TARGET MEDIA", "TARGET HOSPITALITY", "TARGET LOGISTICS"},
            "SNAP": {"SNAP ON", "SNAP FINANCE", "SNAP KITCHEN"}, "ORACLE": set()}
 
 
+@lru_cache(maxsize=None)  # the same employer appears on many rows of every file
 def norm(name: str) -> str:
     s = re.sub(r"&", " AND ", (name or "").upper())
     s = re.sub(r"[^A-Z0-9]+", " ", s).strip()
+    # "ANTHROPIC PBC DBA ANTHROPIC INC", "BOEING DIGITAL SOLUTIONS INC D B A JEPPESEN": the legal name is the part before
+    # the trade name
+    s = re.split(r"\b(?:DBA|D B A)\b", s)[0].strip()
     words = s.split()
     while words and words[-1] in SUFFIX:
         words.pop()
@@ -170,18 +202,32 @@ def build(folder: Path, review: bool):
                 if not n:
                     continue
                 v = emp[n][y]
+                if "Measure Names" in r:  # the hub's crosstab: one measure per row
+                    m = r["Measure Names"] or ""
+                    i = (0 if m.startswith("New Employment") else 2) + (1 if m.endswith("Denial") else 0)
+                    if m.endswith(("Approval", "Denial")):
+                        try:
+                            v[i] += int(str(r.get("Measure Values") or "0").replace(",", "") or 0)
+                        except ValueError:
+                            pass
+                    continue
                 for i, col in enumerate(("Initial Approval", "Initial Denial", "Continuing Approval", "Continuing Denial")):
                     try:
                         v[i] += int(str(r.get(col, "0")).replace(",", "") or 0)
                     except ValueError:
                         pass
         totals[y] = sum(v[y][0] for v in emp.values() if y in v)
-    # a file published part-way through a fiscal year (FY2023's has about a quarter of a year's approvals) would make
-    # every company look as if it stopped sponsoring: keep only years with at least half the best year's approvals
+    # A file published part-way through a fiscal year would make every company look as if it had stopped sponsoring,
+    # so a year that isn't whole yet is named with --partial and left out. A whole year can still be low (a download that
+    # missed its filter, which once came back with half a year): it is flagged here for a person to check against
+    # USCIS's note on the hub page, never dropped by a guess.
     best = max(totals.values())
+    partial = {int(a) for a in sys.argv[sys.argv.index("--partial") + 1:][:1]} if "--partial" in sys.argv else set()
     for y in sorted(totals):
-        if totals[y] < best / 2:
-            print(f"skipping FY{y}: {totals[y]:,} new approvals against {best:,} in a full year (a partial file)")
+        print(f"FY{y}: {totals[y]:,} new approvals" + ("  (left out: --partial)" if y in partial else
+                                                        "  (under half the best year: check it is a whole year)"
+                                                        if totals[y] < best / 2 else ""))
+        if y in partial:
             del years[y]
             for v in emp.values():
                 v.pop(y, None)

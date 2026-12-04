@@ -24,7 +24,7 @@ score). Every post, page and link should push there. Revenue follows once checko
 > H-1Bs USCIS approved for that company last year. Then it scores every job against your resume.
 
 In a test search of 400 entry-level jobs, **1** posting said it sponsors; **336** were at companies with new H-1B approvals
-on record. That gap is the pitch. Always say where the number comes from (USCIS Employer Data Hub, fiscal 2022) and that
+on record. That gap is the pitch. Always say where the number comes from (USCIS Employer Data Hub, fiscal 2026, the latest full year) and that
 it's history, not a promise. That honesty is the difference from tools that guess.
 
 ## Competitors (check prices before quoting them)
@@ -71,7 +71,7 @@ and shows per channel how many added a resume, made an account, wrote an AI resu
 **Reddit (r/f1visa, r/csMajors)**
 > **Title:** I matched USCIS H-1B approval data to 400 open new grad jobs. 1 posting says it sponsors; 336 are at companies that did last year.
 >
-> Most postings don't mention sponsorship at all, so I pulled USCIS's public Employer Data Hub (fiscal 2022 is the
+> Most postings don't mention sponsorship at all, so I pulled USCIS's public Employer Data Hub (fiscal 2026 is the
 > latest full year) and matched it to the employers' own career pages. List of 175 companies with their counts and
 > open jobs: [link]/h1b?utm_source=reddit_f1visa
 >
@@ -108,7 +108,9 @@ and shows per channel how many added a resume, made an account, wrote an AI resu
 ## Data upkeep
 
 - H-1B data: `python tools/h1b_build.py <folder of USCIS CSVs> --review`, then read the matches before committing
-  `h1b_data.py`. USCIS's archive CSVs stop at FY2023, which is partial, so the build skips it. Newer years are only in the
-  Data Hub's Tableau view; refresh when USCIS publishes a full-year file.
+  `h1b_data.py`. Each year's file downloads from the Data Hub's "H1B Public" sheet as CSV (the command is in the
+  script's docstring). USCIS adds a quarter at a time; refresh each October, when the fiscal year just ended is whole,
+  and pass `--partial YYYY` for any year that isn't. The numbers in the drafts above came from the FY2022 data: rerun
+  the 400-job test before posting them.
 - New companies: add them to `config.json`, then rerun the build so their H-1B record is matched (check the review list
   for false matches: generic names need an alias in `ALIASES`).
