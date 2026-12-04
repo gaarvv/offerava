@@ -1,109 +1,114 @@
-# OfferOrbit growth playbook
+# OfferOrbit growth playbook (US)
 
-Goal for the first 30 days: **500 visitors → 100 signups → 5 paying users.** Revenue comes later;
-right now every channel should push people to *upload a resume*, because that's when the product clicks.
+Rewritten 2026-12-04 for the US product. The India playbook (UPI, Telegram digest, college WhatsApp groups) is in git history.
 
-## Where you stand vs. competitors (Oct 2026)
+**Who it's for first:** international students and new grads on F-1/OPT looking for entry-level software jobs in the US.
+They have the sharpest pain (most postings say nothing about sponsorship, and sorting it out by hand takes hours),
+they gather in a few findable places, and they pay for job-search tools. US citizens are the second audience, through
+the same SEO pages.
 
-| Product | What it does | Price |
+**The one number for the first 30 days:** people who *add a resume*. That is when the product clicks (every job gets a
+score). Every post, page and link should push there. Revenue follows once checkout is on (see "Blockers").
+
+## Blockers before spending any effort on traffic
+
+1. **Checkout is off.** Dodo Payments needs the sign-up finished and its keys + product ids on Vercel
+   (`DODO_PAYMENTS_API_KEY`, `DODO_PAYMENTS_WEBHOOK_KEY`, `DODO_PRODUCTS`). Until then every "Get a pass" click is lost.
+2. **No domain, so no email.** Resend can't send from a vercel.app address: no welcome, no "your pass ends" or
+   win-back emails. Buy the domain, verify it in Resend, set `SITE_URL` to it (sitemap and share links use it).
+3. **Search Console.** On the domain, submit `/sitemap.xml` (about 200 URLs: job lists, visa lists, 175 H-1B company pages).
+
+## What we say (the wedge)
+
+> Most job postings never say whether they sponsor. OfferOrbit shows you both: what the posting says, and how many new
+> H-1Bs USCIS approved for that company last year. Then it scores every job against your resume.
+
+In a test search of 400 entry-level jobs, **1** posting said it sponsors; **336** were at companies with new H-1B approvals
+on record. That gap is the pitch. Always say where the number comes from (USCIS Employer Data Hub, fiscal 2022) and that
+it's history, not a promise. That honesty is the difference from tools that guess.
+
+## Competitors (check prices before quoting them)
+
+| Product | What it does | Price (Oct 2026) |
 |---|---|---|
-| Jobright.ai | AI job matching + resume tailoring (US-focused) | ~$20–40/mo |
+| Jobright.ai | AI job matching + resume tailoring, H-1B filters | ~$20–40/mo |
 | Teal | Resume builder + job tracker | $29 / 30 days |
-| Careerflow | Resume, LinkedIn optimizer, tracker | paid tiers, limited free |
-| CV Prime / ResumeGyani (India) | Resume builder + ATS check | ₹249/mo, ₹299/7 days–₹1,499/yr |
-| AutoApplyMax (India) | Resumes + Naukri/LinkedIn autofill | ₹579/mo |
-| **OfferOrbit** | Job matching **and** resume builder, INR + UPI | **₹199/mo, ₹1,499/yr** |
+| Careerflow | Resume, LinkedIn optimizer, tracker | paid tiers |
+| H1BGrader / MyVisaJobs | H-1B filing data, no matching | free, ad-funded |
+| **OfferOrbit** | Matching + sponsorship from both sources + AI resumes | **$12 / 2 weeks, $19 / 30 days, $39 / 3 months**, no renewal |
 
-**Your edge:** Indian tools are resume builders; the matching tools are US-priced. OfferOrbit is the
-only one doing *fresh jobs ranked against your resume* at an Indian-student price. Say that in every post.
+**Edge:** passes that don't renew (people in an active search hate subscriptions), and sponsorship shown from two
+labelled sources instead of one guess.
 
-**Their playbook to borrow (patterns, not content):** a generous free tier with a visible paywall
-(Jobright), weekly/short plans for active searchers (Teal, ResumeGyani), and ATS-score hooks
-(everyone). Don't copy their designs or text; that's both a legal risk and a credibility killer.
+## Channels, in order
 
-## Channels, in order of effort vs. payoff
+1. **SEO, compounding (live).** Pages built from our own data, refreshed daily:
+   - `/h1b`: which tech companies sponsor, with open entry-level jobs beside each.
+   - `/h1b/<company>`: "Does Stripe sponsor H-1B visas?" (175 pages, FAQ markup for rich results).
+   - `/jobs/visa-sponsorship-jobs` and `/jobs/visa-sponsorship-jobs-<city>` (8 metros).
+   - `/jobs/new-grad-software-jobs`, city and skill pages.
+   Next to add once these are indexed: "<company> new grad jobs" pages and H-1B pages per city.
+   Watch them in the dashboard → SEO pages, and in Search Console.
+2. **Reddit (week 1).** r/f1visa, r/OPT, r/csMajors, r/cscareerquestions, r/internationalstudents. Read each
+   sub's self-promotion rules first. The post that works there is useful on its own: "I pulled USCIS H-1B data for
+   175 tech companies and matched it to their open new grad jobs. Here's the list" linking `/h1b`, then answer every
+   comment. One sub per day at most. Tag: `?utm_source=reddit_f1visa` (one tag per sub).
+3. **University international-student channels (week 1–2).** International student offices, CS department
+   newsletters, ISSS WhatsApp/Discord groups, Indian/Chinese student associations. Offer a coupon per school
+   (dashboard → Coupon codes, e.g. `ASU20`) so the Channels table shows which school converts.
+4. **LinkedIn (ongoing).** Your own posts, built in public: one number from the data each week ("SpaceX has 33
+   entry-level jobs open; every one asks for citizenship"). Pin the link in a comment. `?utm_source=linkedin`.
+5. **Short video (when the 9:16 cut is done).** The trailer for TikTok, Reels and Shorts; then 15 s clips of one
+   number each. `?utm_source=tiktok` etc. in the bio link.
+6. **Product Hunt / Hacker News (after 50 resumes and a few quotes).** Show HN works best with the data angle.
 
-1. **Your own LinkedIn (day 1).** You're a 2026 grad: your network *is* the target market.
-   Post the build story + a screenshot of your own match results. Pin a comment with the link.
-2. **Telegram channel (day 1, then automatic).** Create `@offerorbit_jobs`, make a bot with
-   @BotFather, add it as channel admin, set `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID`. The server
-   posts 10 fresh entry-level jobs every morning at 9:30 IST with a link back. Share the channel in
-   college / placement WhatsApp groups. Job channels grow on their own once they're useful.
-3. **College groups (week 1).** Chandigarh University batch groups, placement cell, juniors.
-   Offer the first 50 users from your college a free month (give them Pro manually from the DB, or
-   ask me to add coupon codes).
-4. **Reddit (week 1–2).** r/developersIndia allows showcase posts on specific days. Read the rules
-   first, post once, answer every comment. Never spam multiple subs the same day.
-5. **Peerlist + Product Hunt (week 2).** Peerlist's audience is Indian devs; launch there first,
-   Product Hunt after you have 20+ users and a few testimonials.
-6. **SEO (compounding).** `/jobs/react-developer-jobs`, `/jobs/software-jobs-bengaluru` etc. are
-   already live and listed in `/sitemap.xml`. Submit the sitemap in Google Search Console on
-   launch day. These pages update every few hours, which Google likes.
-
-**Always tag links** so the dashboard shows what worked:
-`https://yourdomain/?utm_source=linkedin`, `?utm_source=reddit`, `?utm_source=whatsapp_cu`, …
+**Tag every link.** The dashboard credits each person to their first visit's `utm_source` (else the referring site),
+and shows per channel how many added a resume, made an account, wrote an AI resume and paid. Untagged links land in
+"direct" and teach you nothing.
 
 ## Ready-to-post copy
 
+**Reddit (r/f1visa, r/csMajors)**
+> **Title:** I matched USCIS H-1B approval data to 400 open new grad jobs. 1 posting says it sponsors; 336 are at companies that did last year.
+>
+> Most postings don't mention sponsorship at all, so I pulled USCIS's public Employer Data Hub (fiscal 2022 is the
+> latest full year) and matched it to the employers' own career pages. List of 175 companies with their counts and
+> open jobs: [link]/h1b?utm_source=reddit_f1visa
+>
+> Caveats: it's history, not a promise for one job, and counts only cover the legal names I could match. What would
+> make this more useful to you?
+
 **LinkedIn**
-> I got tired of scrolling 200 job posts to find 5 I actually qualified for, so I built a tool for it.
+> Most new grad job postings never say whether they sponsor a visa. I checked 400: one did.
 >
-> OfferOrbit reads your resume, pulls fresh openings from company career pages every few hours,
-> and scores every job 0–100 on your actual skills, the experience it asks for, and how new it is.
-> It also tells you which skills each job wants that your resume is missing.
+> So OfferOrbit now shows two things side by side: what the posting says, and how many new H-1Bs USCIS approved for
+> the company last year. Then it scores every job against your resume and rewrites it for the ones you pick.
 >
-> Built with FastAPI, three.js and a lot of regex. Free for your top matches.
-> Try it with your resume 👇 (link in comments)
->
-> #freshers #placements #softwareengineering #jobsearch
+> Free to try, no account needed. Link in comments.
 
-**WhatsApp / Telegram groups**
-> Made a free tool for our batch: upload your resume → it shows fresh SDE/full-stack/AI jobs ranked by
-> how well you fit, plus which skills you're missing. New jobs every few hours. [link]?utm_source=whatsapp
+**Student group message**
+> Built a free tool for international students: upload your resume and it shows new grad software jobs ranked by fit,
+> with each company's H-1B record from USCIS next to it. [link]?code=SCHOOL20&utm_source=school_name
 
-**Reddit (r/developersIndia showcase)**
-> **I built a job matcher for freshers that scores jobs against your resume [feedback wanted]**
-> Body: what it does in 3 lines, how scoring works (skills/role/experience/freshness), what's free,
-> one screenshot, and a direct question: "what would make you trust the score?"
+## Pricing tactics
 
-## Pricing tactics for launch
+- Free stays useful: every job, every score, every filter, one AI resume a day. The pass is for more AI resumes.
+- The 3-month Season pass is the anchor (OPT clocks and recruiting seasons are about 3 months).
+- Launch code: 30% off for the first 100 buyers, with a real end date. Per-school codes for attribution.
+- If the dashboard shows checkouts started and not finished, add a cheaper one-week pass before cutting prices.
 
-- Keep Free genuinely useful (top 5 matches + skill gaps). The paywall is the *rest* of the list.
-- Launch offer: first 100 buyers get the 3-month plan at ₹299. Scarcity + a real deadline.
-- Add a 7-day plan (₹99) later if you see people starting checkout and not paying: students
-  in an active search prefer short plans (Teal and ResumeGyani both sell them).
+## Weekly ritual (30 minutes)
 
-## Taking money before Razorpay is live
+1. Dashboard → **Conversion funnel**: find the step with the biggest drop. (It counts people, not clicks; a guest
+   who uploads and signs up later counts once.)
+2. Dashboard → **Channels**: which source brought people who *added a resume*, not just visitors. Do more of that one.
+3. Watch 10 Microsoft Clarity recordings (`CLARITY_ID`) of people at the drop step.
+4. Fix that one thing, post once in the best channel. Repeat.
 
-- Set `UPI_ID` (and `ADMIN_EMAILS`) on Vercel. Checkout then shows a UPI QR; buyers enter their UTR.
-- Pay ₹1 to yourself through the flow from a second phone before announcing it. Some UPI apps refuse
-  amount-prefilled links to personal UPI IDs; the QR and the plain UPI ID are the fallbacks.
-- Twice a day, open `/#/admin` → **Needs you**. Match each UTR in your bank app, then Approve or Not received.
-- **Resume Fix** orders sit in the same queue. Click **Prepare delivery**: it picks 15 open jobs for them,
-  drafts referral messages and rewrites the resume (automatically with `ANTHROPIC_API_KEY`; otherwise copy the
-  prompt into any chat assistant and paste its JSON reply back). Read it, add a personal note, click
-  **Deliver**: they get an email and a page at `/#/fix` that loads the rewrite into the builder for a PDF.
-  Deliver within 48 hours. `RESUME_FIX_MAX_OPEN` caps how many you take on at once.
-- **Coupon codes** (dashboard → Coupon codes): e.g. `CU50`, 50% off, 50 uses, 7 days. "Copy link" gives
-  `/?code=CU50&utm_source=code_cu50`; anyone opening it sees the discounted prices, and the Campaigns table
-  shows how many came from it. A 100% code unlocks without payment (works even before payments are on),
-  so cap its uses. Each person can use a code once.
-- College offer: "Give someone Pro" on the dashboard grants N days to any account email, logged as ₹0.
-- **Follow-up emails go out by themselves** with each daily refresh (needs `RESEND_API_KEY`): a nudge to
-  anyone who started checkout 2h+ ago and didn't pay, a reminder 2 days before Pro ends, and a win-back
-  right after it ends. Each at most once per person per window.
-- The number that matters: the **First 50 uploaders who paid** tile. 0 of 50 means change the offer, not the traffic.
+## Data upkeep
 
-## Monitoring (what to check, how often)
-
-| Question | Where |
-|---|---|
-| How many visitors, signups, sales today? | `yourdomain/#/admin` (set `ADMIN_EMAILS`) |
-| Which post/channel brought people? | Dashboard → Campaigns + Referrers |
-| Where do people drop off? | Dashboard → Conversion funnel |
-| What are users actually doing on the page? | Microsoft Clarity recordings + heatmaps (free, set `CLARITY_ID`) |
-| Payments, refunds, settlements | Razorpay dashboard |
-| Is Google indexing the job pages? | Google Search Console (free) |
-
-**Weekly ritual (30 min):** read the funnel, watch 10 Clarity recordings of people who signed up but
-didn't upload a resume, fix the biggest drop, post once in the best channel. Repeat.
+- H-1B data: `python tools/h1b_build.py <folder of USCIS CSVs> --review`, then read the matches before committing
+  `h1b_data.py`. USCIS's archive CSVs stop at FY2023, which is partial, so the build skips it. Newer years are only in the
+  Data Hub's Tableau view; refresh when USCIS publishes a full-year file.
+- New companies: add them to `config.json`, then rerun the build so their H-1B record is matched (check the review list
+  for false matches: generic names need an alias in `ALIASES`).

@@ -744,8 +744,15 @@ async function runSearch(fresh) {
 const DATE_OPTS = [['', 'Any time'], ['1', 'Past 24 hours'], ['3', 'Past 3 days'], ['7', 'Past week'], ['30', 'Past month']];
 const EXP_OPTS = [['0', 'New grads welcome'], ['1', '1–2 years'], ['3', '3–5 years'], ['6', '6+ years'], ['na', 'Not stated']];
 // From the posting's own words (usfacts.py). Most postings say nothing, and that is its own option, not a guess.
-const SPONSOR_OPTS = [['yes', 'Says it sponsors visas'], ['unstated', 'Doesn’t say'], ['no', 'No sponsorship'], ['citizen', 'Citizenship or green card required']];
+// 'h1b' is the other kind of answer: the company's own USCIS record (h1b.py), history and not a promise, so it never
+// counts a posting that says no.
+const SPONSOR_OPTS = [['yes', 'Says it sponsors visas'], ['h1b', 'Company has new H-1Bs on record'], ['unstated', 'Doesn’t say'], ['no', 'No sponsorship'], ['citizen', 'Citizenship or green card required']];
 const SPONSOR_SHORT = { yes: 'Sponsors visas', no: 'No visa sponsorship', citizen: 'Citizens / green card only' };
+const refuses = j => j.sponsor === 'no' || j.sponsor === 'citizen';
+const H1B_SRC = 'https://www.uscis.gov/tools/reports-and-studies/h-1b-employer-data-hub';
+const h1bShort = h => `${fmtN(h.new)} new H-1B${h.new === 1 ? '' : 's'} in FY${h.fy}`;
+const h1bTitle = (h, co) => `USCIS approved ${fmtN(h.new)} new H-1B petition${h.new === 1 ? '' : 's'} for ${co} in fiscal ${h.fy}, plus ${fmtN(h.cont)} extension${h.cont === 1 ? '' : 's'} and transfers. The company’s history, not a promise for this job.`;
+const h1bTag = j => j.h1b?.new > 0 && !refuses(j) ? `<span class="tagx" title="${esc(h1bTitle(j.h1b, j.company))}">${h1bShort(j.h1b)}</span>` : '';
 const TYPE_OPTS = [['full-time', 'Full-time'], ['internship', 'Internship'], ['contract', 'Contract'], ['part-time', 'Part-time']];
 const TYPE_SHORT = Object.fromEntries(TYPE_OPTS);
 const expBucket = j => j.min_years == null ? 'na' : j.min_years === 0 ? '0' : j.min_years <= 2 ? '1' : j.min_years <= 5 ? '3' : '6';
@@ -862,7 +869,7 @@ async function renderJobs(q) {
     type: j => !F.type.length || F.type.includes(j.type),
     work: j => !F.work.length || F.work.includes(j.work),
     city: j => !F.city.length || F.city.some(c => j.cities.includes(c)) || (j.work === 'remote' && !j.cities.length),
-    sponsor: j => !F.sponsor.length || F.sponsor.includes(j.sponsor || 'unstated'),
+    sponsor: j => !F.sponsor.length || F.sponsor.some(v => v === 'h1b' ? j.h1b?.new > 0 && !refuses(j) : v === (j.sponsor || 'unstated')),
     company: j => !F.company.length || F.company.includes(j.company),
     source: j => !F.source.length || F.source.includes(j.source),
     match: j => F.match !== 'exact' || !j.related,
@@ -1096,6 +1103,7 @@ async function renderJobs(q) {
           ${row('Experience asked', jobs.map(j => `<span class="${j.exp_ok ? '' : 'cmp-warn'}">${esc(yrs(j))}</span>`))}
           ${row('Pay', jobs.map(j => j.salary ? esc(lpa(j.salary)) : '<span class="hint">Not stated</span>'))}
           ${row('Visa sponsorship', jobs.map(j => esc(SPONSOR_SHORT[j.sponsor] || 'Not stated')))}
+          ${row('New H-1Bs (USCIS)', jobs.map(j => j.h1b ? `<span title="${esc(h1bTitle(j.h1b, j.company))}">${fmtN(j.h1b.new)}<small> in FY${j.h1b.fy}</small></span>` : '<span class="hint">No record found</span>'))}
           ${row('Where', jobs.map(j => `${esc(j.location || '')}<br><small>${esc(WORK_SHORT[j.work] || 'On-site')}</small>`))}
           ${row('Posted', jobs.map(j => j.posted ? ago(j.posted) : j.seen ? `Found ${ago(j.seen)}` : '<span class="hint">No date</span>'))}
           ${row('Skills you have', jobs.map(j => `<div class="chips">${chipsHTML(j.matched.slice(0, 8), 'ok') || '<span class="hint">None</span>'}</div>`), best(jobs.map(j => j.matched.length)))}
@@ -1187,7 +1195,7 @@ function jobRowHTML(j, comparing = false) {
       <span class="jco">${esc(j.company)}</span>
       <span class="jsub">${where ? `${esc(where)} · ` : ''}${esc(WORK_SHORT[j.work] || 'On-site')}</span>
       <span class="jmeta">${j.posted ? `<span class="${daysOld(j) <= 3 ? 'fresh' : ''}">${ago(j.posted)}</span> · ` : j.seen ? `found ${ago(j.seen)} · ` : ''}via ${esc(j.source)}${j.salary ? ` · ${esc(lpa(j.salary))}` : ''}</span>
-      <span class="jtags">${jobExpTag(j)}${j.type && j.type !== 'full-time' ? `<span class="tagx">${TYPE_SHORT[j.type]}</span>` : ''}${j.related ? '<span class="tagx rel" title="Not a title you searched for, but the same kind of work">Related title</span>' : ''}${SPONSOR_SHORT[j.sponsor] ? `<span class="tagx ${j.sponsor === 'yes' ? 'ok' : 'warn'}" title="From the posting’s own words">${SPONSOR_SHORT[j.sponsor]}</span>` : ''}</span>
+      <span class="jtags">${jobExpTag(j)}${j.type && j.type !== 'full-time' ? `<span class="tagx">${TYPE_SHORT[j.type]}</span>` : ''}${j.related ? '<span class="tagx rel" title="Not a title you searched for, but the same kind of work">Related title</span>' : ''}${SPONSOR_SHORT[j.sponsor] ? `<span class="tagx ${j.sponsor === 'yes' ? 'ok' : 'warn'}" title="From the posting’s own words">${SPONSOR_SHORT[j.sponsor]}</span>` : ''}${h1bTag(j)}</span>
     </span>
     <span class="jscore"><span class="pill" style="--t:${tierColor(j.score)}">${j.score}</span>${gain > 0 ? `<span class="gain" title="Up to ${j.potential} rewritten for this job">→ ${j.potential}</span>` : ''}${j.status ? `<span class="st-dot st-${j.status}">${esc(statusLabel(j.status))}</span>` : ''}${comparing ? '<span class="st-dot st-cmp">Comparing</span>' : ''}</span>
   </button>`;
@@ -1198,7 +1206,7 @@ function jobPanelHTML(j, tab, ctx) {
   return `<div class="jd-in">
     <button class="icon-btn sheet-close" data-act="close" aria-label="Close">✕</button>
     <div class="jd-head">${logoHTML(j.company, true, j.domain)}<div style="min-width:0"><h2>${esc(j.title)}</h2><div class="co">${esc(j.company)}</div></div></div>
-    <div class="jd-meta">${j.location ? `<span>${esc(j.location)}</span>` : ''}<span>${esc(WORK_SHORT[j.work] || 'On-site')}</span>${j.posted ? `<span>Posted ${ago(j.posted)}</span>` : j.seen ? `<span title="This site doesn’t show a posting date">Found ${ago(j.seen)}</span>` : ''}<span class="${j.exp_ok ? '' : 'm-bad'}">${esc(j.min_years == null ? 'Experience not stated' : j.min_years === 0 ? 'New grads OK' : `${j.min_years}+ years`)}</span>${j.salary ? `<span>${esc(lpa(j.salary))}</span>` : ''}${SPONSOR_SHORT[j.sponsor] ? `<span class="${j.sponsor === 'yes' ? 'm-ok' : 'm-bad'}" title="From the posting’s own words">${SPONSOR_SHORT[j.sponsor]}</span>` : ''}<span>via ${esc(j.source)}</span></div>
+    <div class="jd-meta">${j.location ? `<span>${esc(j.location)}</span>` : ''}<span>${esc(WORK_SHORT[j.work] || 'On-site')}</span>${j.posted ? `<span>Posted ${ago(j.posted)}</span>` : j.seen ? `<span title="This site doesn’t show a posting date">Found ${ago(j.seen)}</span>` : ''}<span class="${j.exp_ok ? '' : 'm-bad'}">${esc(j.min_years == null ? 'Experience not stated' : j.min_years === 0 ? 'New grads OK' : `${j.min_years}+ years`)}</span>${j.salary ? `<span>${esc(lpa(j.salary))}</span>` : ''}${SPONSOR_SHORT[j.sponsor] ? `<span class="${j.sponsor === 'yes' ? 'm-ok' : 'm-bad'}" title="From the posting’s own words">${SPONSOR_SHORT[j.sponsor]}</span>` : ''}${j.h1b?.new > 0 && !refuses(j) ? `<span title="${esc(h1bTitle(j.h1b, j.company))}">${h1bShort(j.h1b)}</span>` : ''}<span>via ${esc(j.source)}</span></div>
     ${j.exp_ok ? '' : `<div class="warn">This posting asks for <b>${j.min_years}+ years</b> of experience, more than the ${esc(expShort(state.results?.prefs?.yoe ?? 0).toLowerCase())} you told us. You can still apply, but expect it to be filtered.</div>`}
     <div class="jd-actions">
       <a class="btn primary" href="${esc(j.url)}" target="_blank" rel="noopener">Apply on ${esc(j.source === 'Company site' ? 'the company site' : j.source)} ↗</a>
@@ -1249,6 +1257,16 @@ function scoreTabHTML(j, ctx) {
       <p class="hint">${esc(aiAllowance(ctx))}</p></div>`;
 }
 
+// Two answers kept apart: what this posting says, and what the company has done (USCIS approvals in a past year).
+function visaHTML(j) {
+  const says = { yes: 'The posting says it sponsors visas.', no: 'The posting says it won’t sponsor a visa.', citizen: 'The posting asks for US citizenship or a green card.' }[j.sponsor] || 'The posting doesn’t say.';
+  const h = j.h1b;
+  const past = !h ? `We found no USCIS H-1B record for ${esc(j.company)}. That can mean it files under another legal name, not that it never sponsors.`
+    : `USCIS approved <b>${fmtN(h.new)}</b> new H-1B petition${h.new === 1 ? '' : 's'} for ${esc(j.company)} in fiscal ${h.fy}${h.prev_new != null ? ` (${fmtN(h.prev_new)} the year before)` : ''}, and ${fmtN(h.cont)} extension${h.cont === 1 ? '' : 's'} and transfers.`;
+  return `<div class="jd-sec"><h4>Visa sponsorship</h4><p>${says}</p><p>${past}</p>
+    <p class="hint">Past approvals are the company’s history, not a promise for this job. <a class="linkish" href="${H1B_SRC}" target="_blank" rel="noopener">USCIS H-1B Employer Data Hub ↗</a></p></div>`;
+}
+
 function jobAboutHTML(j, r) {
   if (!r || r.loading) return `<div class="jd-sec"><div class="spinner"></div></div>`;
   if (r.error) return `<div class="jd-sec"><p class="hint">${esc(r.error)}</p></div>`;
@@ -1257,6 +1275,7 @@ function jobAboutHTML(j, r) {
   return `<div class="jd-sec exp-box ${j.exp_ok ? (r.min_years == null ? '' : 'ok') : 'bad'}"><h4>Experience required</h4>
       <p class="exp-big">${esc(j.min_years == null ? 'Not stated in the posting' : j.min_years === 0 ? 'New grads OK' : `${j.min_years}+ years`)}</p>
       ${r.experience_line ? `<blockquote>“${esc(r.experience_line)}”<cite>From the posting</cite></blockquote>` : ''}</div>
+    ${visaHTML(j)}
     <div class="jd-sec"><h4>Job description · ${esc(j.company)}</h4>
       ${r.partial ? `<p class="hint">${esc(j.source)} shows the full description only on its own site. Here are the skills it lists. <a href="${esc(j.url)}" target="_blank" rel="noopener" class="linkish">Read the full posting ↗</a></p>` : ''}
       <div class="jd-text">${body || '<p class="hint">The company hasn’t published a description here. Open the posting to read it.</p>'}</div>
@@ -2040,6 +2059,7 @@ async function renderCompanies(qs) {
       return `<article class="co-card ${c.tracked && c.jobs ? '' : 'quiet'}">
         <div class="tc-top">${logoHTML(c.name, true, c.domain)}<div style="min-width:0"><h3>${esc(c.name)}</h3><span class="co-kind">${esc(c.category)}</span></div></div>
         <p class="co-line">${jobsLine}</p>
+        ${c.h1b?.new > 0 ? `<p class="co-line co-h1b" title="${esc(h1bTitle(c.h1b, c.name))}">${h1bShort(c.h1b)} <span class="hint">· USCIS</span></p>` : ''}
         <div class="tc-foot">${c.tracked && c.jobs ? `<button class="btn sm primary" data-co="${esc(c.name)}">See ${fmtN(c.jobs)} ${c.jobs === 1 ? 'job' : 'jobs'}</button>` : ''}
           ${c.careers ? `<a class="btn sm ${c.tracked && c.jobs ? 'ghost' : ''}" href="${esc(c.careers)}" target="_blank" rel="noopener">Careers site ↗</a>` : ''}</div>
       </article>`;
@@ -2110,6 +2130,7 @@ async function openCompany(name, loc) {
     const rows = r.jobs.filter(j => !fitsOnly || ok(j));
     $('#modalCard').innerHTML = `<button class="icon-btn x" data-close aria-label="Close">✕</button>
       <h2>${esc(name)} <small class="hint">· ${r.jobs.length} open ${loc === 'Remote' ? 'remote' : `in ${esc(loc || 'the US')}`}</small></h2>
+      ${r.h1b ? `<p class="co-h1b-full">H-1B approvals (USCIS): ${r.h1b.years.map(y => `<b>${fmtN(y.new)}</b> new, ${fmtN(y.continuing)} extensions in FY${y.fy}`).join(' · ')}. Past filings, not a promise. <a class="linkish" href="${H1B_SRC}" target="_blank" rel="noopener">Source ↗</a></p>` : ''}
       ${yoe != null ? `<label class="switch inline"><input type="checkbox" id="coFits" ${fitsOnly ? 'checked' : ''}><span></span><div>Only jobs that fit my experience (${yoe} yrs) · ${r.jobs.filter(ok).length}</div></label>`
         : '<p class="hint">Sign in and add your resume to see your fit score for each job.</p>'}
       <div class="co-jobs">${rows.map(j => `<div class="co-job">
@@ -2448,7 +2469,9 @@ async function renderAdmin(days = 30) {
   let d, q;
   try { [d, q] = await Promise.all([api('/api/admin/stats?days=' + days), api('/api/admin/orders')]); } catch (e) { return authFail(e); }
   const P = d.period, T = d.today, F = d.first_uploaders;
-  const funnel = [['Visitors', P.visitors], ['Signed up', P.signups], ['Added a resume', P.uploads], ['Applied to a job', P.applied], ['Started checkout', P.checkouts], ['Paid', P.buyers]];
+  // people at each step, in the order the product runs (guest upload first, account later): server.py _funnel
+  const funnel = d.funnel.steps.map(x => [x.label, x.n]);
+  const CH_COLS = [['Visited', 'visited'], ['Resume', 'uploaded'], ['Account', 'signed_up'], ['AI resume', 'ai'], ['Paid', 'paid']];
   const table = (rows, cols) => rows.length
     ? `<table class="tbl"><thead><tr>${cols.map(c => `<th${c[2] ? ' class="num"' : ''}>${c[0]}</th>`).join('')}</tr></thead>
        <tbody>${rows.map(r => `<tr>${cols.map(c => `<td${c[2] ? ' class="num"' : ''}>${c[1](r)}</td>`).join('')}</tr>`).join('')}</tbody></table>`
@@ -2498,11 +2521,16 @@ async function renderAdmin(days = 30) {
         <div class="funnel">${funnel.map(([l, v], i) => `<div class="frow"><span>${l}</span>
           <div class="ftrack"><div class="ffill" style="width:${funnel[0][1] ? Math.max(2, v / funnel[0][1] * 100) : 0}%"></div></div>
           <b>${fmtN(v)}</b><small>${i ? pct(v, funnel[i - 1][1]) : ''}</small></div>`).join('')}</div>
-        <p class="hint" style="margin:12px 0 0">The % on each step is conversion from the step above. The biggest drop is where to focus.</p></section>
+        <p class="hint" style="margin:12px 0 0">People, not clicks: a guest who uploads and later signs up counts once. The % on each step is conversion from the step above; the biggest drop is where to focus.</p></section>
+      <section class="panel"><h3>Channels · what each one brought</h3>
+        ${table(d.funnel.channels, [['First came from', r => esc(r.name)], ...CH_COLS.map(([l, k]) => [l, r => `${fmtN(r[k])}${k !== 'visited' && r.visited ? `<small class="hint"> ${pct(r[k], r.visited)}</small>` : ''}`, 1])])}
+        <p class="hint" style="margin:6px 0 0">Each person is credited to where their first visit came from: its <code>utm_source</code>, else the referring site. Tag every link you post (<code>?utm_source=reddit_f1visa</code>) or it lands in direct.</p>
+        <h3 style="margin-top:18px">SEO pages · ${fmtN(d.seo_views)} views</h3>
+        ${table(d.seo_pages || [], [['Page', r => `<a href="${esc(r.name)}" target="_blank" rel="noopener">${esc(r.name)}</a>`], ['Views', r => fmtN(r.n), 1]])}
+        <p class="hint" style="margin:6px 0 0">People only, crawlers left out. Clicks through to the app show up above as <code>seo</code>.</p></section>
       <section class="panel"><h3>Where visitors come from</h3>
         ${table(d.referrers, [['Referrer', r => esc(r.name)], ['Visitors', r => fmtN(r.visitors), 1]])}
-        <h3 style="margin-top:18px">Campaigns (utm_source)</h3>
-        ${table(d.campaigns, [['Campaign', r => esc(r.name)], ['Visitors', r => fmtN(r.visitors), 1]])}</section>
+</section>
       <section class="panel"><h3>Recent payments</h3>
         ${table(d.payments, [['When', r => when(r.created)], ['Customer', r => esc(r.email)], ['Plan', r => esc(r.plan)],
           ['Status', r => `<span class="st ${r.status === 'paid' ? 'ok' : ''}">${r.status === 'paid' ? '● Paid' : '○ ' + esc(r.status)}</span>`], ['Amount', r => (r.currency === 'USD' ? fmtUSD : fmtINR)(r.amount), 1]])}</section>

@@ -59,7 +59,7 @@
     ['Where do the jobs come from?', 'From employers’ own career sites: the job boards companies run on Greenhouse, Lever, Ashby and Workday, plus the career sites of Amazon, Google, Microsoft, Apple and others. We read them every day. Every listing links to the employer’s own posting, and you apply there.'],
     ['What counts as a ghost job, and how do you leave them out?', 'A posting that stays up with no real hiring behind it. We can’t see inside a company, so we leave out what the signs point to: postings older than 90 days, recruiters’ test listings, and copies of the same job. When a job comes down on the employer’s site, it comes down here.'],
     ['How is the score worked out?', 'It’s how well your resume reads to that one posting, out of 100: the skills it asks for that your resume shows (55), its job title on your resume (15), the experience it asks for against yours (20), and the basics every resume needs (10). Every job shows its parts.'],
-    ['How do you know whether a job sponsors visas?', 'From the posting’s own words. “We are unable to sponsor” means no; “visa sponsorship is available” means yes; export-control and clearance language means citizenship or a green card is required. Most postings say nothing, and we show that as not stated rather than guessing from the company’s history.'],
+    ['How do you know whether a job sponsors visas?', 'From the posting’s own words. “We are unable to sponsor” means no; “visa sponsorship is available” means yes; export-control and clearance language means citizenship or a green card is required. Most postings say nothing, so beside the posting’s words we show the company’s own record: how many new H-1B petitions USCIS approved for it in its latest full fiscal year, from USCIS’s public Employer Data Hub. That is history, labelled as history, never a promise for one job.'],
     ['What will the AI change on my resume, and what won’t it touch?', 'It rewords your points in the posting’s language where they’re true, puts the most relevant work first and fits it to one page. It never changes your employers, titles, dates or school, never adds a skill you don’t show, and never invents a number. Anything it can’t confirm is flagged for you.'],
     ['Does anything renew?', 'No. Every pass is a one-time payment for a fixed number of days. When it ends you’re back on Free, and there’s nothing to cancel.'],
     ['Is my resume shared with anyone?', 'No. It’s used to score jobs for you and, when you ask, to write a version for a job. It’s never sold or shown to employers.'],
@@ -69,7 +69,7 @@
     ['Where jobs come from', 'The employer’s own careers page, checked daily', 'Often scraped and reposted from other boards'],
     ['Old and test postings', 'Left out after 90 days; test listings dropped', 'Often still listed'],
     ['Why a job scored what it did', 'Every point shown, part by part', 'A single number'],
-    ['Visa sponsorship', 'Read from the posting’s own words', 'Often guessed from the company’s past filings'],
+    ['Visa sponsorship', 'The posting’s own words, plus the company’s USCIS H-1B record shown apart', 'Often a “sponsors” badge from past filings, read as a promise for the job'],
     ['Resume rewrites', 'Only what you’ve done; anything unconfirmed is flagged', 'Can add skills and numbers you don’t have'],
     ['Price', 'On this page, before you sign up', 'Often shown only after you sign up'],
     ['Renewal', 'Passes that end on their own', 'Monthly plans that renew until you cancel'],
@@ -124,7 +124,7 @@
     <section class="lx-sec lx-fine" data-nav="light"><div class="lx-wrap lx-split">
       <div class="lx-copy lx-rise">
         <h2>We read the fine print, so the filters work.</h2>
-        <p>Years of experience, visa sponsorship, pay and work style come from each posting’s own words. When a posting doesn’t say, you see “not stated” instead of a guess.</p>
+        <p>Years of experience, visa sponsorship, pay and work style come from each posting’s own words. When a posting doesn’t say, you see “not stated” instead of a guess, and for visas, how many new H-1Bs USCIS approved for the company, labelled as its history.</p>
         <p class="lx-proof" data-live="pay" hidden></p>
       </div>
       <figure class="lx-posting lx-rise" aria-label="A sample posting, with the four facts read from it">

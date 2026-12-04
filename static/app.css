@@ -232,7 +232,7 @@ select option{background:var(--bg2);color:var(--fg)}
 .logo.lg{width:56px;height:56px;border-radius:15px;font-size:19px;flex:none}
 .jtitle{font:600 15px/1.3 Geist,Inter,sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
 .jsub{font-size:12.5px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block;margin-top:2px}
-.jtags{display:flex;gap:5px;margin-top:7px;overflow:hidden;height:18px}
+.jtags{display:flex;flex-wrap:wrap;gap:5px;margin-top:7px}
 .jscore{display:grid;justify-items:end;gap:5px}
 .pill{font:700 13px/1 Geist,Inter,sans-serif;padding:6px 9px;border-radius:9px;min-width:44px;text-align:center;
   color:var(--t);background:color-mix(in srgb,var(--t) 14%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--t) 30%,transparent)}

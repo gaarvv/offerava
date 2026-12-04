@@ -38,6 +38,7 @@ import ai
 import alerts
 import ats
 import companies
+import h1b
 import emailer
 import fulfil
 import growth
@@ -377,7 +378,7 @@ def google_callback(request: Request, code: str = "", state: str = "", error: st
     if new:  # no password: "google$" can never match a scrypt hash, so password login stays closed until they set one
         uid = db.execute("INSERT INTO users(email, name, pw_hash, created, verified, google_sub) VALUES(?,?,?,?,?,?) "
                          "RETURNING id", (email, info.get("name", "")[:100], "google$", time.time(), 1, sub)).fetchone()[0]
-        track("signup", user_id=uid, utm="google")
+        track("signup", user_id=uid, visitor=_visitor(request), utm="google")
         _apply_invite(request, uid)
     else:
         uid = row["id"]
@@ -864,7 +865,7 @@ async def profile_resume(request: Request, response: Response, file: UploadFile 
     text = await _read_upload(file)
     a = _actor(request, response, create=True)
     if a.kind == "user":
-        track("resume_upload", user_id=a.row["id"])
+        track("resume_upload", user_id=a.row["id"], visitor=_visitor(request))
     else:
         track("resume_upload", visitor=_visitor(request), utm="guest")
     return {"resume": _store_reading(a, file.filename or "resume", text, resumeai.understand(text, ai=False)),
@@ -1007,7 +1008,7 @@ def _results(a: Actor, key: str, p: dict) -> dict:
                     "seen": "" if j.posted or not j.extra.get("first_seen")
                     else time.strftime("%Y-%m-%d", time.gmtime(j.extra["first_seen"])),
                     "work": j.extra.get("workplace") or livesearch.workplace(j), "salary": j.extra.get("salary", ""), "sponsor": j.extra.get("sponsor", ""),
-                    "min_years": j.extra.get("min_years"), "level": j.extra.get("level", ""),
+                    "h1b": h1b.for_job(j), "min_years": j.extra.get("min_years"), "level": j.extra.get("level", ""),
                     "exp_ok": livesearch.exp_ok(j, yoe), "partial": bool(j.extra.get("partial")),
                     "related": livesearch.title_match(j.title, p["titles"]) == "related", "type": livesearch.job_type(j),
                     "score": s["score"], "parts": s["parts"], "matched": s["matched"], "missing": s["missing"],
@@ -1142,7 +1143,7 @@ def ai_resume_start(body: AiResumeIn, request: Request, user=Depends(current_use
         "score_after, extra) VALUES(?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id",
         (user["id"], j.key, j.title, j.company, now, now, 1, "done" if done else "running",
          json.dumps({"resume": doc, "base": base}), before["score"], after, json.dumps(x))).fetchone()[0]
-    track("ai_resume", user_id=user["id"], path=j.key[:200], utm="ai" if x["ai"] else "rules")
+    track("ai_resume", user_id=user["id"], visitor=_visitor(request), path=j.key[:200], utm="ai" if x["ai"] else "rules")
     return _ai_view(_ai_row(rid, user), user)
 
 
@@ -1512,7 +1513,7 @@ def company_search(request: Request, q: str = Query("", max_length=80), loc: str
             continue
         n = counts.get(k, {"all": 0, "here": 0, "fresher": 0})
         row = {**c, "category": companies.category(c["name"], c.get("kind", "")), "jobs": n["here"], "jobs_all": n["all"],
-               "fresher_jobs": n["fresher"], "domain": _domain_of(c["name"])}
+               "fresher_jobs": n["fresher"], "domain": _domain_of(c["name"]), "h1b": h1b.record(c["name"])}
         cats[row["category"]] += 1
         if cat and row["category"] != cat:
             continue
@@ -1542,7 +1543,8 @@ def company_jobs(request: Request, name: str = Query(max_length=80), loc: str = 
                                                          min_score=0, limit=500, relevant_only=False)}
     jobs.sort(key=lambda j: j.posted or "", reverse=True)       # newest first...
     jobs.sort(key=lambda j: -(scores.get(j.key) or 0))           # ...within best fit for this person, when signed in
-    return {"name": name, "loc": loc, "yoe": user["yoe"] if user else None, "jobs": [{
+    return {"name": name, "loc": loc, "yoe": user["yoe"] if user else None, "h1b": h1b.full(name),
+            "jobs": [{
         "key": j.key, "title": j.title, "location": j.location, "posted": (j.posted or "")[:10], "url": j.url,
         "min_years": j.extra.get("min_years"), "level": j.extra.get("level", ""), "score": scores.get(j.key),
         "fits": fits_experience(j, user["yoe"]) if user else None,
@@ -1783,7 +1785,7 @@ def coupon_info(request: Request, code: str = Query(max_length=30)):
 
 
 @app.post("/api/billing/order")
-def order(body: OrderIn, user=Depends(current_user)):
+def order(body: OrderIn, request: Request, user=Depends(current_user)):
     if body.plan not in payments.PUBLIC_PLANS:
         raise HTTPException(400, "Unknown plan")
     coupon = None
@@ -1812,7 +1814,7 @@ def order(body: OrderIn, user=Depends(current_user)):
     except (RuntimeError, requests.RequestException) as e:
         log(f"checkout failed for user {user['id']}: {e!r}")
         raise HTTPException(502, "Checkout couldn't start. Try again in a minute.")
-    track("checkout_start", user_id=user["id"], utm=body.plan, amount=o["amount"])
+    track("checkout_start", user_id=user["id"], visitor=_visitor(request), utm=body.plan, amount=o["amount"])
     return {**o, "email": user["email"], "name": user["name"]}
 
 
@@ -2169,6 +2171,90 @@ def _first_uploaders_paid(n: int = 50) -> dict:
     return {"of": len(ids), "paid": sum(1 for i in ids if i in paid), "target": n}
 
 
+FUNNEL_STEPS = [("visited", "Visited"), ("uploaded", "Added a resume"), ("searched", "Saw their jobs"),
+                ("signed_up", "Created an account"), ("ai", "Wrote an AI resume"), ("applied", "Marked a job applied"),
+                ("checkout", "Started checkout"), ("paid", "Paid")]
+
+
+def _funnel(since: float) -> dict:
+    """People, not events, at each step of the flow as it runs today (guest upload first, account later), and the same
+    steps per first-touch channel. A person is the browser's visitor id; a signed-in user is joined to theirs through any
+    event that carried both, so a guest who uploads, searches and then signs up counts once."""
+    db = conn()
+    # admins and test accounts (example.com is reserved for tests; prod has a dozen QA sign-ups there)
+    admins = {r["id"] for r in db.execute("SELECT id, email FROM users")
+              if r["email"].lower() in ADMIN_EMAILS or r["email"].lower().endswith("@example.com")}
+    # first touch and user->visitor links look back a quarter before the window, not over all time: the scan stays
+    # bounded as events grow (a visitor whose first visit is older than that is credited to their earliest one in range)
+    back = since - 90 * 86400
+    u2v: dict[int, str] = {}
+    for r in db.execute("SELECT user_id, visitor FROM events WHERE ts>=? AND user_id IS NOT NULL AND visitor!='' "
+                        "ORDER BY ts", (back,)):
+        u2v.setdefault(r["user_id"], r["visitor"])
+    first: dict[str, str] = {}  # visitor -> channel of their first pageview: utm_source, else the referring site
+    for r in db.execute("SELECT visitor, utm, ref FROM events WHERE ts>=? AND kind='pageview' AND visitor!='' ORDER BY ts",
+                        (back,)):
+        if r["visitor"] not in first:
+            first[r["visitor"]] = (r["utm"] or "").lower().split(" / ")[0].strip() or r["ref"] or "direct"
+
+    admin_v = {u2v[i] for i in admins if i in u2v}
+
+    def who(visitor: str, uid) -> str | None:
+        if uid in admins or (visitor and visitor in admin_v):
+            return None
+        # a signed-in user is one person whichever browser the event came from
+        return (u2v.get(uid) if uid else None) or visitor or (f"u{uid}" if uid else None)
+
+    steps: dict[str, set] = {k: set() for k, _ in FUNNEL_STEPS}
+    kinds = {"pageview": "visited", "resume_upload": "uploaded", "resume_built": "uploaded", "search": "searched",
+             "ai_resume": "ai", "checkout_start": "checkout"}
+    for r in db.execute(f"SELECT kind, visitor, user_id FROM events WHERE ts>=? AND kind IN ({','.join('?' * len(kinds))})",
+                        (since, *kinds)):
+        p = who(r["visitor"], r["user_id"])
+        if p and not (r["kind"] == "pageview" and p.startswith("u")):
+            steps[kinds[r["kind"]]].add(p)
+    for r in db.execute("SELECT id FROM users WHERE created>=?", (since,)):
+        if (p := who("", r["id"])):
+            steps["signed_up"].add(p)
+    # anyone who got as far as applying, including those who moved on to an interview, offer or rejection
+    for r in db.execute("SELECT DISTINCT user_id FROM tracker WHERE status IN ('applied','interview','offer','rejected') "
+                        "AND updated>=?", (since,)):
+        if (p := who("", r["user_id"])):
+            steps["applied"].add(p)
+    for r in db.execute("SELECT DISTINCT user_id FROM payments WHERE status='paid' AND amount>0 AND created>=?", (since,)):
+        if (p := who("", r["user_id"])):
+            steps["paid"].add(p)
+    by: dict[str, dict] = {}
+    for k, people in steps.items():
+        for p in people:
+            ch = first.get(p, "unknown")
+            by.setdefault(ch, {key: 0 for key, _ in FUNNEL_STEPS})[k] += 1
+    channels = sorted(({"name": ch, **v} for ch, v in by.items()), key=lambda r: (-r["visited"], -r["uploaded"]))[:15]
+    return {"steps": [{"key": k, "label": l, "n": len(steps[k])} for k, l in FUNNEL_STEPS], "channels": channels}
+
+
+_BOT_UA = re.compile(r"bot|crawl|spider|slurp|preview|monitor|curl|wget|python|headless|facebookexternalhit|whatsapp|"
+                     r"go-http-client|axios|okhttp|java/|libwww|httpclient|node-fetch|undici", re.I)
+
+
+def _seo_hit(request: Request) -> None:
+    """The server-rendered pages run none of the app's JS, so they log their own view (people only, not crawlers)."""
+    ua = request.headers.get("user-agent", "")
+    if not ua or _BOT_UA.search(ua):
+        return
+    try:  # a person reads a few pages a minute; a loop past that would only bloat the events table
+        _rate_limit(f"seo:{request.client.host if request.client else ''}", limit=30, window=600)
+    except HTTPException:
+        return
+    ref = re.sub(r"^https?://(www\.)?", "", request.headers.get("referer", "")).split("/")[0]
+    if ref == request.headers.get("host", ""):
+        ref = ""
+    try:
+        track("seo_view", path=request.url.path[:200], ref=ref)
+    except Exception as e:  # analytics never breaks a page
+        log(f"seo_view: {e}")
+
+
 @app.get("/api/admin/stats")
 def admin_stats(days: int = 30, user=Depends(current_user)):
     if not is_admin(user):
@@ -2219,7 +2305,7 @@ def admin_stats(days: int = 30, user=Depends(current_user)):
 
     return {
         "today": window(1), "week": window(7), "period": window(days), "days": days, "series": series,
-        "referrers": top("ref"), "campaigns": top("utm"), "pages": top("path"),
+        "referrers": top("ref"), "pages": top("path"),
         "payments": [{**dict(r), "currency": payments.currency(r["plan"])} for r in db.execute(
             "SELECT p.created, p.plan, p.amount, p.status, u.email FROM payments p JOIN users u ON u.id=p.user_id "
             "ORDER BY p.created DESC LIMIT 12")],
@@ -2231,6 +2317,11 @@ def admin_stats(days: int = 30, user=Depends(current_user)):
                    "revenue_inr": count(f"SELECT SUM(amount) FROM payments WHERE status='paid' AND NOT {usd}"),
                    "waitlist": count("SELECT COUNT(DISTINCT user_id) FROM events WHERE kind='pass_notify'")},
         "first_uploaders": _first_uploaders_paid(),
+        "funnel": _funnel(since),
+        "seo_pages": [dict(r) for r in db.execute(
+            "SELECT path AS name, COUNT(*) AS n FROM events WHERE kind='seo_view' AND ts>=? "
+            "GROUP BY path ORDER BY n DESC LIMIT 12", (since,))],
+        "seo_views": count("SELECT COUNT(*) FROM events WHERE kind='seo_view' AND ts>=?", since),
         "company_searches": [dict(r) for r in db.execute(
             "SELECT LOWER(path) AS name, COUNT(*) AS n FROM events WHERE kind='company_search' AND ts>=? "
             "GROUP BY LOWER(path) ORDER BY n DESC LIMIT 10", (since,))],
@@ -2240,15 +2331,31 @@ def admin_stats(days: int = 30, user=Depends(current_user)):
 
 # ----------------------------------------------------------------------------- public SEO pages
 @app.get("/jobs", response_class=HTMLResponse)
-def seo_index():
+def seo_index(request: Request):
+    _seo_hit(request)
     return growth.render_page(None)
 
 
 @app.get("/jobs/{slug}", response_class=HTMLResponse)
-def seo_page(slug: str):
+def seo_page(slug: str, request: Request):
     if slug not in growth.categories():
         raise HTTPException(404)
+    _seo_hit(request)
     return growth.render_page(slug)
+
+
+@app.get("/h1b", response_class=HTMLResponse)
+def seo_h1b_index(request: Request):
+    _seo_hit(request)
+    return growth.render_h1b_index()
+
+
+@app.get("/h1b/{slug}", response_class=HTMLResponse)
+def seo_h1b_company(slug: str, request: Request):
+    if slug not in growth.h1b_companies():
+        raise HTTPException(404)
+    _seo_hit(request)
+    return growth.render_h1b_company(slug)
 
 
 @app.get("/sitemap.xml")

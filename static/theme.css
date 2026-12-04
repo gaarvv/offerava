@@ -345,6 +345,9 @@ input[type=file][hidden]{display:none!important}
 .co-kind{margin-top:4px}
 .co-line{margin:0;font-size:14px;color:var(--mute)}
 .co-line b{color:var(--fg)}
+.co-h1b{font-size:13px;font-variant-numeric:tabular-nums}
+.co-h1b-full{margin:0 0 14px;font-size:14px;color:var(--mute);font-variant-numeric:tabular-nums}
+.co-h1b-full b{color:var(--fg)}
 .co-card .tc-foot{display:flex;gap:6px;flex-wrap:wrap}
 .co-none{grid-column:1/-1;border-style:dashed}
 .co-jobs{display:grid;margin-top:10px}
