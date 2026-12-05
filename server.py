@@ -1488,16 +1488,25 @@ def _domain_of(company: str, url: str = "") -> str:
     return "" if d in companies.NO_LOGO else d
 
 
-@app.get("/api/companies")
-def company_search(request: Request, q: str = Query("", max_length=80), loc: str = Query("", max_length=40),
-                   cat: str = Query("", max_length=40)):
-    """Every company we track live (with its open jobs in a place) plus top employers we can't read, by category."""
-    _rate_limit(f"companies:{request.client.host if request.client else ''}", limit=120, window=60)
-    d = companies.directory(CFG)
+_co_counts: dict = {}
+
+
+def _company_counts(loc: str):
+    """Open jobs per company (all of them; in loc; in loc and saying new grads are OK), jobs per place, and each
+    company's name as its jobs give it. Worked out once per pool for each place the page offers; any other place each
+    time it's asked for."""
+    pool = jobstore.pool_all()
+    if _co_counts.get("pool") is not pool:
+        _co_counts.clear()
+        _co_counts["pool"] = pool
+    if loc in _co_counts:
+        return _co_counts[loc]
     counts: dict[str, dict] = {}
     places: dict[str, int] = defaultdict(int)
+    names: dict[str, str] = {}
+    keys: dict[str, str] = {}
     for j in _tracked_jobs():
-        k = companies.key(j.company)
+        k = keys.get(j.company) or keys.setdefault(j.company, companies.key(j.company))
         c = counts.setdefault(k, {"all": 0, "here": 0, "fresher": 0})
         c["all"] += 1
         here = _places(j)
@@ -1506,7 +1515,22 @@ def company_search(request: Request, q: str = Query("", max_length=80), loc: str
         if not loc or loc in here:
             c["here"] += 1
             c["fresher"] += j.extra.get("level") in ("intern", "fresher")
-        d.setdefault(k, {"name": j.company, "careers": "", "kind": "Tracked live", "tracked": True})
+        names.setdefault(k, j.company)
+    out = (counts, places, names)
+    if loc in ("", "Remote", *livesearch.CITIES):
+        _co_counts[loc] = out
+    return out
+
+
+@app.get("/api/companies")
+def company_search(request: Request, q: str = Query("", max_length=80), loc: str = Query("", max_length=40),
+                   cat: str = Query("", max_length=40)):
+    """Every company we track live (with its open jobs in a place) plus top employers we can't read, by category."""
+    _rate_limit(f"companies:{request.client.host if request.client else ''}", limit=120, window=60)
+    d = companies.directory(CFG)
+    counts, places, names = _company_counts(loc)
+    for k, name in names.items():
+        d.setdefault(k, {"name": name, "careers": "", "kind": "Tracked live", "tracked": True})
     qk = companies.key(q)
     rows, cats = [], defaultdict(int)
     for k, c in d.items():
@@ -1550,6 +1574,46 @@ def company_jobs(request: Request, name: str = Query(max_length=80), loc: str = 
         "min_years": j.extra.get("min_years"), "level": j.extra.get("level", ""), "score": scores.get(j.key),
         "fits": fits_experience(j, user["yoe"]) if user else None,
         "skills": j.extra.get("skills", [])[:6]} for j in jobs[:300]]}
+
+
+@app.get("/api/find")
+def find_jobs(request: Request, q: str = Query("", max_length=80)):
+    """The search palette: today's openings at the companies we track whose title or company holds every word typed,
+    newest first. Public, like the postings themselves; no scores (those need a resume)."""
+    _rate_limit(f"find:{request.client.host if request.client else ''}", limit=300, window=600)
+    words = re.findall(r"[a-z0-9+#]+", q.lower())
+    if len(q.strip()) < 2 or not words:
+        return {"jobs": [], "matched": 0}
+    hits = [j for j in _tracked_jobs() if all(w in f"{j.title} {j.company}".lower() for w in words)]
+    # What was typed, as typed, in the title first: as whole words, then with the last word still being typed ("data eng"
+    # finds Data Engineer), titles that start with it ahead; then the most whole words; then the ones open to new grads;
+    # newest.
+    phrase = " ".join(words)
+    norm = lambda t: " " + " ".join(re.findall(r"[a-z0-9+#]+", t.lower())) + " "
+
+    def rank(j):
+        title, both = norm(j.title), norm(f"{j.title} {j.company}")
+        y = j.extra.get("min_years")
+        whole = sum(f" {w} " in both for w in words[:-1]) + (f" {words[-1]}" in both)
+        return (f" {phrase} " not in title, f" {phrase}" not in title, not title.startswith(f" {phrase}"), -whole,
+                not (y is None or y <= 2))
+    hits.sort(key=lambda j: j.posted or "", reverse=True)
+    hits.sort(key=rank)
+    out, seen = [], set()
+    for j in hits:
+        if len(out) == 6:
+            break
+        if (j.title.lower(), j.company) in seen:  # the same opening in several places: once
+            continue
+        seen.add((j.title.lower(), j.company))
+        metro = livesearch.city_of(j.location)
+        remote = (j.extra.get("workplace") or livesearch.workplace(j)) == "remote"
+        out.append({"key": j.key, "title": re.sub(r"\s+", " ", j.title).strip()[:90], "company": j.company[:40],
+                    "domain": _domain_of(j.company, j.url), "url": j.url, "posted": (j.posted or "")[:10],
+                    "where": metro[0] if metro else "Remote" if remote else (j.location or "").split(",")[0][:28],
+                    "remote": remote, "salary": j.extra.get("salary", ""), "sponsor": j.extra.get("sponsor", ""),
+                    "min_years": j.extra.get("min_years"), "skills": j.extra.get("skills", [])[:5]})
+    return {"jobs": out, "matched": len(hits)}
 
 
 # ----------------------------------------------------------------------------- per-job tools

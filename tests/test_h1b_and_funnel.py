@@ -113,6 +113,67 @@ def test_funnel_counts_people_once_and_credits_first_touch():
     assert ch["seo"]["paid"] == 1 and ch["seo"]["uploaded"] == 1 and ch["reddit.com"]["uploaded"] == 0
 
 
+# ----------------------------------------------------------------------------- the search palette
+def _job(title, company="Acme", *, posted="2026-12-01", min_years=None, location="New York, NY"):
+    return SimpleNamespace(key=f"{company}:{title}:{location}", title=title, company=company, posted=posted,
+                           url="https://acme.test/jobs/1", location=location, description="", source="Greenhouse",
+                           extra={"min_years": min_years})
+
+
+def _find(jobs, q):
+    real = server._tracked_jobs, server._domain_of
+    server._tracked_jobs, server._domain_of = (lambda: jobs), (lambda company, url="": "")
+    try:
+        return server.find_jobs(SimpleNamespace(client=SimpleNamespace(host="test")), q)
+    finally:
+        server._tracked_jobs, server._domain_of = real
+
+
+def test_find_reads_a_half_typed_word_as_the_start_of_one():
+    """'data eng' is someone still typing Data Engineer: Data Center Safety Engineer must not come first."""
+    jobs = [_job("Data Center Safety Engineer", posted="2026-12-03"), _job("Senior Backend Engineer, Data", posted="2026-12-03"),
+            _job("Software Engineer III - Data Engineering", posted="2026-12-02"), _job("Data Engineer")]
+    titles = [j["title"] for j in _find(jobs, "data eng")["jobs"]]
+    assert titles[:2] == ["Data Engineer", "Software Engineer III - Data Engineering"], titles
+
+
+def test_find_puts_a_whole_word_ahead_of_a_longer_one():
+    titles = [j["title"] for j in _find([_job("Internal Tools Engineer"), _job("Software Engineer Intern")], "intern")["jobs"]]
+    assert titles == ["Software Engineer Intern", "Internal Tools Engineer"], titles
+
+
+def test_find_needs_every_word_and_lists_an_opening_once():
+    jobs = [_job("Data Engineer"), _job("Data Engineer", location="Austin, TX"), _job("Data Analyst"),
+            _job("Data Engineer", company="Stripe")]
+    r = _find(jobs, "data engineer")
+    assert [(j["title"], j["company"]) for j in r["jobs"]] == [("Data Engineer", "Acme"), ("Data Engineer", "Stripe")], r
+    assert r["matched"] == 3                                   # openings counted before the repeats collapse
+    assert _find(jobs, "d")["jobs"] == [] and _find(jobs, "  ")["jobs"] == []
+
+
+def test_company_counts_are_worked_out_once_per_pool():
+    """The palette asks /api/companies every few keystrokes; counting the whole pool each time took 0.6 s."""
+    pool = [_job("Data Engineer", company="Stripe"), _job("Designer", company="Stripe", location="Remote")]
+    seen = []
+    real = server.jobstore.pool_all, server._tracked_jobs
+    server.jobstore.pool_all = lambda: pool
+    server._tracked_jobs = lambda: seen.append(1) or pool
+    try:
+        server._co_counts.clear()
+        counts, places, names = server._company_counts("")
+        k = server.companies.key("Stripe")
+        assert counts[k]["all"] == 2 and names[k] == "Stripe" and places["Remote"] == 1, (counts, places)
+        assert server._company_counts("") is server._company_counts("") and len(seen) == 1
+        server._company_counts("Nowhere"), server._company_counts("Nowhere")
+        assert len(seen) == 3                                  # a place the page doesn't offer is never kept
+        pool = list(pool)                                      # the next refresh brings a new pool: counted again
+        server._company_counts("")
+        assert len(seen) == 4
+    finally:
+        server.jobstore.pool_all, server._tracked_jobs = real
+        server._co_counts.clear()
+
+
 if __name__ == "__main__":
     failed = 0
     for name, fn in [(k, v) for k, v in dict(globals()).items() if k.startswith("test_") and callable(v)]:

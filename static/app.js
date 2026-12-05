@@ -2119,6 +2119,9 @@ async function renderCompanies(qs) {
     const b = e.target.closest('[data-co]'); if (b) openCompany(b.dataset.co, S.loc);
   };
   load();
+  // /companies?co=Name (from the search palette): that company's open jobs, straight away
+  const co = qs?.get('co');
+  if (co) { history.replaceState(null, '', `/companies?q=${encodeURIComponent(S.q)}&loc=${encodeURIComponent(S.loc)}&cat=${encodeURIComponent(S.cat)}`); openCompany(co, S.loc); }
 }
 
 async function openCompany(name, loc) {
@@ -2721,13 +2724,28 @@ function barStart() {
 }
 function barDone() { routeBar.classList.replace('go', 'done'); barT = setTimeout(() => routeBar.classList.remove('done'), 600); }
 
+// The page being left steps back (site.css #view.leaving) and stays out of sight until the next page puts something in
+// the view, so a page that loads before it draws never shows the old one again. Not between the landing page's parts.
+const screenOf = b => (b && (PUBLIC[b] || PRIVATE[b]) ? b : '/');
+let leaveT = 0;
+const viewWatch = new MutationObserver(() => { clearTimeout(leaveT); view.classList.remove('leaving'); });
+viewWatch.observe(view, { childList: true });
+function leave() {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches || !view.firstElementChild) return Promise.resolve();
+  view.classList.add('leaving');
+  clearTimeout(leaveT); leaveT = setTimeout(() => view.classList.remove('leaving'), 1500);  // never stuck out of sight
+  return new Promise(ok => setTimeout(ok, 150));
+}
+
 async function route() {
   const h = OO.here();
   const [path] = h.split('?');
   const base = path.split('#').slice(0, 2).join('#');
   const changed = lastBase !== null && base !== lastBase;
+  const away = changed && screenOf(base) !== screenOf(lastBase);
   lastBase = base;
   if (changed) { barStart(); window.Stars?.warp(); }
+  if (away) await leave();
   try { await routeTo(h); } finally { if (changed) barDone(); }
 }
 
@@ -2749,7 +2767,11 @@ async function routeTo(h) {
   }
   if (!$('.lx')) await renderLanding();
   const anchor = path.startsWith('/#') ? path.slice(2) : '';
-  if (anchor) $('#' + CSS.escape(anchor))?.scrollIntoView({ behavior: 'smooth' }); else if (path === '/') scrollTo({ top: 0, behavior: 'smooth' });
+  // on the landing page, the glide (glide.js) carries the page there and settles it, as a wheel turn would
+  const smooth = matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+  const el = anchor && $('#' + CSS.escape(anchor));
+  if (el) OO.glide ? OO.glide.toEl(el) : el.scrollIntoView({ behavior: smooth });
+  else if (path === '/') OO.glide ? OO.glide.to(0) : scrollTo({ top: 0, behavior: smooth });
 }
 addEventListener('oo:route', route);
 
