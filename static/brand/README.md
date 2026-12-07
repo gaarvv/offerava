@@ -76,7 +76,7 @@ and name take the text colour, so the nav switches between the night and paper s
 <link rel="icon" href="/static/brand/favicon.ico" sizes="32x32">
 <link rel="icon" href="/static/brand/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/static/brand/png/apple-touch-icon.png">
-<meta property="og:image" content="https://offerorbit.vercel.app/static/og.png">
+<meta property="og:image" content="https://bestfitjobs.vercel.app/static/og.png">
 ```
 
 ## Typeface licence

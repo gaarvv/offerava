@@ -36,4 +36,4 @@ jobs:
           SITE_URL: ${{ vars.SITE_URL }}
         run: |
           curl -fsS --max-time 310 -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
-            "${SITE_URL:-https://offerorbit.vercel.app}/api/cron/refresh"
+            "${SITE_URL:-https://bestfitjobs.vercel.app}/api/cron/refresh"

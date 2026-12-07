@@ -1,6 +1,6 @@
 # BestFit
 
-Live at **https://offerorbit.vercel.app**. Pushing to `main` deploys to Vercel automatically.
+Live at **https://bestfitjobs.vercel.app**. Pushing to `main` deploys to Vercel automatically.
 
 **The `us-launch` branch is the US version** (the live site on `main` is still the India one). For US new grads and
 early-career tech: BestFit reads US employers' own career pages every day (about 300 Greenhouse, Lever, Ashby and
@@ -58,7 +58,7 @@ Matching runs against the cached pool, so a user's matches come back in millisec
 
 | Option | Cost | Notes |
 |---|---|---|
-| **Vercel Hobby + Render Postgres** (live: offerorbit.vercel.app) | Render: free for 30 days, then the paid plan | `vercel.json` + `api/index.py`; `DATABASE_URL` switches storage to Postgres; Vercel Cron refreshes jobs daily at 9:30 IST (Hobby allows one cron run a day) |
+| **Vercel Hobby + Render Postgres** (live: bestfitjobs.vercel.app) | Render: free for 30 days, then the paid plan | `vercel.json` + `api/index.py`; `DATABASE_URL` switches storage to Postgres; Vercel Cron refreshes jobs daily at 9:30 IST (Hobby allows one cron run a day) |
 | **Oracle Cloud Always Free** (ARM VM) | ₹0 | 2 OCPU / 12 GB free since mid-2026; needs a card at signup; free ARM capacity can be "out of stock" in a region, retry or pick another |
 | **Fly.io**, Mumbai | ~$2–4/mo | `fly.toml` included, 512 MB machine + 1 GB volume |
 | Hetzner / DigitalOcean VPS | ~$4–6/mo | same Docker setup as Oracle |
