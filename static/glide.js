@@ -25,8 +25,10 @@
   function mount({ stops }) {
     const max = () => Math.max(0, document.documentElement.scrollHeight - innerHeight);
     const busy = () => document.querySelector('dialog[open], .modal:not([hidden]), .nav-sheet:not([hidden])');
-    let anim = null, raf = 0, endT = 0, restI = -1;
-    let lastT = 0, lastA = 0, lastS = 0, faded = false, locked = false, acc = 0, trough = Infinity, steady = true;
+    let anim = null, raf = 0, restI = -1;
+    // wheel input: when the last event came, the way the current gesture went (0: none), and what has built up so far
+    const QUIET = 250;
+    let lastT = -Infinity, gestureDir = 0, acc = 0;
 
     const list = () => [...new Set(stops().map(y => Math.round(Math.max(0, Math.min(max(), y)))))].sort((a, b) => a - b);
     // a box under the pointer that scrolls on its own, and can still go that way, keeps the wheel
@@ -46,7 +48,7 @@
       cancelAnimationFrame(raf);
       if (Math.abs(y - from) < 2) { anim = null; return; }
       const dist = Math.abs(y - from) / innerHeight;
-      anim = { from, to: y, t0: performance.now(), dur: dur ?? Math.min(1500, 900 + 260 * Math.min(2.4, dist)), dir: Math.sign(y - from) };
+      anim = { from, to: y, t0: performance.now(), dur: dur ?? Math.min(1700, 1050 + 280 * Math.min(2.4, dist)), dir: Math.sign(y - from) };
       raf = requestAnimationFrame(step);
     }
     function step(now) {
@@ -55,7 +57,7 @@
       scrollTo(0, anim.from + (anim.to - anim.from) * ease(k));
       if (k < 1) raf = requestAnimationFrame(step);
       else {
-        const el = anim.el; restI = list().indexOf(anim.to); anim = null; endT = now;
+        const el = anim.el; restI = list().indexOf(anim.to); anim = null;
         // headed for an element whose place moved on the way (fonts, images, a page still drawing): finish the move
         const off = el?.isConnected ? Math.round(el.getBoundingClientRect().top) : 0;
         if (Math.abs(off) > 2 && Math.abs(off) < innerHeight * 3) to(scrollY + off, 320);
@@ -75,28 +77,22 @@
       const dy = e.deltaY * (e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? innerHeight : 1);
       if (Math.abs(e.deltaX) > Math.abs(dy) || scrollsInside(e.target, dy)) return;
       e.preventDefault();
-      const now = e.timeStamp || performance.now(), a = Math.abs(dy), sign = Math.sign(dy), gap = now - lastT;
-      // A gesture is a run of wheel events, and it moves the page one stop. A mouse wheel's run is steady, notch after
-      // notch of one size; a trackpad's swells and then fades as it coasts. A new gesture starts after a long pause, on a
-      // turn the other way, with a mouse wheel's next notch after a short pause, or with a fresh swipe, which shows as a
-      // rise out of the fade's lowest point (a hitch in the fade is still the same gesture). A mouse wheel kept turning
-      // goes on a stop at a time, once each glide has landed.
-      const reset = () => { locked = false; acc = 0; faded = false; trough = Infinity; steady = true; };
-      if (gap > 400 || (locked && sign !== lastS && a >= 4) || (gap > 170 && steady && a >= 30)) reset();
-      else if (locked) {
-        if (Math.abs(a - lastA) > lastA * .15) steady = false;
-        if (a < lastA) { faded = true; trough = Math.min(trough, a); }
-        const swipe = faded && a > trough * 1.6 + 8;
-        const turning = steady && !anim && now - endT > 300 && a >= 30;
-        if (swipe || turning) reset();
+      const now = e.timeStamp || performance.now(), sign = Math.sign(dy), gap = now - lastT;
+      lastT = now;
+      // A gesture is a run of wheel events with no pause longer than QUIET: a mouse wheel's notches, or a trackpad swipe
+      // and all of its coasting. It moves the page one stop, never two. Anything that arrives while the glide runs, or
+      // while the gesture is still coasting after it lands, only keeps the gesture going; the next stop takes a pause
+      // first. Turning the other way is a new gesture straight away.
+      if (gestureDir) {
+        const reverse = sign && sign !== gestureDir && Math.abs(dy) >= 4;
+        if (!reverse && (anim || gap <= QUIET)) return;
+        gestureDir = 0; acc = 0;
       }
-      lastT = now; lastA = a; lastS = sign;
-      if (locked) return;
+      if (gap > QUIET) acc = 0;
       acc += dy;
-      if (Math.abs(acc) < 10 || a < 4) return;   // a coasting tail's last trickle never starts one
-      locked = true;
-      const dir = Math.sign(acc); acc = 0;
-      go(dir);
+      if (Math.abs(acc) < 12 || Math.abs(dy) < 4) return;   // a coasting tail's last trickle never starts one
+      gestureDir = Math.sign(acc); acc = 0;
+      go(gestureDir);
     }
     function onKey(e) {
       if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || busy()) return;
@@ -109,7 +105,9 @@
       else if (e.key === 'Home') { e.preventDefault(); to(0); return; }
       else if (e.key === 'End') { e.preventDefault(); to(max()); return; }
       if (!dir) return;
-      e.preventDefault(); go(dir);
+      e.preventDefault();
+      if (e.repeat && anim) return;   // a held key moves on once each glide has landed, not a stop per repeat
+      go(dir);
     }
     // a hand on the page (a scrollbar drag, a touch) takes over from a glide
     const cancel = e => {
