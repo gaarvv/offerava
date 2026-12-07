@@ -1,4 +1,4 @@
-"""OfferOrbit web app: accounts, resume upload/builder, instant job matching, Razorpay billing.
+"""BestFit web app: accounts, resume upload/builder, instant job matching, Razorpay billing.
 
 Run locally:   uvicorn server:app --reload
 Env vars:      see .env.example
@@ -48,7 +48,7 @@ import livesearch
 import payments
 import resumeai
 import roles
-from db import conn, ist_day, track
+from db import DatabaseDown, conn, ist_day, track
 from scorer import fits_experience, rank
 from skills import extract_skills
 from sources import log
@@ -104,14 +104,32 @@ def _scheduler() -> None:
 
 @asynccontextmanager
 async def lifespan(_app):
-    conn()
+    try:
+        conn()
+    except DatabaseDown as e:  # pages that don't need it still serve; the rest answer 503 until it's back
+        log(f"database unreachable at startup: {e}")
     # Serverless instances freeze between requests, so on Vercel the refresh runs from Vercel Cron.
     if os.environ.get("DISABLE_SCHEDULER") != "1" and not ON_VERCEL:
         threading.Thread(target=_scheduler, daemon=True).start()
     yield
 
 
-app = FastAPI(title="OfferOrbit", docs_url=None, redoc_url=None, lifespan=lifespan)
+app = FastAPI(title="BestFit", docs_url=None, redoc_url=None, lifespan=lifespan)
+DB_DOWN_MSG = ("BestFit can't reach its database right now, so searching, accounts and saved jobs are paused. "
+               "Nothing you saved is lost. Please try again a little later.")
+
+
+@app.exception_handler(DatabaseDown)
+async def _database_down(request: Request, exc: DatabaseDown):
+    log(f"database down ({request.url.path}): {exc}")
+    headers = {"Retry-After": "300", "Cache-Control": "no-store"}
+    if request.url.path.startswith("/api/"):
+        return JSONResponse({"detail": DB_DOWN_MSG}, status_code=503, headers=headers)
+    return HTMLResponse(f"<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'>"
+                        f"<title>BestFit</title><body style='font:16px/1.6 system-ui;background:#05060a;color:#e8e9ee;"
+                        f"max-width:34em;margin:18vh auto;padding:0 24px'><h1 style='font-weight:600'>Back shortly</h1>"
+                        f"<p>{html.escape(DB_DOWN_MSG)}</p><p><a style='color:#9cadff' href='/'>Home page</a></p>",
+                        status_code=503, headers=headers)
 mimetypes.add_type("font/woff2", ".woff2")  # the LaTeX preview's Computer Modern fonts; not in every mimetypes table
 app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
 
@@ -216,7 +234,7 @@ def _send_verify(user_id: int, email: str) -> bool:
     if not emailer.enabled():
         return False
     t = _new_token(user_id, "verify", 72)
-    return emailer.send(email, "Confirm your email for OfferOrbit",
+    return emailer.send(email, "Confirm your email for BestFit",
                         "<p>Confirm your email so we can send you job alerts and let you reset your password.</p>"
                         + emailer.button(f"{growth.SITE_URL}/verify?t={t}", "Confirm my email")
                         + "<p style='color:#6b7080'>The link works for 3 days.</p>")
@@ -405,8 +423,12 @@ def api_config(response: Response):
 
 def public_config() -> dict:
     """What the logged-out UI needs to know: sign-in options, where jobs come from, the choices on the search form."""
+    try:
+        companies, down = len({j.company for j in jobstore.pool_all() if j.source not in livesearch.LIVE_SOURCES}), False
+    except DatabaseDown:  # the home page still draws; the count is left out
+        companies, down = 0, True
     return {"google": bool(GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET), "sources": livesearch.enabled_sources(),
-            "companies": len({j.company for j in jobstore.pool_all() if j.source not in livesearch.LIVE_SOURCES}),
+            "companies": companies, "db_down": down,
             "cities": list(livesearch.CITIES),
             "experience": livesearch.EXPERIENCE, "writer": resumeai.ai_enabled(), "h1b_fy": h1b.LATEST_FY, "support": SUPPORT_EMAIL,
             "limits": {"free_ai": FREE_AI_PER_DAY, "pro_ai": PRO_AI_PER_DAY, "referral_days": payments.REFERRAL_DAYS}}
@@ -435,7 +457,7 @@ def forgot(body: ForgotIn, request: Request):
     row = conn().execute("SELECT id FROM users WHERE email=?", (email,)).fetchone()
     if row:
         t = _new_token(row["id"], "reset", 1)
-        emailer.send(email, "Reset your OfferOrbit password",
+        emailer.send(email, "Reset your BestFit password",
                      "<p>Someone (hopefully you) asked to reset your password.</p>"
                      + emailer.button(f"{growth.SITE_URL}/reset?t={t}", "Choose a new password")
                      + "<p style='color:#6b7080'>The link works for 1 hour. If you didn't ask, ignore this email.</p>")
@@ -589,7 +611,7 @@ def settings(body: SettingsIn, user=Depends(current_user)):
 
 
 # ----------------------------------------------------------------------------- resume
-BUILDER_FILES = ("LaTeX resume (OfferOrbit)", "Resume Fix")  # resumes made in the builder rather than uploaded
+BUILDER_FILES = ("LaTeX resume (BestFit)", "Resume Fix", "LaTeX resume (OfferOrbit)")  # made in the builder, not uploaded (the last: saved before the rename)
 
 
 def _save_resume(user_id: int, filename: str, text: str, builder: str | None = None, parsed: str | None = None) -> list[str]:
@@ -695,7 +717,7 @@ def put_builder(body: BuilderIn, user=Depends(current_user)):
         raise HTTPException(413, "Resume is too large")
     if body.use_for_matching:
         text = body.text.strip() if len(body.text.strip()) >= 50 else _builder_text(body.data)
-        skills = _save_resume(user["id"], "LaTeX resume (OfferOrbit)", text, raw)
+        skills = _save_resume(user["id"], "LaTeX resume (BestFit)", text, raw)
         track("resume_built", user_id=user["id"])
     else:
         conn().execute("""INSERT INTO resumes(user_id, builder, updated) VALUES(?,?,?)
@@ -1406,9 +1428,9 @@ def role_jobs(rid: str):
         if j.company in seen:
             continue
         seen.add(j.company)
-        quote = _experience_line(j.description or "")
-        if not quote and (m := FRESHER_WORDS.search(j.description or "")):
-            d = j.description
+        d = jobstore.describe(j)
+        quote = _experience_line(d)
+        if not quote and (m := FRESHER_WORDS.search(d)):
             start = max(d.rfind(". ", 0, m.start()) + 2, d.rfind("\n", 0, m.start()) + 1, 0)
             ends = [i for i in (d.find(". ", m.end()), d.find("\n", m.end())) if i != -1]
             quote = d[start: min(ends) if ends else len(d)].strip(" •-*.\t\xa0")[:200]
@@ -1826,7 +1848,14 @@ def _plans(email: str | None) -> dict:
     return {"mode": m, "test": m == "dodo" and payments.DODO_TEST,  # a test checkout says so, and which card to use
             "limits": {"ats_per_day": FREE_ATS_PER_DAY, "free_tailors": FREE_TAILORS, "free_matches": FREE_MATCHES},
             "plans": [{"id": k, **v} for k, v in payments.PUBLIC_PLANS.items()],
-            "resume_fix_open": payments.open_services() < payments.RESUME_FIX_MAX_OPEN}
+            "resume_fix_open": _resume_fix_open()}
+
+
+def _resume_fix_open() -> bool:
+    try:
+        return payments.open_services() < payments.RESUME_FIX_MAX_OPEN
+    except DatabaseDown:  # the pricing still shows; the Resume Fix waits until orders can be counted
+        return False
 
 
 @app.get("/api/plans")
@@ -2537,7 +2566,7 @@ def _versioned(page: str) -> str:
 _INDEX = _versioned((HERE / "static" / "index.html").read_text(encoding="utf-8")
                     .replace("<!--ANALYTICS-->", _analytics_snippet())
                     .replace("<!--OG-->", f'<link rel="canonical" href="{growth.SITE_URL}/">'
-                             + growth.og_tags("OfferOrbit · Real jobs, ranked against your resume", growth.OG_DESC,
+                             + growth.og_tags("BestFit · Real jobs, ranked against your resume", growth.OG_DESC,
                                               growth.SITE_URL + "/")))
 
 
@@ -2555,11 +2584,13 @@ def spa(path: str):
     path = path.strip("/")
     # What the landing page would otherwise ask the API for before it could draw anything. Nothing here is about the
     # visitor, so the page stays the same for everyone and the CDN can serve it (a deploy clears the CDN's copy).
-    boot = json.dumps({"config": public_config(), "plans": _plans(None)}, separators=(",", ":")).replace("<", "\\u003c")
+    cfg = public_config()
+    boot = json.dumps({"config": cfg, "plans": _plans(None)}, separators=(",", ":")).replace("<", "\\u003c")
     page = _INDEX.replace("<!--BOOT-->", f"<script>window.OO_BOOT={boot}</script>")
     if path in PUBLIC_PATHS:
         page = page.replace(f'<link rel="canonical" href="{growth.SITE_URL}/">',
                             f'<link rel="canonical" href="{growth.SITE_URL}/{path}">', 1)
     # anything else is not a page: the app still draws (its home page), but crawlers and links see a 404
     status = 200 if path in APP_PATHS or not path else 404
-    return HTMLResponse(page, status_code=status, headers=SHARED_CACHE)
+    # with the database down the page is drawn without its numbers: not one for the CDN to keep
+    return HTMLResponse(page, status_code=status, headers={"Cache-Control": "no-store"} if cfg["db_down"] else SHARED_CACHE)

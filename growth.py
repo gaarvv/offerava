@@ -17,7 +17,7 @@ import companies
 import h1b
 import jobstore
 import region
-from db import get_meta, set_meta
+from db import DatabaseDown, get_meta, set_meta
 from scorer import JUNIOR_TITLE, SENIOR_TITLE
 from sources import Job
 
@@ -99,18 +99,18 @@ def jobs_for(slug: str, limit: int = 60) -> list[Job]:
     return out[:limit]
 
 
-OG_DESC = ("OfferOrbit reads US employers' own career pages every day, scores every opening against your resume, and "
+OG_DESC = ("BestFit reads US employers' own career pages every day, scores every opening against your resume, and "
            "rewrites your resume for the jobs you pick. No ghost jobs, nothing invented, nothing that renews.")
 
 
 def og_tags(title: str, desc: str, url: str) -> str:
     """Link previews for WhatsApp, LinkedIn, X and Telegram, the channels people share the site in."""
     e = html.escape
-    return (f'<meta property="og:type" content="website"><meta property="og:site_name" content="OfferOrbit">'
+    return (f'<meta property="og:type" content="website"><meta property="og:site_name" content="BestFit">'
             f'<meta property="og:title" content="{e(title)}"><meta property="og:description" content="{e(desc)}">'
             f'<meta property="og:url" content="{e(url)}"><meta property="og:image" content="{SITE_URL}/static/og.png">'
             f'<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">'
-            f'<meta property="og:image:alt" content="OfferOrbit: a new resume for every job">'
+            f'<meta property="og:image:alt" content="BestFit: a new resume for every job">'
             f'<meta property="og:locale" content="en_US"><meta name="twitter:card" content="summary_large_image">')
 
 
@@ -175,9 +175,9 @@ footer{max-width:880px;margin:0 auto;padding:0 20px 48px;color:var(--mute);font-
   .seo-table .opt{display:none}.seo-table th,.seo-table td{padding:12px;white-space:normal}}
 """
 # The logo, inline so the page needs no extra request: the planet stays Orbit Blue, the ring and name take the text colour.
-_LOGO_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "brand", "svg", "offerorbit-logo.svg")
+_LOGO_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "brand", "svg", "bestfit-logo.svg")
 with open(_LOGO_FILE, encoding="utf-8") as _f:
-    LOGO = re.sub(r' width="[^"]*" height="[^"]*" role="img" aria-label="OfferOrbit"><title>OfferOrbit</title>',
+    LOGO = re.sub(r' width="[^"]*" height="[^"]*" role="img" aria-label="BestFit"><title>BestFit</title>',
                   ' aria-hidden="true" focusable="false">', _f.read().strip(), count=1).replace("#0c0d11", "currentColor")
 ICONS = ('<link rel="icon" href="/static/brand/favicon.ico" sizes="32x32">'
          '<link rel="icon" href="/static/brand/favicon.svg" type="image/svg+xml">'
@@ -194,10 +194,10 @@ def _shell(title: str, desc: str, canonical: str, utm: str, main: str, head_extr
 {ICONS}
 <link rel="preload" href="/static/fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin>
 <style>{SEO_CSS}</style>{head_extra}</head><body><canvas id="stars" aria-hidden="true"></canvas>
-<header class="bar"><a class="brand" href="/" aria-label="OfferOrbit home">{LOGO}</a>
+<header class="bar"><a class="brand" href="/" aria-label="BestFit home">{LOGO}</a>
 <a class="btn" href="{start}">Score my resume</a></header>
 <main class="seo">{main.replace("{start}", start)}</main>
-<footer>Every listing links to the original posting, and you apply there. © {datetime.now(IST).year} OfferOrbit · <a href="/legal">Terms and privacy</a></footer>
+<footer>Every listing links to the original posting, and you apply there. © {datetime.now(IST).year} BestFit · <a href="/legal">Terms and privacy</a></footer>
 <script src="/static/stars.js" defer></script><script>addEventListener("load",()=>window.Stars&&Stars.setMode("app"))</script>
 </body></html>"""
 
@@ -250,7 +250,7 @@ def render_page(slug: str | None) -> str:
     canonical = f"{SITE_URL}/jobs/{slug}" if slug else f"{SITE_URL}/jobs"
     main = (f'<h1>{e(h1)}</h1><p class="lead">{e(desc)} <b>{len(jobs)}</b> openings right now.</p>'
             f'<nav class="seo-links" aria-label="Browse jobs">{links}</nav>{note}{CTA}<ul>{rows or EMPTY}</ul>')
-    return _shell(h1 + " · OfferOrbit", desc, canonical, slug or "jobs", main)
+    return _shell(h1 + " · BestFit", desc, canonical, slug or "jobs", main)
 
 
 # ----------------------------------------------------------------------------- "Does X sponsor H-1B?" pages
@@ -263,9 +263,17 @@ def h1b_companies() -> dict[str, dict]:
     return {h1b_slug(c["name"]): c for c in h1b.ranked()}
 
 
+def _pool_or_none() -> list[Job]:
+    """The H-1B pages are mostly USCIS's record: with the database down they still render, without open jobs."""
+    try:
+        return jobstore.pool()
+    except DatabaseDown:
+        return []
+
+
 def _company_jobs(name: str) -> list[Job]:
     k = companies.key(name)
-    out = [j for j in jobstore.pool() if companies.key(j.company) == k and _entry_level(j) and h1b.trusted(j)]
+    out = [j for j in _pool_or_none() if companies.key(j.company) == k and _entry_level(j) and h1b.trusted(j)]
     out.sort(key=lambda j: j.posted or "", reverse=True)
     return out
 
@@ -274,7 +282,7 @@ def render_h1b_index() -> str:
     e = html.escape
     fy = h1b.LATEST_FY
     open_by: dict[str, int] = {}
-    for j in jobstore.pool():
+    for j in _pool_or_none():
         if _entry_level(j) and j.extra.get("sponsor") not in ("no", "citizen") and h1b.trusted(j):
             k = companies.key(j.company)
             open_by[k] = open_by.get(k, 0) + 1
@@ -297,7 +305,7 @@ def render_h1b_index() -> str:
             f'<div class="seo-tablewrap"><table class="seo-table"><thead><tr><th scope="col">Company</th>'
             f'<th scope="col">New H-1Bs, FY{fy}</th><th scope="col" class="opt">Extensions</th><th scope="col">Entry-level jobs open</th>'
             f'</tr></thead><tbody>{"".join(rows)}</tbody></table></div>')
-    return _shell(h1 + " · OfferOrbit", desc, f"{SITE_URL}/h1b", "h1b", main)
+    return _shell(h1 + " · BestFit", desc, f"{SITE_URL}/h1b", "h1b", main)
 
 
 def _n(n: int, noun: str) -> str:
@@ -363,7 +371,7 @@ def render_h1b_company(slug: str) -> str:
             f'<ul>{"".join(_job_row(j, None, False) for j in ok[:40]) or (REFUSED if jobs else EMPTY)}</ul>')
     ld = json.dumps(faq).replace("</", "<\\/")
     head = f'<script type="application/ld+json">{ld}</script>'
-    return _shell(f"{h1} {_n(y0['new'], 'new approval')} in FY{fy} · OfferOrbit", desc, f"{SITE_URL}/h1b/{slug}",
+    return _shell(f"{h1} {_n(y0['new'], 'new approval')} in FY{fy} · BestFit", desc, f"{SITE_URL}/h1b/{slug}",
                   f"h1b-{slug}", main, head)
 
 

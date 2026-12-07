@@ -18,5 +18,5 @@ cp static/brand/png/og-image.png static/og.png    # the link preview the site se
 | `fonts/` | Unbounded (SIL Open Font License 1.1, `OFL-Unbounded.txt`) |
 
 The site's nav and footer use the logo as an SVG symbol (`#oo-logo` in `static/index.html`), and the SEO pages read
-`static/brand/svg/offerorbit-logo.svg` (`growth.py`). After changing the logo, paste the new paths into the symbol.
+`static/brand/svg/bestfit-logo.svg` (`growth.py`). After changing the logo, paste the new paths into the symbol.
 The usage guide is `static/brand/README.md`.

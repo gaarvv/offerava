@@ -25,31 +25,31 @@ def aspect(svg):
 
 def main():
     PNG.mkdir(parents=True, exist_ok=True)
-    tmp = Path(tempfile.mkdtemp(prefix='offerorbit-brand-'))
+    tmp = Path(tempfile.mkdtemp(prefix='bestfit-brand-'))
     jobs = []
 
     def job(src, out, w, h=None, transparent=True):
         jobs.append(dict(src=str(src), out=str(out), w=round(w), h=round(h or w), transparent=transparent))
 
     for s in (16, 32, 48):                                   # favicon.ico: the small cut on its tile, at real sizes
-        job(SVG / 'offerorbit-icon-small.svg', tmp / f'fav-{s}.png', s, transparent=False)
+        job(SVG / 'bestfit-icon-small.svg', tmp / f'fav-{s}.png', s, transparent=False)
     for out, s in (('apple-touch-icon.png', 180), ('icon-192.png', 192), ('icon-512.png', 512),
-                   ('offerorbit-app-icon-1024.png', 1024)):
-        job(SVG / 'offerorbit-app-icon.svg', PNG / out, s, transparent=False)
-    job(SVG / 'offerorbit-app-icon-blue.svg', PNG / 'offerorbit-app-icon-blue-1024.png', 1024, transparent=False)
-    job(SVG / 'offerorbit-icon-maskable.svg', PNG / 'icon-maskable-512.png', 512, transparent=False)
-    job(SVG / 'offerorbit-avatar.svg', PNG / 'offerorbit-avatar-1024.png', 1024, transparent=False)
-    job(SVG / 'offerorbit-avatar-blue.svg', PNG / 'offerorbit-avatar-blue-1024.png', 1024, transparent=False)
+                   ('bestfit-app-icon-1024.png', 1024)):
+        job(SVG / 'bestfit-app-icon.svg', PNG / out, s, transparent=False)
+    job(SVG / 'bestfit-app-icon-blue.svg', PNG / 'bestfit-app-icon-blue-1024.png', 1024, transparent=False)
+    job(SVG / 'bestfit-icon-maskable.svg', PNG / 'icon-maskable-512.png', 512, transparent=False)
+    job(SVG / 'bestfit-avatar.svg', PNG / 'bestfit-avatar-1024.png', 1024, transparent=False)
+    job(SVG / 'bestfit-avatar-blue.svg', PNG / 'bestfit-avatar-blue-1024.png', 1024, transparent=False)
     for suf in ('', '-reversed', '-ink', '-white'):
-        mark = SVG / f'offerorbit-mark{suf}.svg'
-        job(mark, PNG / f'offerorbit-mark{suf}.png', 1024, 1024 * aspect(mark))
-        logo, stacked = SVG / f'offerorbit-logo{suf}.svg', SVG / f'offerorbit-logo-stacked{suf}.svg'
-        job(logo, PNG / f'offerorbit-logo{suf}.png', 1600, 1600 * aspect(logo))
-        job(stacked, PNG / f'offerorbit-logo-stacked{suf}.png', 1200, 1200 * aspect(stacked))
+        mark = SVG / f'bestfit-mark{suf}.svg'
+        job(mark, PNG / f'bestfit-mark{suf}.png', 1024, 1024 * aspect(mark))
+        logo, stacked = SVG / f'bestfit-logo{suf}.svg', SVG / f'bestfit-logo-stacked{suf}.svg'
+        job(logo, PNG / f'bestfit-logo{suf}.png', 1600, 1600 * aspect(logo))
+        job(stacked, PNG / f'bestfit-logo-stacked{suf}.png', 1200, 1200 * aspect(stacked))
 
     og = (HERE / 'og.html').read_text()
     og = og.replace('{{FONT_URL}}', (ROOT / 'static' / 'fonts' / 'geist-latin.woff2').as_uri())
-    og = og.replace('{{LOGO}}', (SVG / 'offerorbit-logo.svg').read_text().strip())
+    og = og.replace('{{LOGO}}', (SVG / 'bestfit-logo.svg').read_text().strip())
     (tmp / 'og.html').write_text(og)
     job(tmp / 'og.html', PNG / 'og-image.png', 1200, 630, transparent=False)
 

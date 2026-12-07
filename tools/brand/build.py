@@ -1,4 +1,4 @@
-"""Builds the OfferOrbit logo kit's SVG masters into static/brand/ (run render.py afterwards for the PNGs).
+"""Builds the BestFit logo kit's SVG masters into static/brand/ (run render.py afterwards for the PNGs).
 
 The mark is a blue planet with a tilted ring: the ring passes behind the planet at the top and in front of it at the
 bottom, rising to the right. Proportions (planet radius = 100): ring centre-line 162 x 46, ring width 30, a 16 gap at
@@ -43,7 +43,7 @@ def mark_paths(cx, cy, s, ring, planet, kw=MARK):
 def svg_doc(paths, w, h, vb=None):
     body = ''.join(f'<path d="{d}" fill="{c}"/>' for d, c in paths)
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{vb or f"0 0 {f(w)} {f(h)}"}" width="{f(w)}" height="{f(h)}" '
-            f'role="img" aria-label="OfferOrbit"><title>OfferOrbit</title>{body}</svg>\n')
+            f'role="img" aria-label="BestFit"><title>BestFit</title>{body}</svg>\n')
 
 
 def tile(bg, ring, planet, size=1024, width=.68, radius=0.0, kw=MARK):
@@ -61,17 +61,17 @@ def main():
 
     # the mark
     for suf, (ring, planet) in SCHEMES.items():
-        files[f'svg/offerorbit-mark{suf}.svg'] = svg_doc(mark_paths(mw / 2, mh / 2, 1.0, ring, planet), mw, mh)
+        files[f'svg/bestfit-mark{suf}.svg'] = svg_doc(mark_paths(mw / 2, mh / 2, 1.0, ring, planet), mw, mh)
     sw_, sh_ = mark_size(SMALL)
     for suf in ('', '-reversed'):
         ring, planet = SCHEMES[suf]
-        files[f'svg/offerorbit-mark-small{suf}.svg'] = svg_doc(mark_paths(sw_ / 2, sh_ / 2, 1.0, ring, planet, SMALL), sw_, sh_)
+        files[f'svg/bestfit-mark-small{suf}.svg'] = svg_doc(mark_paths(sw_ / 2, sh_ / 2, 1.0, ring, planet, SMALL), sw_, sh_)
 
     # the name alone, in its ink box
     ink = outline(cap=CAP, **WM)['ink']
     for suf, (col, _) in SCHEMES.items():
         w = outline(cap=CAP, x0=-ink[0], y0=-ink[1], **WM)
-        files[f'svg/offerorbit-wordmark{suf}.svg'] = svg_doc([(w['d'], col)], ink[2] - ink[0], ink[3] - ink[1])
+        files[f'svg/bestfit-wordmark{suf}.svg'] = svg_doc([(w['d'], col)], ink[2] - ink[0], ink[3] - ink[1])
 
     # the logo: mark, gap, name, the name centred on the planet
     s = RATIO * CAP / (2 * MARK['rp'])
@@ -79,7 +79,7 @@ def main():
     x_name = lw + GAP * 2 * MARK['rp'] * s
     for suf, (ring, planet) in SCHEMES.items():
         w = outline(cap=CAP, x0=x_name - ink[0], y0=(lh - CAP) / 2, **WM)
-        files[f'svg/offerorbit-logo{suf}.svg'] = svg_doc(mark_paths(lw / 2, lh / 2, s, ring, planet) + [(w['d'], ring)],
+        files[f'svg/bestfit-logo{suf}.svg'] = svg_doc(mark_paths(lw / 2, lh / 2, s, ring, planet) + [(w['d'], ring)],
                                                          w['ink'][2], lh)
 
     # stacked: the mark half the name's width, over it
@@ -89,17 +89,17 @@ def main():
     top_name = smh + .3 * 2 * MARK['rp'] * ss
     for suf, (ring, planet) in SCHEMES.items():
         w = outline(cap=CAP, x0=-ink[0], y0=top_name - ink[1], **WM)
-        files[f'svg/offerorbit-logo-stacked{suf}.svg'] = svg_doc(
+        files[f'svg/bestfit-logo-stacked{suf}.svg'] = svg_doc(
             mark_paths(nw / 2, smh / 2, ss, ring, planet) + [(w['d'], ring)], nw, w['ink'][3])
 
     # app icons (full-bleed squares: the OS rounds them), a maskable icon, avatars, and a rounded tile for favicon.ico
-    files['svg/offerorbit-app-icon.svg'] = tile(NIGHT, NIGHT_INK, ACC)
-    files['svg/offerorbit-app-icon-blue.svg'] = tile(ACC, WHITE, WHITE)
-    files['svg/offerorbit-app-icon-paper.svg'] = tile(PAPER, INK, ACC)
-    files['svg/offerorbit-icon-maskable.svg'] = tile(NIGHT, NIGHT_INK, ACC, width=.56)      # inside Android's safe circle
-    files['svg/offerorbit-avatar.svg'] = tile(NIGHT, NIGHT_INK, ACC, width=.6)              # shown as a circle
-    files['svg/offerorbit-avatar-blue.svg'] = tile(ACC, WHITE, WHITE, width=.6)
-    files['svg/offerorbit-icon-small.svg'] = tile(NIGHT, NIGHT_INK, ACC, size=48, width=.84, radius=.22, kw=SMALL)
+    files['svg/bestfit-app-icon.svg'] = tile(NIGHT, NIGHT_INK, ACC)
+    files['svg/bestfit-app-icon-blue.svg'] = tile(ACC, WHITE, WHITE)
+    files['svg/bestfit-app-icon-paper.svg'] = tile(PAPER, INK, ACC)
+    files['svg/bestfit-icon-maskable.svg'] = tile(NIGHT, NIGHT_INK, ACC, width=.56)      # inside Android's safe circle
+    files['svg/bestfit-avatar.svg'] = tile(NIGHT, NIGHT_INK, ACC, width=.6)              # shown as a circle
+    files['svg/bestfit-avatar-blue.svg'] = tile(ACC, WHITE, WHITE, width=.6)
+    files['svg/bestfit-icon-small.svg'] = tile(NIGHT, NIGHT_INK, ACC, size=48, width=.84, radius=.22, kw=SMALL)
 
     # the favicon: the small cut on a transparent square; the ring is Ink on light tabs and Night Ink on dark ones
     side = sw_ * 1.04

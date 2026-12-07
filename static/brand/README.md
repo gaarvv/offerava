@@ -1,30 +1,30 @@
-# OfferOrbit logo
+# BestFit logo
 
 **A blue planet, with real jobs in orbit around it.**
 
 The mark draws the name. The planet is your world: your resume at the centre of the search. The ring is the orbit
 of real openings around it, and the openings that fit best pass in front. The ring tilts up and to the right. The
 name is set in Unbounded, whose wide, round letters echo the planet. Space is the language of ambition for the
-people OfferOrbit is for, and a planet makes the name easy to remember.
+people BestFit is for, and a planet makes the name easy to remember.
 
 ## Files
 
 | Use | File |
 |---|---|
-| Logo, light grounds (default) | `svg/offerorbit-logo.svg` |
-| Logo, dark grounds | `svg/offerorbit-logo-reversed.svg` |
-| Logo, one colour | `svg/offerorbit-logo-ink.svg`, `svg/offerorbit-logo-white.svg` |
-| Stacked logo (square spaces, splash screens) | `svg/offerorbit-logo-stacked*.svg` |
-| Mark alone | `svg/offerorbit-mark*.svg` |
-| Mark alone at 24px and below | `svg/offerorbit-mark-small.svg`, `svg/offerorbit-mark-small-reversed.svg` |
-| Wordmark alone | `svg/offerorbit-wordmark*.svg` |
-| App icon (full-bleed square; the OS rounds it) | `svg/offerorbit-app-icon.svg`, `png/offerorbit-app-icon-1024.png` |
-| App icon, blue or paper alternative | `svg/offerorbit-app-icon-blue.svg`, `svg/offerorbit-app-icon-paper.svg` |
-| Social avatar (circle-safe) | `png/offerorbit-avatar-1024.png`, `png/offerorbit-avatar-blue-1024.png` |
+| Logo, light grounds (default) | `svg/bestfit-logo.svg` |
+| Logo, dark grounds | `svg/bestfit-logo-reversed.svg` |
+| Logo, one colour | `svg/bestfit-logo-ink.svg`, `svg/bestfit-logo-white.svg` |
+| Stacked logo (square spaces, splash screens) | `svg/bestfit-logo-stacked*.svg` |
+| Mark alone | `svg/bestfit-mark*.svg` |
+| Mark alone at 24px and below | `svg/bestfit-mark-small.svg`, `svg/bestfit-mark-small-reversed.svg` |
+| Wordmark alone | `svg/bestfit-wordmark*.svg` |
+| App icon (full-bleed square; the OS rounds it) | `svg/bestfit-app-icon.svg`, `png/bestfit-app-icon-1024.png` |
+| App icon, blue or paper alternative | `svg/bestfit-app-icon-blue.svg`, `svg/bestfit-app-icon-paper.svg` |
+| Social avatar (circle-safe) | `png/bestfit-avatar-1024.png`, `png/bestfit-avatar-blue-1024.png` |
 | Browser tab | `favicon.svg` (follows the tab's light or dark theme), `favicon.ico` (16, 32, 48, on a night tile) |
 | Home screen / PWA | `png/apple-touch-icon.png` (180), `png/icon-192.png`, `png/icon-512.png`, `png/icon-maskable-512.png` |
 | Link previews | `png/og-image.png` (1200 x 630; the site serves the same image as `/static/og.png`) |
-| PNGs of every logo and mark | `png/offerorbit-logo*.png` (1600 wide), `png/offerorbit-mark*.png` (1024 wide), transparent |
+| PNGs of every logo and mark | `png/bestfit-logo*.png` (1600 wide), `png/bestfit-mark*.png` (1024 wide), transparent |
 
 Every SVG is plain filled paths (no masks, strokes, effects or live text), so it imports cleanly into Figma,
 Illustrator, Canva or Keynote.

@@ -1,4 +1,4 @@
-/* OfferOrbit frontend: hash router + views. No build step. */
+/* BestFit frontend: hash router + views. No build step. */
 (() => {
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -309,7 +309,7 @@ function inviteNote() {
 
 function invitePanelHTML(r) {
   const link = `${location.origin}/r/${r.code}`, d = daysOf(r.days);
-  const msg = `I’m using OfferOrbit to find real jobs and get a resume written for each one. Sign up with my link and you get ${d} of Pro free with your first plan: ${link}`;
+  const msg = `I’m using BestFit to find real jobs and get a resume written for each one. Sign up with my link and you get ${d} of Pro free with your first plan: ${link}`;
   const stats = r.paid >= r.max ? `${r.paid} friends bought a plan, the most we reward. Friends who join still get their ${d}.`
     : r.joined ? `${r.joined} ${r.joined === 1 ? 'friend' : 'friends'} joined, ${r.paid} bought a plan, ${daysOf(r.paid * r.days)} added to your Pro.`
     : 'No one has joined with your link yet.';
@@ -387,7 +387,7 @@ const LP_RESUME = {  // a fictional sample for the landing page (marked as one t
   extras: [{ title: 'Achievements', items: 'ICPC Asia West Regionalist 2023, ranked 112 of 1,800 teams\nCodeforces Expert (max rating 1,724); 900+ problems solved on LeetCode and Codeforces\nTeam lead, Smart India Hackathon 2023 finalist: offline-first crop-price app for 3 farmer cooperatives' }],
 };
 
-/* The landing page: what OfferOrbit does for one application, then how, then what it won't do.
+/* The landing page: what BestFit does for one application, then how, then what it won't do.
    1. A resume rewritten for every job you apply to (hero, with a sample rewrite as it appears in the app).
    2. Where the jobs come from (the live source list).
    3. How it works: four steps, each shown as the screen you'd see.
@@ -444,8 +444,8 @@ function planCard(p, yes, no = [], tag = '', sub = '') {
 }
 
 function footerHTML() {
-  return `<footer><div class="wrap"><div><a class="brand" href="/" style="margin-bottom:8px" aria-label="OfferOrbit home"><svg class="brand-logo" viewBox="0 0 1126.28 150" aria-hidden="true" focusable="false"><use href="#oo-logo"/></svg></a>
-    <div>© ${new Date().getFullYear()} OfferOrbit. Jobs link to their original postings.</div></div>
+  return `<footer><div class="wrap"><div><a class="brand" href="/" style="margin-bottom:8px" aria-label="BestFit home"><svg class="brand-logo" viewBox="0 0 879.75 150" aria-hidden="true" focusable="false"><use href="#oo-logo"/></svg></a>
+    <div>© ${new Date().getFullYear()} BestFit. Jobs link to their original postings.</div></div>
     <div><a href="/jobs">Browse jobs</a><a href="/drives">Drives</a><a href="/legal#terms">Terms</a><a href="/legal#privacy">Privacy</a><a href="/legal#refunds">Refunds</a><a href="/legal#shipping">Delivery</a><a href="/legal#contact">Contact</a></div></div></footer>`;
 }
 
@@ -2044,10 +2044,12 @@ async function renderCompanies(qs) {
   const load = async () => {
     const my = ++seq;
     $('#coGrid').classList.add('loading');
-    const r = await api(`/api/companies?q=${encodeURIComponent(S.q)}&loc=${encodeURIComponent(S.loc)}&cat=${encodeURIComponent(S.cat)}`).catch(() => null);
+    let fail = '';
+    const r = await api(`/api/companies?q=${encodeURIComponent(S.q)}&loc=${encodeURIComponent(S.loc)}&cat=${encodeURIComponent(S.cat)}`)
+      .catch(e => { fail = e.status === 503 ? e.message : ''; return null; });  // 503: the server says what's paused
     if (my !== seq || !$('#coGrid')) return;  // a newer search, or the visitor has left the page
     $('#coGrid').classList.remove('loading');
-    if (!r) { $('#coGrid').innerHTML = '<p class="hint">Couldn’t load companies. Check your connection and try again.</p>'; return; }
+    if (!r) { $('#coGrid').innerHTML = `<p class="hint">${esc(fail || 'Couldn’t load companies. Check your connection and try again.')}</p>`; return; }
     places = r.places;
     const where = S.loc === 'Remote' ? 'remote' : `in ${S.loc || 'the US'}`;
     const open = r.companies.filter(c => c.jobs).length;
@@ -2158,7 +2160,7 @@ async function renderLogin(q, kind) {
   if (state.me) { OO.go('/my-jobs'); return; }
   const cfg = await loadConfig(), signup = kind === 'signup';
   view.innerHTML = `<div class="app wrap page-in" style="max-width:460px"><div class="panel narrow login-card">
-    <h1 class="h-sm">${signup ? 'Create your free account' : 'Log in to OfferOrbit'}</h1>
+    <h1 class="h-sm">${signup ? 'Create your free account' : 'Log in to BestFit'}</h1>
     <p class="m">${signup ? 'Upload your resume and see jobs that fit your experience.' : 'Your matches, tracker and resume are waiting.'}</p>
     ${q?.get('error') === 'google' ? '<div class="warn" style="margin:0 0 14px">Google sign-in didn’t complete. Try again, or use your email below.</div>' : ''}
     ${cfg.google ? `${googleBtn('Continue with Google', '/my-jobs')}<div class="or"><span>or with email</span></div>` : ''}
@@ -2363,16 +2365,16 @@ function openReceipt(x) {
   const me = state.me, w = open('', '_blank');
   if (!w) return toast('Allow pop-ups to see the receipt');
   const row = (k, v) => `<tr><td>${k}</td><td>${v}</td></tr>`;
-  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>OfferOrbit receipt ${esc(x.ref)}</title>
+  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>BestFit receipt ${esc(x.ref)}</title>
     <style>body{font:15px/1.5 system-ui,-apple-system,Arial,sans-serif;color:#16140f;max-width:640px;margin:40px auto;padding:0 20px}
     h1{font-size:22px;margin:0 0 4px}.m{color:#5c5a50;margin:0}table{width:100%;border-collapse:collapse;margin:24px 0}
     td{padding:10px 0;border-bottom:1px solid #e6e2d7;vertical-align:top}td:last-child{text-align:right;font-weight:600}
     button{font:inherit;padding:8px 16px;border-radius:8px;border:1px solid #16140f;background:#16140f;color:#fff;cursor:pointer}@media print{button{display:none}}</style></head><body>
-    <h1>OfferOrbit · payment receipt</h1><p class="m">${esc(location.host)} · ${esc(support())}</p>
+    <h1>BestFit · payment receipt</h1><p class="m">${esc(location.host)} · ${esc(support())}</p>
     <table>${row('Billed to', `${esc(me.name || '')}<br>${esc(me.email)}`)}${row('Receipt no.', esc(x.ref))}${row('Date', fmtDate(x.paid_at))}
       ${row('Plan', esc(x.plan_name))}${row('Validity', `${x.days} days${x.valid_until ? ` · Pro until ${fmtDate(x.valid_until)}` : ''}`)}
       ${row('Paid with', esc(x.method) + (x.utr ? ` · UTR ${esc(x.utr)}` : ''))}${row('Amount', money(x.amount, x.currency))}</table>
-    <p class="m">One-time payment. Nothing renews automatically.${(x.method || '').includes('Dodo') ? ' Your tax invoice comes from Dodo Payments, our merchant of record.' : ''} Refund policy: offerorbit.vercel.app/legal#refunds</p>
+    <p class="m">One-time payment. Nothing renews automatically.${(x.method || '').includes('Dodo') ? ' Your tax invoice comes from Dodo Payments, our merchant of record.' : ''} Refund policy: ${esc(location.host)}/legal#refunds</p>
     <p style="margin-top:22px"><button onclick="print()">Print or save as PDF</button></p></body></html>`);
   w.document.close();
 }
@@ -2752,7 +2754,7 @@ async function route() {
 async function routeTo(h) {
   const [path, qs = ''] = h.split('?');
   const base = path.split('#').slice(0, 2).join('#');
-  document.title = TITLES[base] ? `${TITLES[base]} · OfferOrbit` : HOME_TITLE;
+  document.title = TITLES[base] ? `${TITLES[base]} · BestFit` : HOME_TITLE;
   renderNav();
   trackView();
   view.onkeydown = view.onchange = view.onfocusout = view.onclick = null;  // page-level handlers belong to the page being left

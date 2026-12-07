@@ -244,7 +244,7 @@ def score(job: Job, resume_skills: set[str], cfg: dict, yoe: float | None = None
     overlap = job_skills & resume_skills
     s.matched = sorted(overlap, key=lambda k: (k in LOW_SIGNAL, k))
     s.missing = sorted(k for k in job_skills - resume_skills if k not in LOW_SIGNAL)
-    if job.description:
+    if job.description or job.extra.get("dlen"):  # dlen: a pool job, loaded without its text
         ow = sum(_weight(k) for k in overlap)
         jw = sum(_weight(k) for k in job_skills)
         coverage = min(1.0, ow / max(3.0, min(jw, 8.0)))

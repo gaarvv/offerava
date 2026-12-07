@@ -1,4 +1,4 @@
-# OfferOrbit growth playbook (US)
+# BestFit growth playbook (US)
 
 Rewritten 2026-12-04 for the US product. The India playbook (UPI, Telegram digest, college WhatsApp groups) is in git history.
 
@@ -20,7 +20,7 @@ score). Every post, page and link should push there. Revenue follows once checko
 
 ## What we say (the wedge)
 
-> Most job postings never say whether they sponsor. OfferOrbit shows you both: what the posting says, and how many new
+> Most job postings never say whether they sponsor. BestFit shows you both: what the posting says, and how many new
 > H-1Bs USCIS approved for that company last year. Then it scores every job against your resume.
 
 In a test search of 400 entry-level jobs, **1** posting said it sponsors; **336** were at companies with new H-1B approvals
@@ -35,7 +35,7 @@ it's history, not a promise. That honesty is the difference from tools that gues
 | Teal | Resume builder + job tracker | $29 / 30 days |
 | Careerflow | Resume, LinkedIn optimizer, tracker | paid tiers |
 | H1BGrader / MyVisaJobs | H-1B filing data, no matching | free, ad-funded |
-| **OfferOrbit** | Matching + sponsorship from both sources + AI resumes | **$12 / 2 weeks, $19 / 30 days, $39 / 3 months**, no renewal |
+| **BestFit** | Matching + sponsorship from both sources + AI resumes | **$12 / 2 weeks, $19 / 30 days, $39 / 3 months**, no renewal |
 
 **Edge:** passes that don't renew (people in an active search hate subscriptions), and sponsorship shown from two
 labelled sources instead of one guess.
@@ -81,7 +81,7 @@ and shows per channel how many added a resume, made an account, wrote an AI resu
 **LinkedIn**
 > Most new grad job postings never say whether they sponsor a visa. I checked 400: one did.
 >
-> So OfferOrbit now shows two things side by side: what the posting says, and how many new H-1Bs USCIS approved for
+> So BestFit now shows two things side by side: what the posting says, and how many new H-1Bs USCIS approved for
 > the company last year. Then it scores every job against your resume and rewrites it for the ones you pick.
 >
 > Free to try, no account needed. Link in comments.

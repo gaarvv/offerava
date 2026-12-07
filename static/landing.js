@@ -111,7 +111,7 @@
     root.classList.toggle('lx-snap', !reduce && !fine);  // touch screens: the story's chapters snap (CSS)
 
     view.innerHTML = `<div class="lx">
-    <section class="lx-story" data-nav="dark" aria-label="What OfferOrbit does">
+    <section class="lx-story" data-nav="dark" aria-label="What BestFit does">
       <div class="lx-stage" aria-hidden="true"><canvas class="lx-canvas"></canvas><div class="lx-hud"></div></div>
       <div class="lx-steps">
         <header class="lx-step lx-hero" data-step="0" data-stop><div class="lx-step-in">
@@ -183,7 +183,7 @@
           <li><b>Anything it can’t confirm is flagged</b> for you to check before you send it.</li>
         </ul>
       </div>
-      <figure class="lx-page lx-tilt" aria-label="A sample resume typeset by OfferOrbit">
+      <figure class="lx-page lx-tilt" aria-label="A sample resume typeset by BestFit">
         <div class="lx-texclip"><div class="lx-texscale">${window.TeX ? TeX.page(TeX.fromResume(LX_RESUME)) : ''}</div></div>
         <figcaption>A sample resume for a fictional new grad, filled to exactly one page.</figcaption>
       </figure>
@@ -193,8 +193,8 @@
       <div class="lx-head"><h2 data-split>What you get, side by side.</h2>
         <p class="lx-fade">Job apps for new grads mostly charge around $40 a month. Here’s where we’re different.</p></div>
       <div class="lx-table-wrap lx-list"><table class="lx-table">
-        <thead><tr><th scope="col"><span class="sr-only">What</span></th><th scope="col">OfferOrbit</th><th scope="col">Typical job apps</th></tr></thead>
-        <tbody>${COMPARE.map(([k, a, b], i) => `<tr style="--i:${i}"><th scope="row">${esc(k)}</th><td data-label="OfferOrbit">${esc(a)}</td><td data-label="Typical job apps">${esc(b)}</td></tr>`).join('')}</tbody>
+        <thead><tr><th scope="col"><span class="sr-only">What</span></th><th scope="col">BestFit</th><th scope="col">Typical job apps</th></tr></thead>
+        <tbody>${COMPARE.map(([k, a, b], i) => `<tr style="--i:${i}"><th scope="row">${esc(k)}</th><td data-label="BestFit">${esc(a)}</td><td data-label="Typical job apps">${esc(b)}</td></tr>`).join('')}</tbody>
       </table></div>
     </div></section>
 

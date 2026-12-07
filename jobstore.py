@@ -3,6 +3,9 @@
 Scraping is the slow part, so it runs on a schedule (web app) or on demand (CLI). Descriptions
 already in the DB are never re-fetched, so repeat runs only pay for postings that are new.
 """
+import base64
+import gzip
+import hashlib
 import json
 import os
 import re
@@ -10,7 +13,7 @@ import threading
 import time
 
 from db import conn, get_meta, set_meta
-from livesearch import LIVE_SOURCES, REMOTE_RX, city_of, region_ok
+from livesearch import LIVE_SOURCES, REMOTE_RX, city_of, region_ok, workplace
 from scorer import JUNIOR_TITLE, analyze, keep, keep_any, location_ok, placeholder, required_years, title_relevant, too_old
 import sources
 from sources import Job, fetch_boards, fill_details, linkedin_fill_details, linkedin_search, log
@@ -47,13 +50,30 @@ def _row_to_job(r) -> Job:
     if (j.source == "Hirist" and j.extra.get("workplace") == "remote" and city_of(j.location)
             and not REMOTE_RX.search(j.location)):
         j.extra["workplace"] = "onsite"
+    if "dlen" in r.keys():  # loaded without its text (see _SLIM): how long the text is
+        j.extra["dlen"] = r["dlen"] or 0
+    if j.extra.get("wp"):  # hybrid or remote as the text says, read when it was saved
+        j.extra.setdefault("_wp", j.extra["wp"])
     analyze(j)  # fills in level, sponsorship and pay for rows saved before they were stored
     return j
 
 
 LIVE_TTL = float(os.environ.get("LIVE_JOB_DAYS", "4")) * 86400
 MS_DETAILS_PER_REFRESH = 25
-_EXTRA_KEYS = ("workplace", "salary", "sponsor", "level", "batches", "via", "src_min", "src_max", "partial", "tags")
+_EXTRA_KEYS = ("workplace", "salary", "sponsor", "level", "batches", "via", "src_min", "src_max", "partial", "tags", "wp",
+               "tv")
+_FROM_TEXT = ("level", "batches", "sponsor", "salary", "wp")  # what's read from a posting's text (wp: workplace)
+# The rules that read a posting's text (scorer.level, usfacts, livesearch.workplace) as of this number. A refresh
+# carries what was read over to a posting whose board doesn't send its text again; change a rule, bump this, and the
+# next refresh reads those texts once more.
+TEXT_RULES = 1
+_md5 = lambda t: hashlib.md5(t.encode()).hexdigest()
+
+# What a cold start reads: every column but the postings' text, which is about 50 MB for 8,000 jobs (Neon's free plan
+# allows 5 GB of transfer a month, and every new Vercel instance loads the pool), plus how long each text is. A text is
+# read when someone opens its job (get()).
+_SLIM = ("SELECT key, source, id, title, company, location, url, '' AS description, posted, seniority, skills, "
+         "min_years, first_seen, last_seen, extra, LENGTH(description) AS dlen FROM jobs")
 _REREAD = os.environ.get("REREAD_JOBS", "0") == "1"
 
 
@@ -63,6 +83,8 @@ def save_live(jobs: list[Job]) -> None:
     if not jobs:
         return
     now = time.time()
+    for j in jobs:
+        j.extra["wp"], j.extra["tv"] = workplace(j), TEXT_RULES
     rows = [(j.key, j.source, j.id, j.title, j.company, j.location, j.url, j.description or "", (j.posted or "")[:10],
              j.seniority or "", json.dumps(j.extra.get("skills") or []), j.extra.get("min_years"), now, now,
              json.dumps({k: j.extra[k] for k in _EXTRA_KEYS if j.extra.get(k) not in (None, "", [])}))
@@ -99,8 +121,24 @@ def refresh(cfg: dict, linkedin: bool = True, budget: float | None = None) -> di
         t0 = time.time()
         deadline = t0 + (budget if budget is not None else float(os.environ.get("REFRESH_BUDGET", "1800")))
         db = conn()
+        # What's saved already, without the postings' text (about 50 MB): a fingerprint of each text instead, and what
+        # was read from it. A posting its board sends again without text keeps all that, and nothing is downloaded.
         cached = {r["key"]: r for r in db.execute(
-            "SELECT key, description, seniority, posted, skills, min_years FROM jobs WHERE description != ''")}
+            "SELECT key, seniority, posted, skills, min_years, extra, md5(description) AS dmd5 FROM jobs WHERE description != ''")}
+        reread: list[Job] = []  # saved before what's read from the text was saved with it: its text is read once
+
+        def reuse(j: Job) -> None:
+            c = cached[j.key]
+            saved = json.loads(c["extra"] or "{}")
+            if saved.get("tv") != TEXT_RULES or "level" not in saved:
+                reread.append(j)
+                return
+            for k in _FROM_TEXT:
+                if k in saved:
+                    j.extra.setdefault(k, saved[k])
+            j.extra.setdefault("_wp", saved["wp"])
+            j.extra.setdefault("skills", json.loads(c["skills"] or "[]"))
+            j.extra.setdefault("min_years", c["min_years"])
         live = tuple(s for s in LIVE_SOURCES if s != "LinkedIn" or not linkedin)  # sources this refresh doesn't scrape
         marks = ",".join("?" * len(live))
         prev_count = db.execute(f"SELECT COUNT(*) FROM jobs WHERE source NOT IN ({marks})", live).fetchone()[0]
@@ -113,7 +151,7 @@ def refresh(cfg: dict, linkedin: bool = True, budget: float | None = None) -> di
             need = []
             for j in cards:
                 if j.key in cached:  # reuse the description we already have
-                    j.description = cached[j.key]["description"]
+                    reuse(j)
                     j.seniority = cached[j.key]["seniority"] or ""
                 else:
                     need.append(j)
@@ -142,7 +180,7 @@ def refresh(cfg: dict, linkedin: bool = True, budget: float | None = None) -> di
                 continue
             if j.key in cached:  # never re-fetch a description we already have
                 j.extra.pop("detail")
-                j.description = cached[j.key]["description"]
+                reuse(j)
                 j.posted = j.posted or cached[j.key]["posted"] or ""
             else:
                 need.append(j)
@@ -158,16 +196,23 @@ def refresh(cfg: dict, linkedin: bool = True, budget: float | None = None) -> di
             j.extra.pop("detail", None)
         log(f"Boards: {len(boards)} postings, fetched {filled}/{len(need)} new descriptions")
         found += [j for j in boards if location_ok(j, cfg)]
+        for i in range(0, len(reread), 400):
+            part = reread[i:i + 400]
+            texts = {r["key"]: r["description"] for r in db.execute(
+                f"SELECT key, description FROM jobs WHERE key IN ({','.join('?' * len(part))})", [j.key for j in part])}
+            for j in part:
+                j.description = texts.get(j.key) or j.description
 
         now = time.time()
         rows = []
         for j in found:
             c = cached.get(j.key)
-            if c and "skills" not in j.extra and c["skills"] and c["description"] == j.description:
+            if c and "skills" not in j.extra and c["skills"] and j.description and c["dmd5"] == _md5(j.description):
                 # unchanged since the last run: its skills are as they were (reading them again is ~15 ms a job,
                 # about a minute for the whole pool, and Vercel stops the refresh at 300 s)
                 j.extra["skills"], j.extra["min_years"] = json.loads(c["skills"]), c["min_years"]
             analyze(j)
+            j.extra["wp"], j.extra["tv"] = workplace(j), TEXT_RULES
             rows.append((j.key, j.source, j.id, j.title, j.company, j.location, j.url, j.description,
                          j.posted[:10], j.seniority, json.dumps(j.extra["skills"]), j.extra["min_years"],
                          now, now, json.dumps({k: j.extra[k] for k in _EXTRA_KEYS
@@ -202,6 +247,7 @@ def refresh(cfg: dict, linkedin: bool = True, budget: float | None = None) -> di
                 raise
             global _pool
             _pool = None  # force reload on next read
+        _save_snapshot(str(now))  # first, so an instance that sees this refresh finds its copy
         set_meta("last_refresh", str(now))
         stats = {"jobs": len(found), "new_descriptions": filled, "seconds": round(time.time() - t0, 1)}
         log(f"Refresh done: {stats}")
@@ -223,12 +269,41 @@ def pool() -> list[Job]:
         if _pool is None:
             _pool_version = get_meta("last_refresh", "")
             # US tech jobs only: a board can list a job abroad that was saved before a location rule changed
-            _pool_all = [j for j in map(_row_to_job, conn().execute("SELECT * FROM jobs"))
+            _pool_all = [j for j in map(_row_to_job, _pool_rows(_pool_version))
                          if keep_any(j) and location_ok(j) and region_ok(j)]
             _pool = [j for j in _pool_all if keep(j)]
             _index = {j.key: j for j in _pool_all}
             _pool_checked = now
         return _pool
+
+
+def _pool_rows(version: str):
+    """The pool's rows: the compressed copy the last refresh saved (about 0.4 MB) when it's that refresh's, else the
+    table without the postings' text (about 3 MB)."""
+    if _REREAD:
+        return conn().execute("SELECT * FROM jobs")
+    try:
+        snap = json.loads(gzip.decompress(base64.b64decode(get_meta("pool_snapshot", "") or "")))
+        if version and snap["v"] == version:
+            return [dict(zip(snap["cols"], r)) for r in snap["rows"]]
+    except (ValueError, OSError, KeyError, TypeError):  # none saved yet, or one that can't be read
+        pass
+    return conn().execute(_SLIM)
+
+
+def _save_snapshot(version: str) -> None:
+    rows = conn().execute(_SLIM).fetchall()
+    cols = list(rows[0].keys()) if rows else []
+    data = json.dumps({"v": version, "cols": cols, "rows": [[r[c] for c in cols] for r in rows]}, separators=(",", ":"))
+    set_meta("pool_snapshot", base64.b64encode(gzip.compress(data.encode(), 6)).decode())
+
+
+def describe(j: Job) -> str:
+    """A pool job's full text. The pool is loaded without it; it's read the first time it's needed and kept."""
+    if not j.description and j.extra.get("dlen"):
+        row = conn().execute("SELECT description FROM jobs WHERE key=?", (j.key,)).fetchone()
+        j.description = (row["description"] if row else "") or ""
+    return j.description or ""
 
 
 def left_out() -> dict:
@@ -252,6 +327,7 @@ _lock_get = threading.Lock()
 def get(key: str) -> Job | None:
     pool()
     if key in _index:
+        describe(_index[key])
         return _index[key]
     now = time.time()
     with _lock_get:

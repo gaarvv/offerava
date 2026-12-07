@@ -14,7 +14,7 @@ from types import SimpleNamespace
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 _tmp = tempfile.mkdtemp(prefix="oo-test-")
-os.environ.update(DB_PATH=os.path.join(_tmp, "test.db"), DISABLE_SCHEDULER="1", ADMIN_EMAILS="boss@offerorbit.test")
+os.environ.update(DB_PATH=os.path.join(_tmp, "test.db"), DISABLE_SCHEDULER="1", ADMIN_EMAILS="boss@bestfit.test")
 
 import growth  # noqa: E402
 import h1b  # noqa: E402
@@ -92,7 +92,7 @@ def test_funnel_counts_people_once_and_credits_first_touch():
         return db.execute("INSERT INTO users(email, name, pw_hash, created) VALUES(?,?,?,?) RETURNING id",
                           (email, "", "x", now - 30)).fetchone()[0]
 
-    maya, boss, qa = user("maya@uni.test"), user("boss@offerorbit.test"), user("qa@example.com")
+    maya, boss, qa = user("maya@uni.test"), user("boss@bestfit.test"), user("qa@example.com")
     # Maya: arrives from an SEO page, uploads as a guest, searches signed in, interviews, pays
     ev("pageview", "v1", utm="seo / jobs")
     ev("resume_upload", "v1", utm="guest")
@@ -172,6 +172,71 @@ def test_company_counts_are_worked_out_once_per_pool():
     finally:
         server.jobstore.pool_all, server._tracked_jobs = real
         server._co_counts.clear()
+
+
+# ----------------------------------------------------------------------------- the database's traffic, and outages
+def test_refresh_and_cold_starts_leave_the_postings_text_in_the_database():
+    """Every Vercel cold start read every posting's text (about 50 MB) until Neon's free plan ran out of transfer
+    (2026-12-07). The pool now loads without it and reads one when its job is opened; a refresh compares by
+    fingerprint and keeps what was read from a text its board didn't send again."""
+    import json
+    import jobstore
+    from sources import Job
+    today = time.strftime("%Y-%m-%d")
+    hybrid = "We work hybrid, three days a week in our New York office. No experience required. " * 3
+    remote = "You need 3+ years of experience with Python. We are unable to sponsor visas for this role. " * 3
+
+    def boards(again):
+        a = Job("Greenhouse", "t1", "Software Engineer", "Northwind", "New York, NY", "https://nw.test/1", hybrid, today)
+        b = Job("Workday", "t2", "Backend Engineer", "Northwind", "Remote - US", "https://nw.test/2", "" if again else remote, today)
+        if again:
+            b.extra["detail"] = ("workday", "x")  # this time its board sends no text: the saved one stands
+        return [a, b]
+
+    cfg = json.loads((ROOT / "config.json").read_text(encoding="utf-8"))
+    rows = lambda: {r["key"]: dict(r) for r in server.conn().execute("SELECT * FROM jobs WHERE company='Northwind'")}
+    real = jobstore.fetch_boards, jobstore.fill_details
+    try:
+        jobstore.fill_details = lambda need, deadline: 0
+        jobstore.fetch_boards = lambda cfg: boards(False)
+        jobstore.refresh(cfg, linkedin=False, budget=60)
+        first = rows()
+        jobstore.fetch_boards = lambda cfg: boards(True)
+        jobstore.refresh(cfg, linkedin=False, budget=60)
+        second = rows()
+    finally:
+        jobstore.fetch_boards, jobstore.fill_details = real
+    b1, b2 = first["Workday:t2"], second["Workday:t2"]
+    assert b2["description"] == remote and b2["skills"] == b1["skills"] and b2["min_years"] == b1["min_years"] == 3, b2
+    assert json.loads(b2["extra"]) == json.loads(b1["extra"]) and json.loads(b1["extra"])["sponsor"] == "no", (b1, b2)
+
+    jobstore._pool = None                                   # a cold start: from the copy the refresh saved
+    assert jobstore._pool_rows(jobstore.get_meta("last_refresh")).__class__ is list
+    pool = {j.key: j for j in jobstore.pool_all()}
+    a = pool["Greenhouse:t1"]
+    assert a.description == "" and a.extra["dlen"] == len(hybrid)
+    assert livesearch.workplace(a) == "hybrid"                # read from the text when it was saved
+    assert jobstore.get("Greenhouse:t1").description == hybrid  # the text, once the job is opened
+
+
+def test_a_database_outage_keeps_the_home_page_up():
+    """Neon refusing connections took every page down with it, the home page included."""
+    from fastapi.testclient import TestClient
+    import db
+    import jobstore
+
+    def down():
+        raise db.DatabaseDown("quota")
+    real = jobstore.pool_all
+    jobstore.pool_all = down
+    try:
+        c = TestClient(server.app)
+        home = c.get("/")
+        assert home.status_code == 200 and home.headers["cache-control"] == "no-store", home.headers
+        api = c.get("/api/companies?q=stripe")
+        assert api.status_code == 503 and "Nothing you saved is lost" in api.json()["detail"], api.text
+    finally:
+        jobstore.pool_all = real
 
 
 if __name__ == "__main__":

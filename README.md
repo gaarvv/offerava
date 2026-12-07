@@ -1,9 +1,9 @@
-# OfferOrbit
+# BestFit
 
 Live at **https://offerorbit.vercel.app**. Pushing to `main` deploys to Vercel automatically.
 
 **The `us-launch` branch is the US version** (the live site on `main` is still the India one). For US new grads and
-early-career tech: OfferOrbit reads US employers' own career pages every day (about 300 Greenhouse, Lever, Ashby and
+early-career tech: BestFit reads US employers' own career pages every day (about 300 Greenhouse, Lever, Ashby and
 Workday boards plus the Amazon, Google, Microsoft, Apple, IBM, Atlassian and Oracle career sites), leaves out postings
 older than 90 days and recruiters' test listings, scores every opening against your resume out of 100 with the parts
 shown, reads each posting's own words for years of experience, visa sponsorship (`usfacts.py`) and pay, and writes a

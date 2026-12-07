@@ -746,7 +746,8 @@ def dedupe_key(j: Job) -> str:
 
 def _better(a: Job, b: Job) -> Job:
     """Of two copies of one opening, keep the one with the fuller description; a company's own site wins ties."""
-    rank = lambda j: (not j.extra.get("partial"), len(j.description or "") > 400, j.source not in LIVE_SOURCES)
+    rank = lambda j: (not j.extra.get("partial"), max(len(j.description or ""), j.extra.get("dlen") or 0) > 400,
+                      j.source not in LIVE_SOURCES)  # dlen: a pool job, loaded without its text
     keep, other = (a, b) if rank(a) >= rank(b) else (b, a)
     if not keep.posted and other.posted:  # a saved copy with the fuller description may predate the date being read
         keep.posted = other.posted

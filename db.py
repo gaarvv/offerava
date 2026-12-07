@@ -4,6 +4,7 @@ SQLite by default (local dev, single VPS). Set DATABASE_URL to use Postgres inst
 the same SQLite-flavoured SQL is translated on the fly, so callers don't care which one they get.
 """
 import functools
+import hashlib
 import os
 import re
 import sqlite3
@@ -15,6 +16,13 @@ DB_PATH = Path(os.environ.get("DB_PATH", Path(__file__).parent / "data" / "app.d
 DATABASE_URL = os.environ.get("DATABASE_URL") or os.environ.get("POSTGRES_URL", "")
 PG = DATABASE_URL.startswith(("postgres://", "postgresql://"))
 _local = threading.local()
+
+
+class DatabaseDown(RuntimeError):
+    """The database can't be reached: an outage, or the host refusing connections (Neon does over a plan quota)."""
+
+
+_down_until = 0.0  # after a failed connect, fail fast for a while instead of every request waiting out the timeout
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS jobs (
@@ -107,6 +115,8 @@ def _sqlite() -> sqlite3.Connection:
     c.row_factory = sqlite3.Row
     c.execute("PRAGMA journal_mode=WAL")
     c.execute("PRAGMA synchronous=NORMAL")
+    # Postgres has md5(); the refresh compares saved descriptions by it instead of downloading them
+    c.create_function("md5", 1, lambda t: None if t is None else hashlib.md5(t.encode()).hexdigest(), deterministic=True)
     c.executescript(SCHEMA)
     for table, col, typ in MIGRATIONS:
         if col not in {r["name"] for r in c.execute(f"PRAGMA table_info({table})")}:
@@ -155,11 +165,17 @@ class _PgConn:
         self._connect()
 
     def _connect(self):
-        global _schema_ready
+        global _schema_ready, _down_until
         import psycopg
+        if time.time() < _down_until:
+            raise DatabaseDown("the database refused a connection a moment ago")
         # prepare_threshold=None: Neon's pooler (pgbouncer, transaction mode) can't share prepared statements.
-        self._c = psycopg.connect(DATABASE_URL, autocommit=True, prepare_threshold=None,
-                                  row_factory=_row_factory, connect_timeout=10)
+        try:
+            self._c = psycopg.connect(DATABASE_URL, autocommit=True, prepare_threshold=None,
+                                      row_factory=_row_factory, connect_timeout=10)
+        except psycopg.OperationalError as e:
+            _down_until = time.time() + 30
+            raise DatabaseDown(str(e).strip().splitlines()[-1][:300]) from e
         if not _schema_ready:
             # Another cold start may be creating the same objects at the same moment; that's fine.
             race = (psycopg.errors.UniqueViolation, psycopg.errors.DuplicateColumn, psycopg.errors.DuplicateTable)
@@ -219,6 +235,10 @@ def set_meta(k: str, v: str) -> None:
 
 def track(kind: str, *, visitor: str = "", user_id: int | None = None, path: str = "", ref: str = "",
           utm: str = "", amount: int | None = None) -> None:
-    """First-party analytics event (pageview, signup, resume_upload, checkout_start, purchase...)."""
-    conn().execute("INSERT INTO events(ts, kind, visitor, user_id, path, ref, utm, amount) VALUES(?,?,?,?,?,?,?,?)",
-                   (time.time(), kind, visitor[:64], user_id, path[:200], ref[:200], utm[:120], amount))
+    """First-party analytics event (pageview, signup, resume_upload, checkout_start, purchase...). Never breaks the
+    request it counts: with the database down, the event is dropped."""
+    try:
+        conn().execute("INSERT INTO events(ts, kind, visitor, user_id, path, ref, utm, amount) VALUES(?,?,?,?,?,?,?,?)",
+                       (time.time(), kind, visitor[:64], user_id, path[:200], ref[:200], utm[:120], amount))
+    except DatabaseDown:
+        pass

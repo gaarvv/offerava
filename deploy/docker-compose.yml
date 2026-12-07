@@ -19,7 +19,7 @@ services:
     restart: unless-stopped
     ports: ["80:80", "443:443"]
     environment:
-      DOMAIN: ${DOMAIN:?set DOMAIN in .env, e.g. offerorbit.in}
+      DOMAIN: ${DOMAIN:?set DOMAIN in .env, e.g. bestfitroles.com}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddydata:/data
