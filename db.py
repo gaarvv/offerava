@@ -1,6 +1,6 @@
 """Storage shared by the CLI and the web app.
 
-SQLite by default (local dev, single VPS). Set DATABASE_URL to use Postgres instead (Vercel + Neon):
+SQLite by default (local dev, single VPS). Set DATABASE_URL to use Postgres instead (Vercel + a hosted Postgres, Render today):
 the same SQLite-flavoured SQL is translated on the fly, so callers don't care which one they get.
 """
 import functools
@@ -19,7 +19,7 @@ _local = threading.local()
 
 
 class DatabaseDown(RuntimeError):
-    """The database can't be reached: an outage, or the host refusing connections (Neon does over a plan quota)."""
+    """The database can't be reached: an outage, or the host refusing connections (as Neon did over its free quota)."""
 
 
 _down_until = 0.0  # after a failed connect, fail fast for a while instead of every request waiting out the timeout
@@ -169,7 +169,7 @@ class _PgConn:
         import psycopg
         if time.time() < _down_until:
             raise DatabaseDown("the database refused a connection a moment ago")
-        # prepare_threshold=None: Neon's pooler (pgbouncer, transaction mode) can't share prepared statements.
+        # prepare_threshold=None: a pgbouncer-style pooler (transaction mode) can't share prepared statements.
         try:
             self._c = psycopg.connect(DATABASE_URL, autocommit=True, prepare_threshold=None,
                                       row_factory=_row_factory, connect_timeout=10)
