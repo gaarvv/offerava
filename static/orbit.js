@@ -567,7 +567,9 @@
         }
         if (drag.moved) {
           const d = -dx * .0065 * (1 - fitNow);   // the front of the ring follows the hand
-          spin += d; spinV = d / Math.max(.008, (now - drag.t) / 1000);
+          // the speed it's let go at: averaged over the last few moves and capped, so a flick turns it gently on
+          const v = Math.max(-2.2, Math.min(2.2, d / Math.max(.016, (now - drag.t) / 1000)));
+          spin += d; spinV = spinV * .6 + v * .4;
           drag.x = e.clientX; drag.t = now;
           if (still) frame(performance.now());
         }

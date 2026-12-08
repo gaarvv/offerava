@@ -58,89 +58,110 @@ a{color:inherit}
 @media (prefers-reduced-motion:reduce){#view>*,#view.leaving,#view .app-head h1{animation:none}}
 
 /* ------------------------------------------------------------ nav: a plain bar
-   The wordmark, the links beside it, then search, Log in and the one action, every control on one 36 px line. At the
-   top of a page the bar is the page itself (no band across the hero's sky); once the page moves under it, it takes the
-   ground's colour. All of it lives here: the older layers (app.css, ux.css, theme.css, flow.css) are overridden. */
-.nav{position:fixed;inset:0 0 auto 0;width:100%;height:64px;padding:0 var(--gutter);display:flex;align-items:center;gap:4px;
-  background:none;color:var(--ink);border:0;border-radius:0;box-shadow:none;transform:none;animation:none;z-index:60;
-  box-sizing:border-box;backdrop-filter:none;-webkit-backdrop-filter:none}
+   Three parts on one line: the wordmark at the left, the links centred on the page, and at the right search, Log in and
+   the one action (white, so the hero's blue button stays the page's one blue). At the top of a page the bar is the page
+   itself (the sky runs on behind it); once the page moves under it, it takes the ground's colour, and on the landing
+   page it slips away while you read down and comes back the moment you scroll up. Everything for the nav is here: the
+   older layers (app.css, ux.css, theme.css, flow.css) are overridden. */
+.nav{position:fixed;inset:0 0 auto 0;width:100%;height:72px;padding:0 var(--gutter);display:grid;
+  grid-template-columns:1fr auto 1fr;align-items:center;gap:16px;background:none;color:var(--ink);border:0;border-radius:0;
+  box-shadow:none;transform:none;animation:none;z-index:60;box-sizing:border-box;backdrop-filter:none;-webkit-backdrop-filter:none;
+  transition:transform .34s cubic-bezier(.3,.05,.08,1)}
 .nav::before{content:"";position:absolute;inset:0;z-index:-1;background:var(--ground);opacity:0;transition:opacity .2s ease;pointer-events:none}
-.nav.solid::before,.nav:has(.nav-menu[aria-expanded="true"])::before{opacity:1}
-.nav:has(.nav-menu[aria-expanded="true"])::before{background:var(--s1)}   /* open, the bar and its sheet are one surface, a step up */
+.nav.solid::before,html.menu-open .nav::before{opacity:1}
+.nav.away:not(:focus-within){transform:translateY(-100%)}
+html.menu-open .nav.away{transform:none}
 .brand{display:inline-flex;align-items:center;gap:10px;font-weight:650;font-size:18px;letter-spacing:-.02em;text-decoration:none;color:inherit}
-.brand-logo{display:block;height:22px;width:auto;flex:none}  /* the logo: planet in Orbit Blue, ring and name in currentColor */
-.nav .brand{height:44px;margin-right:24px;border-radius:6px;flex:none}
+.brand-logo{display:block;height:24px;width:auto;flex:none}  /* the logo: planet in Orbit Blue, ring and name in currentColor */
+.nav .brand{grid-column:1;justify-self:start;height:44px;margin:0;border-radius:6px}
 .nav .brand:focus-visible{outline:2px solid var(--acc-text);outline-offset:6px}
-.nav .links{display:flex;align-items:center;gap:0;margin:0 auto 0 0;min-width:0;flex-wrap:nowrap}
-.nav .links a{display:inline-flex;align-items:center;height:36px;padding:0 12px;border-radius:999px;background:none;opacity:1;
-  color:var(--mute);font:500 15px/1 var(--font);letter-spacing:-.005em;text-decoration:none;white-space:nowrap}
+.nav .links{grid-column:2;display:flex;align-items:center;gap:6px;margin:0;min-width:0;flex-wrap:nowrap}
+.nav .links a{position:relative;display:inline-flex;align-items:center;height:40px;padding:0 14px;border-radius:8px;background:none;opacity:1;
+  color:var(--ink-2);font:500 15px/1 var(--font);letter-spacing:-.01em;text-decoration:none;white-space:nowrap}
+.nav .links a::after{content:"";position:absolute;left:14px;right:14px;bottom:5px;height:1.5px;border-radius:2px;background:currentColor;
+  transform:scaleX(0);transition:transform .28s cubic-bezier(.3,.05,.08,1)}
 .nav .links a:hover,.nav .links a.on{color:var(--ink);background:none}
+.nav .links a:hover::after,.nav .links a.on::after{transform:scaleX(1)}
 .nav .links a:focus-visible{outline:2px solid var(--acc-text);outline-offset:0}
+.nav-end{grid-column:3;justify-self:end;display:flex;align-items:center;gap:6px}
 
-/* search: opens the palette (ux.js); the word and its shortcut, quiet until pointed at */
-.nav .nav-search{all:unset;box-sizing:border-box;display:inline-flex!important;align-items:center;gap:8px;height:36px;padding:0 6px 0 12px;
-  border-radius:999px;background:none;color:var(--mute);font:500 15px/1 var(--font);cursor:pointer;flex:none;touch-action:manipulation}
-.nav .nav-search:hover{background:var(--s2);color:var(--ink)}
-.nav .nav-search:focus-visible{outline:2px solid var(--acc-text);outline-offset:0}
-.nav .nav-search svg{width:16px;height:16px;flex:none}
-.nav .nav-search span{display:inline}
-.nav .nav-search .kbd{display:inline-block;font:500 12px/1 var(--font);color:var(--dim);background:var(--s2);border:0;border-radius:6px;padding:5px 7px;margin-left:2px}
-.nav .nav-search:hover .kbd{background:var(--s3);color:var(--mute)}
-@media (max-width:1100px){.nav .nav-search{width:40px;padding:0;justify-content:center}.nav .nav-search span,.nav .nav-search .kbd{display:none}}
+/* search: opens the palette (ux.js); a round button, its shortcut in its tooltip. The round buttons' fill is a light wash,
+   not a surface colour, so they show on the sky's glow as well as on the plain ground. */
+.nav .nav-search{all:unset;box-sizing:border-box;display:inline-flex!important;align-items:center;justify-content:center;width:40px;height:40px;
+  border-radius:999px;background:rgba(238,240,246,.07);color:var(--ink-2);cursor:pointer;flex:none;touch-action:manipulation}
+.nav .nav-search:hover{background:rgba(238,240,246,.13);color:var(--ink)}
+.nav .nav-search:focus-visible{outline:2px solid var(--acc-text);outline-offset:2px}
+.nav .nav-search svg{width:17px;height:17px;flex:none}
+.nav .nav-search span,.nav .nav-search .kbd{display:none}
 
-/* Log in, Account, Log out: words; the action: the one filled button */
-.nav-cta{display:flex;align-items:center;gap:4px;margin:0}
-.nav .btn{min-height:36px;height:36px;padding:0 14px;border-radius:999px;font:500 15px/1 var(--font);letter-spacing:-.005em}
+/* Log in, Account, Log out: words; the action: the one filled button, its arrow leaning on toward where it goes */
+.nav-cta{display:flex;align-items:center;gap:2px;margin:0}
+.nav .btn{min-height:40px;height:40px;padding:0 14px;border-radius:999px;font:500 15px/1 var(--font);letter-spacing:-.01em}
 .nav .btn:not(.primary),.nav .btn.ghost{background:none;color:var(--ink-2)}
 .nav .btn:not(.primary):hover,.nav .btn.ghost:hover{background:var(--s2);color:var(--ink)}
-.nav .btn.primary{margin-left:8px;padding:0 16px;background:var(--acc);color:#fff;font-weight:600}
-.nav .btn.primary:hover{background:var(--acc-ink)}
+.nav .btn.primary{margin-left:6px;padding:0 16px 0 20px;gap:8px;border:0;background:var(--ink);color:var(--ground);font-weight:600;box-shadow:none}
+.nav .btn.primary:hover{background-color:#fff;border-color:transparent}
+.nav .btn.primary:focus-visible{outline:2px solid var(--acc-text);outline-offset:3px}
+.nav .btn .go{width:16px;height:16px;flex:none;transition:transform .25s cubic-bezier(.3,.05,.08,1)}
+.nav .btn:hover .go{transform:translateX(3px)}
 .pro-pill{background:var(--acc);color:#fff;border-radius:999px;padding:4px 10px;font-size:12px;font-weight:650}
 
-/* Menu: where the links don't fit (visitors under 980 px, signed in under 1040), two lines that turn into a cross */
-.nav .btn.nav-menu{display:none;width:44px;height:44px;min-height:44px;padding:0;margin-left:2px;justify-content:center;
-  background:none;color:var(--ink);touch-action:manipulation}
-.nav .btn.nav-menu:hover,.nav .btn.nav-menu[aria-expanded="true"]{background:var(--s2)}
+/* Menu: where the links don't fit (visitors under 1100 px, signed in under 1140). Two lines that turn into a cross; it
+   opens over the whole screen with the links set large in the display face, one after another. */
+.nav .btn.nav-menu{display:none;width:44px;height:44px;min-height:44px;padding:0;justify-content:center;
+  background:rgba(238,240,246,.07);color:var(--ink);touch-action:manipulation}
+.nav .btn.nav-menu:hover,.nav .btn.nav-menu[aria-expanded="true"]{background:rgba(238,240,246,.13)}
 .nav-menu svg{width:20px;height:20px;display:block}
-.nav-menu path{transform-box:view-box;transform-origin:10px 10px;transition:transform .24s cubic-bezier(.3,.05,.08,1)}
+.nav-menu path{transform-box:view-box;transform-origin:10px 10px;transition:transform .28s cubic-bezier(.3,.05,.08,1)}
 .nav-menu[aria-expanded="true"] .m1{transform:rotate(45deg) translateY(3px)}
 .nav-menu[aria-expanded="true"] .m2{transform:rotate(-45deg) translateY(-3px)}
-.nav-sheet{position:absolute;top:100%;left:0;right:0;z-index:49;display:none;grid-auto-rows:minmax(52px,auto);gap:0;
-  padding:4px var(--gutter) 20px;background:var(--s1);color:var(--ink);border:0;border-radius:0;
-  box-shadow:0 2px 4px rgba(0,0,0,.35),0 28px 48px -16px rgba(0,0,0,.85);
-  max-height:calc(100dvh - 64px);overflow:auto;overscroll-behavior:contain}
-.nav-sheet a,.nav-sheet button{all:unset;box-sizing:border-box;display:flex;align-items:center;min-height:52px;padding:0 4px;border-radius:10px;
-  font:500 20px/1.2 var(--font);letter-spacing:-.015em;color:var(--ink-2);cursor:pointer;touch-action:manipulation}
+.nav-sheet{position:fixed;top:72px;bottom:0;left:0;right:0;z-index:59;display:none;grid-auto-rows:min-content;align-content:start;gap:0;
+  padding:12px var(--gutter) max(28px,env(safe-area-inset-bottom));background:var(--ground);color:var(--ink);border:0;border-radius:0;
+  box-shadow:none;max-height:none;overflow:auto;overscroll-behavior:contain}
+.nav-sheet a,.nav-sheet button{all:unset;box-sizing:border-box;display:flex;align-items:center;min-height:64px;padding:0 2px;border-radius:8px;
+  font:400 40px/1.1 var(--display);letter-spacing:-.02em;color:var(--ink-2);cursor:pointer;touch-action:manipulation}
 .nav-sheet a:hover,.nav-sheet a.on{color:var(--ink);background:none}
+.nav-sheet a.on::after{content:"";width:8px;height:8px;margin-left:14px;border-radius:50%;background:var(--acc-text)}
 .nav-sheet a:focus-visible,.nav-sheet button:focus-visible{outline:2px solid var(--acc-text);outline-offset:-2px}
-.nav-sheet button{margin-top:16px;min-height:48px;justify-content:center;border-radius:999px;background:var(--s3);color:var(--ink);font-size:16px;letter-spacing:0}
+.nav-sheet button{margin-top:28px;min-height:52px;justify-content:center;border-radius:999px;background:var(--s3);color:var(--ink);
+  font:500 17px/1 var(--font);letter-spacing:0}
 .nav-sheet button:hover{background:var(--s4)}
-@media (max-width:1040px){
+html.menu-open{overflow:hidden}
+@media (min-width:761px){.nav:not(.user) .nav-sheet button[data-auth]{display:none}}  /* Log in is still in the bar there */
+@keyframes sheetIn{from{opacity:0;transform:translateY(18px)}}
+.nav-sheet:not([hidden])>*{animation:sheetIn .5s cubic-bezier(.3,.05,.08,1) backwards}
+.nav-sheet:not([hidden])>:nth-child(2){animation-delay:.04s}
+.nav-sheet:not([hidden])>:nth-child(3){animation-delay:.08s}
+.nav-sheet:not([hidden])>:nth-child(4){animation-delay:.12s}
+.nav-sheet:not([hidden])>:nth-child(5){animation-delay:.16s}
+.nav-sheet:not([hidden])>:nth-child(n+6){animation-delay:.2s}
+@media (prefers-reduced-motion:reduce){.nav,.nav .links a::after,.nav .btn .go,.nav-menu path{transition:none}.nav-sheet:not([hidden])>*{animation:none}}
+@media (max-width:1140px){
   .nav.user .links,.nav.user .nav-account{display:none}
-  .nav.user .brand{margin-right:auto}
   .nav.user .btn.nav-menu{display:inline-flex}
   .nav.user .nav-sheet:not([hidden]){display:grid}
 }
-@media (max-width:980px){
+@media (max-width:1100px){
   .nav:not(.user) .links{display:none}
-  .nav:not(.user) .brand{margin-right:auto}
   .nav:not(.user) .btn.nav-menu{display:inline-flex}
   .nav:not(.user) .nav-sheet:not([hidden]){display:grid}
 }
 /* phones: the logo, search, the action and Menu on one line, every target 44 px. Under 375 px the logo is the planet
    alone (the nav's logo is cropped to it: preserveAspectRatio slice in index.html). */
 @media (max-width:760px){
-  .nav{height:60px;padding:0 max(12px,env(safe-area-inset-right)) 0 max(16px,env(safe-area-inset-left));gap:2px}
+  .nav{height:60px;padding:0 max(12px,env(safe-area-inset-right)) 0 max(16px,env(safe-area-inset-left));gap:8px}
   .nav .brand-logo{height:20px}
+  .nav-end{gap:4px}
   .nav .nav-account{display:none}
   .nav .btn.nav-menu{display:inline-flex}
   .nav-sheet:not([hidden]){display:grid}
-  .nav-sheet{max-height:calc(100dvh - 60px)}
+  .nav-sheet{top:60px}
   .nav .nav-search{width:44px;height:44px}
   /* the action shows 40 px tall; a clear 2 px border round it makes the target 44 */
-  .nav .btn.primary{height:44px;min-height:44px;padding:0 16px;margin-left:2px;border:2px solid transparent;background-clip:padding-box;font-size:15px}
+  .nav .btn.primary{height:44px;min-height:44px;padding:0 12px 0 16px;margin-left:0;border:2px solid transparent;background-clip:padding-box}
 }
-@media (max-width:400px){.nav{padding-left:12px;padding-right:8px;gap:0}.nav .brand-logo{height:17px}.nav .btn.primary{padding:0 13px}}
+@media (max-width:400px){.nav{padding-left:12px;padding-right:8px;gap:4px}.nav .brand-logo{height:17px}.nav-end{gap:2px}
+  .nav .btn.primary{padding:0 10px 0 13px;gap:6px}.nav .nav-search,.nav .btn.nav-menu{background:none}}
 @media (max-width:374px){.nav .brand-logo{height:22px;width:36px}}
 
 /* ------------------------------------------------------------ buttons, fields, chips */
@@ -673,3 +694,7 @@ dl.keys dt{margin:0}dl.keys dd{margin:0;color:var(--ink-2)}
 .btn.busy::after{content:"";width:14px;height:14px;flex:none;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;
   animation:spin .8s linear infinite}
 @media (prefers-reduced-motion:reduce){.btn.busy::after{animation-duration:2.4s}}
+
+/* ------------------------------------------------------------ small screens with little on them */
+.res-next{font:400 32px/1.1 var(--display);letter-spacing:-.01em;color:var(--ink);margin:64px 0 14px}
+.nf{min-height:min(62vh,620px);padding-top:clamp(48px,10vh,120px)}

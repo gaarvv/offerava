@@ -379,10 +379,28 @@ def posted_from_ago(s: str) -> str:
     return _iso_days_ago(n * {"minute": 0, "hour": 0, "day": 1, "week": 7, "month": 30}[unit])
 
 
+_SMALL = {"AND", "OF", "THE", "FOR", "IN", "TO", "WITH", "AT", "ON", "A", "AN"}
+
+
+def calm_caps(t: str) -> str:
+    """A title shouted in capitals ("IOS SPRINGBOARD ENGINEER- WALLPAPERS") in the case every other title uses. Short
+    words stay as they are (SDE, II, QA, AI), and a title made only of short words is left alone (it's acronyms)."""
+    if t != t.upper() or sum(c.isalpha() for c in t) < 8 or not re.search(r"[A-Z]{5,}", t):
+        return t
+    def word(m):
+        w = m.group(0)
+        if w == "IOS":
+            return "iOS"
+        if w in _SMALL and m.start():
+            return w.lower()
+        return w if len(w) <= 3 else w.capitalize()
+    return re.sub(r"[A-Z]+", word, t)
+
+
 def finish(j: Job) -> Job:
     """Skills, experience, level and work type, with the source's own experience figure winning when it gives one."""
     j.extra.pop("_wp", None)  # the description may have changed: work the work type out again
-    j.title = html.unescape(re.sub(r"\s+", " ", j.title or "")).strip()
+    j.title = calm_caps(html.unescape(re.sub(r"\s+", " ", j.title or "")).strip())
     j.company = html.unescape(re.sub(r"\s+", " ", j.company or "")).strip()
     j.location = re.sub(r"\s+", " ", j.location or "").strip(" ,·")
     tags = " ".join(j.extra.get("tags") or [])

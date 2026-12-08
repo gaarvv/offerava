@@ -185,7 +185,7 @@
         </ul>
       </div>
       <figure class="lx-page lx-tilt" aria-label="A sample resume typeset by BestFit">
-        <div class="lx-texclip"><div class="lx-texscale">${window.TeX ? TeX.page(TeX.fromResume(LX_RESUME)) : ''}</div></div>
+        <div class="lx-texclip"><div class="lx-texscale"></div></div>
         <figcaption>A sample resume for a fictional new grad, filled to exactly one page.</figcaption>
       </figure>
     </div></section>
@@ -231,11 +231,17 @@
     const fitTex = () => { if (clip?.isConnected) scale.style.transform = `scale(${clip.clientWidth / 794})`; };
     const roTex = clip ? new ResizeObserver(fitTex) : null;
     roTex?.observe(clip);
-    ctx.texFonts?.().then(() => {
+    // Drawn as it comes near, so its four typefaces (about 220 KB) don't load with the first screen. The page keeps its
+    // size while empty (aspect-ratio), so nothing below it moves.
+    const drawTex = () => ctx.texFonts?.().then(() => {
       if (!clip?.isConnected || !window.TeX) return;
       const src = TeX.fromResume(LX_RESUME);
       scale.innerHTML = TeX.page(src, TeX.fit(src)); fitTex();
     });
+    const ioTex = clip && 'IntersectionObserver' in window
+      ? new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) { ioTex.disconnect(); drawTex(); } }, { rootMargin: '1200px 0px' })
+      : null;
+    ioTex ? ioTex.observe(clip) : drawTex();
 
     /* The story. Each chapter is a full screen; the 3D scene behind them (orbit.js) holds one camera shot per chapter
        and moves between them as the page moves, so it rests when the page rests. s is the reader's place, 0..4. */
@@ -350,7 +356,9 @@
       });
       return out;
     };
-    const glide = !reduce && fine && window.Glide ? window.Glide.mount({ stops }) : null;
+    // In the story (and out of it) the whole 3D scene moves with the page: those glides are the calm ones.
+    const calm = (a, b) => Math.min(a, b) < story.getBoundingClientRect().bottom + scrollY - innerHeight * .5;
+    const glide = !reduce && fine && window.Glide ? window.Glide.mount({ stops, calm }) : null;
     if (window.OO) window.OO.glide = glide;
 
     // The sections after the story reveal themselves once, each in its own way (site.css): headings rise word by word,
@@ -393,7 +401,7 @@
       orbit?.stop(); orbit = null; glide?.stop(); if (window.OO) { window.OO.glide = null; window.OO.orbit = null; }
       tip.remove(); window.Stars?.setMask(null); roWords.disconnect();
       removeEventListener('scroll', onScroll); removeEventListener('resize', onScroll);
-      seen.disconnect(); navIO.disconnect(); roTex?.disconnect();
+      seen.disconnect(); navIO.disconnect(); roTex?.disconnect(); ioTex?.disconnect();
       delete root.dataset.nav;
       root.classList.remove('lx-motion', 'lx-snap');
     };

@@ -1,7 +1,8 @@
 """Storage shared by the CLI and the web app.
 
-SQLite by default (local dev, single VPS). Set DATABASE_URL to use Postgres instead (Vercel + a hosted Postgres, Render today):
-the same SQLite-flavoured SQL is translated on the fly, so callers don't care which one they get.
+SQLite by default (local dev). Set MONGODB_URI to use MongoDB (production: a free Atlas cluster), or DATABASE_URL for
+Postgres. Callers write SQLite-flavoured SQL either way: Postgres gets it translated on the fly, MongoDB runs it through
+sqlmongo.py. MONGODB_URI wins when both are set.
 """
 import functools
 import hashlib
@@ -14,7 +15,9 @@ from pathlib import Path
 
 DB_PATH = Path(os.environ.get("DB_PATH", Path(__file__).parent / "data" / "app.db"))
 DATABASE_URL = os.environ.get("DATABASE_URL") or os.environ.get("POSTGRES_URL", "")
-PG = DATABASE_URL.startswith(("postgres://", "postgresql://"))
+MONGODB_URI = os.environ.get("MONGODB_URI", "").strip()
+MONGO = MONGODB_URI.startswith(("mongodb://", "mongodb+srv://"))
+PG = not MONGO and DATABASE_URL.startswith(("postgres://", "postgresql://"))
 _local = threading.local()
 
 
@@ -104,9 +107,59 @@ def conn():
     """One connection per thread. SQLite runs in WAL so the scraper can write while users read."""
     c = getattr(_local, "conn", None)
     if c is None:
-        c = _PgConn() if PG else _sqlite()
+        c = _mongo() if MONGO else _PgConn() if PG else _sqlite()
         _local.conn = c
     return c
+
+
+# ----------------------------------------------------------------------------- MongoDB
+_mongo_client = None
+_mongo_lock = threading.Lock()
+
+
+def _mongo(client=None, dbname: str | None = None):
+    """A connection over MongoDB. One client per process (it pools its own sockets); a connection per thread so a
+    transaction (BEGIN IMMEDIATE) belongs to the request that started it."""
+    global _mongo_client, _down_until
+    import sqlmongo
+    if client is None:
+        if time.time() < _down_until:
+            raise DatabaseDown("the database refused a connection a moment ago")
+        with _mongo_lock:
+            if _mongo_client is None:
+                from pymongo import MongoClient
+                _mongo_client = MongoClient(MONGODB_URI, serverSelectionTimeoutMS=8000, connectTimeoutMS=8000,
+                                            maxPoolSize=10, retryWrites=True, appname="bestfit")
+        client = _mongo_client
+    from pymongo.errors import PyMongoError
+    tables, indexes = _mongo_schema()
+    name = dbname or os.environ.get("MONGODB_DB") or _db_name(MONGODB_URI) or "bestfit"
+    try:
+        return sqlmongo.MongoConn(client, name, tables, indexes, down_error=DatabaseDown)
+    except PyMongoError as e:
+        _down_until = time.time() + 30
+        raise DatabaseDown(str(e).splitlines()[0][:300]) from e
+
+
+@functools.lru_cache(maxsize=1)
+def _mongo_schema():
+    """The tables and indexes, read from SCHEMA once per process (every thread's connection shares them)."""
+    import sqlmongo
+    return sqlmongo.parse_schema(SCHEMA, MIGRATIONS)
+
+
+def _db_name(uri: str) -> str:
+    m = re.match(r"mongodb(?:\+srv)?://[^/]+/([^?]+)", uri)
+    return m.group(1) if m else ""
+
+
+def use_mongo(client, dbname: str = "bestfit_test"):
+    """Tests: every thread's connection over this MongoDB client (mongomock, or a real one) instead of SQLite."""
+    global MONGO, PG, _mongo_client
+    MONGO, PG, _mongo_client = True, False, client
+    os.environ["MONGODB_DB"] = dbname
+    _local.conn = None
+    return conn()
 
 
 def _sqlite() -> sqlite3.Connection:
@@ -126,6 +179,8 @@ def _sqlite() -> sqlite3.Connection:
 
 def ist_day(col: str) -> str:
     """SQL expression for the IST calendar date (YYYY-MM-DD) of a unix-timestamp column."""
+    if MONGO:
+        return f"ist_day({col})"  # sqlmongo works it out
     if PG:
         return f"to_char(to_timestamp({col}) AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD')"
     return f"date({col},'unixepoch','+5 hours','+30 minutes')"

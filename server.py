@@ -6,7 +6,6 @@ Env vars:      see .env.example
 import base64
 import hashlib
 import html
-import io
 import mimetypes
 import os
 from contextlib import asynccontextmanager
@@ -633,14 +632,11 @@ async def _read_upload(file: UploadFile) -> str:
         raise HTTPException(413, "File too large (max 4 MB)")
     name = (file.filename or "resume").lower()
     try:
+        # The readers write each link's real address in where the file shows a label ("LinkedIn", "GitHub").
         if name.endswith(".pdf"):
-            from pypdf import PdfReader
-            text = resumeai.clean_pdf_text("\n".join(p.extract_text() or "" for p in PdfReader(io.BytesIO(data)).pages))
+            text = resumeai.pdf_text(data)
         elif name.endswith(".docx"):
-            from docx import Document
-            doc = Document(io.BytesIO(data))
-            text = "\n".join([p.text for p in doc.paragraphs] +
-                             [c.text for t in doc.tables for row in t.rows for c in row.cells])
+            text = resumeai.docx_text(data)
         elif name.endswith(".txt"):
             text = data.decode("utf-8", errors="ignore")
         else:
@@ -1154,9 +1150,14 @@ def ai_resume_start(body: AiResumeIn, request: Request, user=Depends(current_use
             out = resumeai.write_pass("draft", res["text"], base, j, jd, allowed, have, x["missing"], None, [])
         else:
             out = resumeai.quick_tailor(base, res["text"], j)
-    except Exception as e:  # nothing is counted against the allowance when the first draft fails
+    except resumeai.AIBusy as e:  # nothing is counted against the allowance when the first draft fails
+        log(f"ai resume draft: AI busy for user {user['id']}: {e!r}")
+        raise HTTPException(503, f"{e} This one wasn’t counted against today’s AI resumes.",
+                            headers={"Retry-After": str(e.retry_in)})
+    except Exception as e:
         log(f"ai resume draft failed for user {user['id']}: {e!r}")
-        raise HTTPException(502, "The AI writer couldn't start this one. Try again in a minute.")
+        raise HTTPException(502, "The AI writer couldn't start this one. Try again in a minute. "
+                                 "It wasn’t counted against today’s AI resumes.")
     doc, problems, flags = resumeai.guard(out["resume"], base, res["text"], j)
     x.update(changes=out["changes"], to_fill_in=out["to_fill_in"], flags=flags, problems=problems)
     done = not x["ai"]
@@ -1213,7 +1214,9 @@ def ai_resume_next(rid: int, body: NextIn, user=Depends(current_user)):
                 status = "done"
         except Exception as e:  # keep the last good version; the client can retry or finish with it
             log(f"ai resume pass {name} failed for {rid}: {e!r}")
-            x["error"] = "This pass didn’t go through. Try it again, or keep the version you have."
+            x["error"] = (f"{e} Your resume so far is saved: keep it, or try this step again later."
+                          if isinstance(e, resumeai.AIBusy)
+                          else "This pass didn’t go through. Try it again, or keep the version you have.")
     after, x["parts_after"] = _finish_scores(d["resume"], j, yoe)
     db.execute("UPDATE ai_resumes SET stage=?, status=?, data=?, extra=?, score_after=?, updated=? WHERE id=?",
                (stage, status, json.dumps(d), json.dumps(x), after, time.time(), rid))
@@ -2085,7 +2088,22 @@ SUPPORT_EMAIL = os.environ.get("SUPPORT_EMAIL", "offerorbit.support@gmail.com")
 @app.get("/legal", response_class=HTMLResponse)
 def legal():
     page = (HERE / "static" / "legal.html").read_text(encoding="utf-8")
+    page = (page.replace("<!--BAR-->", growth.bar()).replace("<!--CLOSE-->", growth.close())
+            .replace("/*BAR_CSS*/", growth.FONTS + growth.BAR_CSS))
     return HTMLResponse(page.replace("offerorbit.support@gmail.com", html.escape(SUPPORT_EMAIL)), headers=SHARED_CACHE)
+
+
+# The addresses people type, and payment providers' reviews ask for, each lead to their part of /legal.
+_LEGAL_PARTS = {"/terms": "terms", "/privacy": "privacy", "/refunds": "refunds", "/refund-policy": "refunds",
+                "/delivery": "shipping", "/contact": "contact"}
+
+
+def _to_legal(part: str):
+    return lambda: RedirectResponse(f"/legal#{part}", status_code=301)
+
+
+for _path, _part in _LEGAL_PARTS.items():
+    app.add_api_route(_path, _to_legal(_part), methods=["GET"], include_in_schema=False)
 
 
 # ----------------------------------------------------------------------------- analytics

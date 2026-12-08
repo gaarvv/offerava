@@ -98,6 +98,8 @@ function toast(msg) {
 
 /* ------------------------------------------------------------------ nav */
 // Signed in: the four places people work in, then their account. The builder lives under Resumes.
+// The action's arrow: it leans on toward where the button goes when pointed at.
+const GO = '<svg class="go" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 8h9.5M8.5 4l4 4-4 4"/></svg>';
 const APP_LINKS = [['/my-jobs', 'Jobs'], ['/resumes', 'Resumes'], ['/tracker', 'Tracker'], ['/companies', 'Companies'],
                    ['/settings', 'Account']];
 function renderNav() {
@@ -107,15 +109,16 @@ function renderNav() {
     : [['/#how', 'How it works'], ['/companies', 'Companies'], ['/#pricing', 'Pricing'], ['/#faq', 'Questions']];
   const link = ([h, t]) => `<a href="${h}" class="${route === h ? 'on' : ''}"${route === h ? ' aria-current="page"' : ''}>${t}</a>`;
   $('#nav').classList.toggle('user', !!me);
+  $('#nav').classList.remove('away');  // every page opens with the bar in view
   $('#navLinks').innerHTML = links.map(link).join('');
   $('#navCta').innerHTML = me
     ? `<a class="btn sm ghost nav-account" href="/settings">Account</a>
        <button class="btn sm ghost nav-account" id="logout">Log out</button>
-       ${me.pro ? '<span class="pro-pill">Pro</span>' : '<a class="btn sm primary" href="/billing">Get a pass</a>'}`
+       ${me.pro ? '<span class="pro-pill">Pro</span>' : `<a class="btn sm primary" href="/billing">Get a pass${GO}</a>`}`
     : `<button class="btn sm ghost nav-account" data-auth="login">Log in</button>${store.get('oo.resume', false)
       // a visitor whose resume is already on file: the next step is the free account that writes AI resumes
-      ? '<button type="button" class="btn sm primary" data-auth="signup"><span class="cta-long">Create a free account</span><span class="cta-short">Sign up free</span></button>'
-      : '<a class="btn sm primary" href="/start"><span class="cta-long">Score my resume</span><span class="cta-short">Score resume</span></a>'}`;
+      ? `<button type="button" class="btn sm primary" data-auth="signup"><span class="cta-long">Create a free account</span><span class="cta-short">Sign up free</span>${GO}</button>`
+      : `<a class="btn sm primary" href="/start"><span class="cta-long">Score my resume</span><span class="cta-short">Score resume</span>${GO}</a>`}`;
   $('#logout')?.addEventListener('click', logout);
   // Where the top links don't fit, they move into the Menu sheet, with Log in / Log out at the end.
   $('#navSheet').innerHTML = links.map(link).join('') + (me ? link(['/settings', 'Account']) : '') +
@@ -133,20 +136,37 @@ function closeMenu(focus = false) {
   if (b.getAttribute('aria-expanded') !== 'true') return;
   b.setAttribute('aria-expanded', 'false');
   $('#navSheet').hidden = true;
+  menuOpen(false);
   if (focus) b.focus();
+}
+// The menu covers the page: the page stays still and out of the tab order behind it.
+function menuOpen(on) {
+  document.documentElement.classList.toggle('menu-open', on);
+  for (const el of [$('#view'), $('#siteFooter')]) if (el) el.inert = on;
 }
 $('#navMenu').addEventListener('click', () => {
   const b = $('#navMenu'), open = b.getAttribute('aria-expanded') !== 'true';
   if (!open) return closeMenu();
   b.setAttribute('aria-expanded', 'true');
+  menuOpen(true);
   $('#navSheet').hidden = false;
   $('#navSheet a, #navSheet button')?.focus();
 });
 $('#navSheet').addEventListener('click', e => { if (e.target.closest('a,button')) closeMenu(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeMenu(true); });
 document.addEventListener('pointerdown', e => { if (!e.target.closest('#nav')) closeMenu(); });
-// At the top of a page the bar is the page itself; once the page moves under it, it takes the ground's colour.
-const navSolid = () => $('#nav').classList.toggle('solid', scrollY > 2);
+/* At the top of a page the bar is the page itself; once the page moves under it, it takes the ground's colour. On the
+   landing page (html[data-nav]), where the story's 3D scene wants the whole screen, it slips away as the page goes
+   down and comes back as soon as it goes up. App screens keep it: their sticky panes sit just under it. */
+let navY = scrollY;
+const navSolid = () => {
+  const n = $('#nav'), y = scrollY, dy = y - navY;
+  n.classList.toggle('solid', y > 2);
+  if (!document.documentElement.dataset.nav || y < 80) n.classList.remove('away');
+  else if (dy > 6) n.classList.add('away');
+  else if (dy < -6) n.classList.remove('away');
+  if (Math.abs(dy) > 6 || y < 80) navY = y;
+};
 addEventListener('scroll', navSolid, { passive: true });
 navSolid();
 let navW = innerWidth;  // phones fire resize when the address bar hides; only a real width change closes the menu
@@ -257,7 +277,7 @@ const FAQ = cfg => {
   ['What does the AI change, and what won’t it touch?', 'It writes a headline and summary for the job, rewords your points in the posting’s language where they’re true, puts the most relevant work first, names skills your work already shows, and keeps it to one page. It never changes your employers, job titles, dates, education or contact details, never adds a skill you don’t show, and never invents a number. Anything it can’t confirm from your original is flagged for you.'],
   ['What does “checked three times” mean?', 'After the first draft, the resume goes through three more passes, each fed the results of rule-based checks: a recruiter-style review for relevance, a keyword and format pass for applicant tracking systems, and a fact check of every line against your original resume, with a proofread.'],
   ['Will it always be one page?', 'Yes, and a full one. We typeset every AI resume and measure it. If it runs long, the writer cuts the points this job cares least about; if it comes up short, it brings back what your original says that fits the job. Then the spacing is tuned so the text ends at the bottom margin. If your original simply has less than a page to say, we tell you what to add.'],
-  ['Do I need an account?', `Not to search or see scores. AI resumes need a free account (email or Google): ${free} a day, reset at midnight India time. Your uploaded resume and search move to the account when you sign up.`],
+  ['Do I need an account?', `Not to search or see scores. AI resumes need a free account (email or Google): ${free} a day, reset at midnight US Eastern time. Your uploaded resume and search move to the account when you sign up.`],
   ['What’s free and what’s Pro?', `Free: job search across every source, a score for every job, ${aiResumes(free)} a day, the LaTeX builder, the tracker and drives. Pro: up to ${pro} AI resumes a day, a referral message and cold email with each one, and an email when a new strong match is posted, for as many days as your plan says. Nothing renews by itself.`],
   ['Is my resume shared with anyone?', 'No. It’s only used to find and score jobs for you and, when you ask, to write a version for a job. It is never sold or shown to employers.'],
   ['Why LaTeX?', 'Most tech resumes that get shortlisted are made in LaTeX: clean type, a tight one-page layout, and text every applicant tracking system can read. You get that without installing anything, and the .tex file opens as is on Overleaf.'],
@@ -1387,6 +1407,10 @@ async function renderResumes() {
   view.innerHTML = skeleton();
   let d; try { d = await api('/api/ai-resumes'); } catch (e) { return authFail(e); }
   const u = d.usage;
+  // Next up: the best-scoring jobs that don't have a resume yet (a short list isn't a dead end, and today's count is there to use)
+  const done = new Set(d.items.map(x => x.job_key));
+  const res = u.left ? await api('/api/results').catch(() => null) : null;
+  const next = (res?.jobs || []).filter(j => !done.has(j.key) && j.exp_ok !== false).sort((a, b) => b.score - a.score).slice(0, 4);
   view.innerHTML = `<div class="app wrap page-in" style="max-width:920px">
     <div class="app-head"><div><h1>AI resumes</h1><div class="sub">${u.left ? `${u.left} of ${u.limit} left today` : `All ${u.limit} used today`}, resets at midnight. ${u.pro ? '' : `Pro writes ${state.config?.limits?.pro_ai ?? 25} a day.`}</div></div>
       <div class="right"><a class="btn sm primary" href="/my-jobs">Find a job to write one for</a></div></div>
@@ -1394,6 +1418,10 @@ async function renderResumes() {
         ${logoHTML(x.company)}<span style="min-width:0"><span class="jtitle">${esc(x.title)}</span><span class="jsub">${esc(x.company)} · ${new Date(x.created * 1000).toLocaleDateString('en-US', { day: 'numeric', month: 'short' })}${x.status === 'done' ? '' : ' · not finished'}</span></span>
         <span class="res-score"><b style="color:${tierColor(x.score_before)}">${x.score_before}</b> → <b style="color:${tierColor(x.score_after ?? x.score_before)}">${x.score_after ?? '–'}</b></span></a>`).join('')}</div>`
       : `<div class="empty-card"><h2>No AI resumes yet</h2><p>Open any job in your results and choose <b>Write my resume for this job</b>. It appears here with its PDF.</p><a class="btn primary" href="/my-jobs">See my jobs</a></div>`}
+    ${next.length ? `<h2 class="res-next">Your best matches without one yet</h2>
+      <div class="panel res-list">${next.map(j => `<a class="res-row" href="/my-jobs?job=${encodeURIComponent(j.key)}&tab=ai">
+        ${logoHTML(j.company)}<span style="min-width:0"><span class="jtitle">${esc(j.title)}</span><span class="jsub">${esc(j.company)}${j.location ? ' · ' + esc(j.location) : ''}</span></span>
+        <span class="res-score"><b style="color:${tierColor(j.score)}">${j.score}</b>${j.potential > j.score ? ` → <b style="color:${tierColor(j.potential)}">${j.potential}</b>` : ''}</span></a>`).join('')}</div>` : ''}
   </div>`;
 }
 
@@ -2069,7 +2097,7 @@ async function renderCompanies(qs) {
         <div class="tc-top">${logoHTML(c.name, true, c.domain)}<div style="min-width:0"><h3>${esc(c.name)}</h3><span class="co-kind">${esc(c.category)}</span></div></div>
         <p class="co-line">${jobsLine}</p>
         ${c.h1b?.new > 0 ? `<p class="co-line co-h1b" title="${esc(h1bTitle(c.h1b, c.name))}">${h1bShort(c.h1b)} <span class="hint">· USCIS</span></p>` : ''}
-        <div class="tc-foot">${c.tracked && c.jobs ? `<button class="btn sm primary" data-co="${esc(c.name)}">See ${fmtN(c.jobs)} ${c.jobs === 1 ? 'job' : 'jobs'}</button>` : ''}
+        <div class="tc-foot">${c.tracked && c.jobs ? `<button class="btn sm" data-co="${esc(c.name)}">See ${fmtN(c.jobs)} ${c.jobs === 1 ? 'job' : 'jobs'}</button>` : ''}
           ${c.careers ? `<a class="btn sm ${c.tracked && c.jobs ? 'ghost' : ''}" href="${esc(c.careers)}" target="_blank" rel="noopener">Careers site ↗</a>` : ''}</div>
       </article>`;
     };
@@ -2220,7 +2248,7 @@ async function renderBilling(q) {
     ${state.plans.test ? `<div class="warn" style="margin-bottom:22px"><b>Test checkout.</b> Pay with card 4242 4242 4242 4242, any future date and CVC 123. No real money moves.</div>` : ''}
     ${state.plans.mode === 'disabled' ? `<div class="nudge slim" style="margin-bottom:22px"><div><b>Passes go on sale in a few days.</b> ${store.get('oo.notified', false)
       ? `We’ll email ${esc(me.email)} when they do. Everything in Free works today.`
-      : 'Everything in Free works today, and we can email you when checkout opens.'}</div>${store.get('oo.notified', false) ? '' : '<button class="btn sm primary" type="button" id="notifyMe">Email me</button>'}</div>` : ''}
+      : 'Everything in Free works today, and we can email you when checkout opens.'}</div>${store.get('oo.notified', false) ? '' : '<button class="btn sm" type="button" id="notifyMe">Email me</button>'}</div>` : ''}
     ${ordersHTML(me.orders || [])}
     ${pricingHTML()}
     ${invite ? invitePanelHTML(invite) : ''}
@@ -2771,6 +2799,7 @@ async function routeTo(h) {
     if (!state.me) { OO.go('/'); openAuth('login', false, { next: h }); return; }
     scrollTo(0, 0); return PRIVATE[base](new URLSearchParams(qs));
   }
+  if (path !== '/' && !path.startsWith('/#') && !OO.APP.includes(path)) return renderNotFound();
   if (!$('.lx')) await renderLanding();
   const anchor = path.startsWith('/#') ? path.slice(2) : '';
   // on the landing page, the glide (glide.js) carries the page there and settles it, as a wheel turn would
@@ -2780,6 +2809,20 @@ async function routeTo(h) {
   else if (path === '/') OO.glide ? OO.glide.to(0) : scrollTo({ top: 0, behavior: smooth });
 }
 addEventListener('oo:route', route);
+
+// An address that isn't a page (the server answers it with a 404): say so, and offer the ways in.
+function renderNotFound() {
+  stopLandingFX(); stopLandingFX = () => {};
+  Scene.setMode('app');
+  document.title = 'Page not found · BestFit';
+  scrollTo(0, 0);
+  const me = state.me;
+  view.innerHTML = `<div class="app wrap page-in nf">
+    <div class="app-head"><div><h1>This page isn’t here</h1>
+      <div class="sub">The address may be old or mistyped. Here’s where to pick up.</div></div></div>
+    <div class="ob-actions"><a class="btn primary" href="${me ? '/my-jobs' : '/start'}">${me ? 'Go to my jobs' : 'Score my resume'}</a>
+      <a class="btn" href="/companies">Browse companies</a><a class="linkish" href="/">Home page</a></div></div>`;
+}
 
 (async () => {
   // A visitor who isn't signed in sees the landing page straight away; the account check runs alongside it.

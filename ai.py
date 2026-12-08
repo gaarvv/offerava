@@ -2,7 +2,7 @@
 
 Needs ANTHROPIC_API_KEY. Without it, server.py falls back to rule-based suggestions (ats.py), so the
 feature still works, just less polished. ANTHROPIC_MODEL overrides the model (default Claude Haiku 5.5,
-about ₹0.05 per tailoring).
+about a tenth of a cent per tailoring).
 """
 import os
 
@@ -32,7 +32,7 @@ class Tailored(BaseModel):
     cold_email: str
 
 
-SYSTEM = """You help students and early-career software engineers in India apply to one specific job.
+SYSTEM = """You help students and early-career software engineers in the US apply to one specific job.
 
 You get the candidate's resume text and the job posting. Produce:
 - headline: a one-line resume headline aimed at this role.
@@ -48,7 +48,7 @@ You get the candidate's resume text and the job posting. Produce:
 
 Never invent employers, job titles, numbers, degrees or skills the resume doesn't support. If a bullet has
 no number, don't make one up; you may suggest "(add the number)" in brackets instead. Plain text only, no
-markdown. Use Indian English spelling conventions."""
+markdown. Use US English spelling."""
 
 
 def tailor(resume_text: str, job_title: str, company: str, job_description: str, name: str = "") -> Tailored:

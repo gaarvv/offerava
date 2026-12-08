@@ -117,9 +117,48 @@ def _ask(kind: str, system: str, blocks: list, schema: type[BaseModel]) -> BaseM
     return r.parsed_output
 
 
+class AIBusy(RuntimeError):
+    """The AI couldn't take the request: busy for a moment, or out of today's allowance (daily). The message is for
+    the person; retry_in is seconds until trying again makes sense."""
+
+    def __init__(self, message: str, retry_in: int = 60, daily: bool = False):
+        super().__init__(message)
+        self.retry_in, self.daily = retry_in, daily
+
+
+def _quota_hint(e) -> tuple[float, bool]:
+    """From Gemini's 429: how long it asks us to wait, and whether it's the daily allowance (a wait won't help)."""
+    wait, daily = 0.0, False
+    body = getattr(e, "details", None)
+    body = body.get("error", body) if isinstance(body, dict) else {}
+    for d in body.get("details") or [] if isinstance(body, dict) else []:
+        if not isinstance(d, dict):
+            continue
+        kind = str(d.get("@type", ""))
+        if kind.endswith("RetryInfo"):
+            m = re.match(r"([\d.]+)s", str(d.get("retryDelay", "")))
+            wait = float(m.group(1)) if m else wait
+        elif kind.endswith("QuotaFailure"):
+            daily = daily or any("PerDay" in str(v.get("quotaId", "")) for v in d.get("violations") or []
+                                 if isinstance(v, dict))
+    return wait, daily
+
+
+def _to_pacific_midnight() -> int:
+    """Seconds until Gemini's daily allowances reset (midnight Pacific)."""
+    try:
+        from datetime import datetime, timedelta
+        from zoneinfo import ZoneInfo
+        now = datetime.now(ZoneInfo("America/Los_Angeles"))
+        return int(((now + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0) - now).total_seconds())
+    except Exception:  # noqa: BLE001 - no time-zone data here: an hour is a fair guess to retry after
+        return 3600
+
+
 def _ask_gemini(system: str, blocks: list, schema: type[BaseModel], write: bool = False) -> BaseModel:
     """The same call on Gemini (generate_content with a JSON schema). A busy, failed or timed-out answer moves on to
-    the next model in GEMINI_FALLBACKS before it's reported."""
+    the next model in GEMINI_FALLBACKS. When every model was busy, one more round after the wait Google asks for
+    (at most 20 s), if the request still has time. Raises AIBusy with a message for the person when nothing answered."""
     import httpx
     from google.genai import errors, types
     parts = [types.Part.from_bytes(data=b[1], mime_type="application/pdf") if isinstance(b, tuple) and b[0] == "pdf"
@@ -132,19 +171,41 @@ def _ask_gemini(system: str, blocks: list, schema: type[BaseModel], write: bool 
     models = list(dict.fromkeys([GEMINI_MODEL, *GEMINI_FALLBACKS]))
     if write:  # a lite model may read an upload, but never writes someone's resume
         models = [m for m in models if "lite" not in m] or models
-    t0 = time.time()
-    for i, model in enumerate(models):
-        try:
-            r = _gemini().models.generate_content(model=model, contents=[types.Content(role="user", parts=parts)],
-                                                  config=config)
+    t0, hint, out, gone = time.time(), 0.0, set(), set()  # out: today's allowance used; gone: a model Google retired
+    r = last = None
+    for rnd in range(2):
+        for model in models:
+            if model in out or model in gone or time.time() - t0 > 150:  # Vercel stops a request at 300 s
+                continue
+            try:
+                r = _gemini().models.generate_content(model=model, contents=[types.Content(role="user", parts=parts)],
+                                                      config=config)
+                break
+            except (errors.APIError, httpx.TimeoutException, httpx.TransportError) as e:
+                code = getattr(e, "code", 0)
+                if isinstance(e, errors.APIError) and code not in (404, 429, 500, 503, 504):
+                    raise
+                last = e
+                if code == 404:
+                    gone.add(model)
+                elif code == 429:
+                    wait, daily = _quota_hint(e)
+                    hint = max(hint, wait)
+                    if daily:
+                        out.add(model)
+                log(f"gemini {model} failed ({code or type(e).__name__}){' for today' if model in out else ''}")
+        if r is not None:
             break
-        except (errors.APIError, httpx.TimeoutException, httpx.TransportError) as e:
-            code = getattr(e, "code", 0)
-            if isinstance(e, errors.APIError) and code not in (404, 429, 500, 503, 504):  # 404: a model Google retired
-                raise
-            log(f"gemini {model} failed ({code or type(e).__name__}), {'trying ' + models[i + 1] if i + 1 < len(models) else 'giving up'}")
-            if i + 1 == len(models) or time.time() - t0 > 150:  # Vercel stops a request at 300 s
-                raise RuntimeError("The AI writer is busy right now (free tier limit). Try again in a minute.") from e
+        wait = min(max(hint, 4.0), 20.0)
+        if rnd or not [m for m in models if m not in out and m not in gone] or time.time() - t0 + wait > 60:
+            break
+        log(f"gemini: every model busy, one more round in {wait:.0f}s")
+        time.sleep(wait)
+    if r is None:
+        if out and all(m in out or m in gone for m in models):
+            raise AIBusy("The AI writer has reached today’s limit. It’s back after midnight Pacific time.",
+                         retry_in=_to_pacific_midnight(), daily=True) from last
+        raise AIBusy("The AI writer is busy right now. Try again in a minute.", retry_in=max(30, int(hint))) from last
     text = r.text or ""
     if not text.strip():
         reason = getattr((r.candidates or [None])[0], "finish_reason", "")
@@ -464,17 +525,37 @@ DATE_RANGE = re.compile(rf"({_DATE})\s*(?:-|–|—|to|till)\s*({_DATE}|present|
 _ROLE_WORDS = re.compile(r"\b(intern|engineer|developer|analyst|scientist|designer|consultant|manager|lead|associate|"
                          r"trainee|assistant|executive|specialist|architect|administrator|tester|researcher|"
                          r"fellow|programmer|officer|coordinator|member)\b", re.I)
-_DEGREE = re.compile(r"\b(b\.?\s?tech|b\.?\s?e\.?|m\.?\s?tech|m\.?\s?e\.?|bca|mca|b\.?\s?sc|m\.?\s?sc|bachelor|master|"
+_DEGREE = re.compile(r"\b([bm]\.\s?[sa]\.|[bm]s(?=\s+in\b)|b\.?\s?tech|b\.?\s?e\.?|m\.?\s?tech|m\.?\s?e\.?|bca|mca|b\.?\s?sc|m\.?\s?sc|bachelor|master|"
                      r"ph\.?\s?d|diploma|mba|bba|b\.?\s?com|class (?:x|xii|10|12)|(?:10|12)th|hsc|ssc|cbse|icse|"
                      r"higher secondary|senior secondary)\b", re.I)
 _SCHOOL = re.compile(r"\b(university|college|institute|school|iit|nit|iiit|bits|vidyalaya|academy|polytechnic)\b", re.I)
-_SCORE = re.compile(r"\b(?:cgpa|gpa|sgpa|cpi|percentage)\b\s*:?\s*[\d.]+(?:\s*/\s*\d+)?|\b\d{2}(?:\.\d+)?\s*%", re.I)
+_SCORE = re.compile(r"\b(?:cgpa|gpa|sgpa|cpi|percentage)\b\s*:?\s*[\d.]+(?:\s*/\s*\d+(?:\.\d+)?)?|\b\d{2}(?:\.\d+)?\s*%", re.I)
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
-PHONE = re.compile(r"(?:\+?91[\s-]?)?(?:\(?\d{3,5}\)?[\s-]?)?\d{3,5}[\s-]?\d{4,5}")
-LINK = re.compile(r"(?:https?://)?(?:www\.)?(?:linkedin\.com/in/[\w-]+|(?:github|gitlab|bitbucket)\.(?:com|org)/[\w.-]+|"
-                  r"(?:leetcode\.com/(?:u/)?|codeforces\.com/profile/|codechef\.com/users/|kaggle\.com/|hackerrank\.com/(?:profile/)?|"
-                  r"behance\.net/|dribbble\.com/|medium\.com/@?|huggingface\.co/)[\w.-]+|"
-                  r"[\w-]+\.(?:dev|me|io|vercel\.app|netlify\.app|github\.io)(?:/[\w.-]*)?)", re.I)
+PHONE = re.compile(r"(?:\+\d{1,3}[\s.-]?)?(?:\(?\d{2,5}\)?[\s.-]?)?\d{3,5}[\s.-]?\d{4,5}")
+# A link, read whole (a repository's path too): any address written with its scheme or "www.", a profile on the sites
+# resumes link to, or a site on a host people deploy to. A bare "name.io" alone isn't one ("Socket.io" is a library);
+# in the header, _SITE below finds a personal site.
+_PATH = r"[^\s|,;()<>\"'·•]"
+LINK = re.compile(rf"(?:https?://|www\.){_PATH}+|"
+                  rf"(?:linkedin\.com/in/|(?:github|gitlab|bitbucket)\.(?:com|org)/|leetcode\.com/(?:u/)?|"
+                  rf"codeforces\.com/profile/|codechef\.com/users/|kaggle\.com/|hackerrank\.com/(?:profile/)?|behance\.net/|"
+                  rf"dribbble\.com/|medium\.com/@?|huggingface\.co/){_PATH}+|"
+                  rf"[\w-]+(?:\.[\w-]+)*\.(?:vercel\.app|netlify\.app|github\.io|pages\.dev|web\.app|onrender\.com|"
+                  rf"herokuapp\.com|streamlit\.app|framer\.website|notion\.site)(?:/{_PATH}*)?", re.I)
+_SITE = re.compile(rf"\b[\w-]+(?:\.[\w-]+)*\.(?:com|dev|me|io|ai|co|in|xyz|tech|app|design|site|page|net|org|us|info|"
+                   rf"blog|codes|studio|online|space)\b(?:/{_PATH}*)?", re.I)
+
+
+def _links_in(s: str, site: bool = False) -> list[str]:
+    """The links in s, whole and as shown (no scheme or "www."), in order. site: a bare domain counts too (header
+    lines), unless it's a technology's name."""
+    s = EMAIL.sub(" ", s or "")
+    out = [m.group(0).rstrip(".,;:)]}'\"") for m in LINK.finditer(s)]
+    if site:
+        taken = " ".join(show_link(u).lower() for u in out)
+        out += [m.group(0).rstrip(".,;:") for m in _SITE.finditer(s)
+                if show_link(m.group(0)).lower() not in taken and not extract_skills(m.group(0))]
+    return list(dict.fromkeys(show_link(u) for u in out if "." in u))
 
 
 _LEADS = (r"with|of|across|over|and|by|to|for|in|on|than|under|from|about|nearly|around|serving|supporting|"
@@ -515,12 +596,177 @@ def clean_pdf_text(text: str) -> str:
             w = head.group(1).lower() if head else ""
             real = bool(w) and (words[w] >= 2 or w in _HYPHEN_HEADS)
             out[-1] = (prev + s) if real else (prev[:-1] + s)
-        elif (prev and not bullet_line and re.match(r"[a-z(]", s) and not _section_of(s)
-              and not prev.rstrip().endswith((".", ":")) and len(prev) > 40):
-            out[-1] = prev + " " + s                                                # a sentence that wrapped
+        elif (prev and not bullet_line and not _section_of(s) and not prev.rstrip().endswith((".", ":")) and len(prev) > 40
+              and (re.match(r"[a-z(]", s) or (re.match(r"\d", s) and re.search(r"[a-z]$", prev) and len(s) < 40
+                                                and s.endswith(".")))):
+            out[-1] = prev + " " + s                    # a sentence that wrapped ("…cutting review by" + "40%.")
         else:
             out.append(s)
     return "\n".join(out).strip()
+
+
+# ----------------------------------------------------------------------------- reading the file itself
+# What a resume shows where its link is a click away: a word, not the address.
+_LABEL = re.compile(r"^\W*(?:linked\s?in|git\s?hub|git\s?lab|portfolio|website|web\s?site|site|blog|live(?: demo| site)?|"
+                    r"demo|code|source(?: code)?|repo(?:sitory)?|link|here|view|app|leet\s?code|kaggle|medium|behance|"
+                    r"dribbble|twitter|x|resume|cv|profile|home\s?page|personal site|github repo)\W*$", re.I)
+
+
+def show_link(url: str) -> str:
+    """An address as a resume shows it: no scheme, no "www.", no slash at the end."""
+    return re.sub(r"^(?:https?://)?(?:www\.)?", "", (url or "").strip(), flags=re.I).rstrip("/")
+
+
+def _web_url(url: str) -> str:
+    """A link annotation's target if it's a web page (not mailto:, tel: or a place in the document), else ""."""
+    u = (url or "").strip()
+    if re.match(r"https?://\S+\.\S+", u, re.I):
+        return u
+    if re.match(r"(?:www\.)?[\w-]+(?:\.[\w-]+)+(?:/\S*)?$", u, re.I) and not EMAIL.fullmatch(u):
+        return "https://" + u
+    return ""
+
+
+def _place_links(text: str, found: list[tuple[str, str, bool]]) -> str:
+    """Write each link's address into the text where the resume shows it. found: (the text the link sits on, the
+    address, whether it's in the header), in reading order. A label ("LinkedIn", "GitHub", "Live") is replaced by the
+    address; a heading it sits on (a project's name) gets the address after it; a link with no text of its own (an
+    icon) in the header joins the contact line. A word linked inside a sentence is left alone."""
+    lines = text.split("\n")
+    phone = lambda l: any(len(re.sub(r"\D", "", m.group(0))) >= 10 for m in PHONE.finditer(l))
+    contact = next((i for i, l in enumerate(lines[:10]) if EMAIL.search(l) or phone(l)), None)
+    at = 0
+    for anchor, url, head in found:
+        a = re.sub(r"^[\s|·•,;:–-]+|[\s|·•,;:–-]+$", "", anchor)  # the separators either side aren't the link's
+        if a and show_link(a).lower() == show_link(url).lower():
+            continue  # the address is written out already
+        placed = False
+        if a:
+            for i in [*range(at, len(lines)), *range(0, at)]:  # reading order, then anywhere (two columns)
+                j = lines[i].find(a)
+                if j < 0:
+                    continue
+                l = lines[i]
+                if _LABEL.match(a) or ("." in a and " " not in a):
+                    lines[i] = l[:j] + url + l[j + len(a):]
+                elif len(l) < 110 and not _MARK.match(l) and not l.rstrip().endswith("."):
+                    lines[i] = l.rstrip() + " | " + url
+                else:
+                    break
+                at, placed = i, True
+                break
+        if not placed and head and contact is not None and show_link(url).lower() not in lines[contact].lower():
+            lines[contact] = lines[contact].rstrip() + " | " + url
+    return "\n".join(lines)
+
+
+def _respace_name(text: str, page) -> str:
+    """A name set in spaced capitals or small caps comes out of plain extraction split in odd places ("AARAV SHRI
+    VASTAVA", "GAR V SHRIV ASTA V A"). The page's layout keeps each letter where it's drawn, and there the gap between
+    two words is wider than the gap between two letters, so the name is split again at the wide gaps."""
+    lines = text.split("\n")
+    for idx in [i for i, l in enumerate(lines[:6]) if l.strip()][:3]:
+        plain = lines[idx].strip()
+        letters = re.sub(r"[^A-Za-z]", "", plain)
+        if not 3 <= len(letters) <= 40 or not re.fullmatch(r"[A-Za-z .'-]+", plain):
+            continue
+        try:
+            layout = page.extract_text(extraction_mode="layout")
+        except Exception:
+            return text
+        for row in layout.splitlines()[:14]:
+            if re.sub(r"[^A-Za-z]", "", row) != letters:
+                continue
+            row = row.strip()
+            gaps = sorted(len(g) for g in re.findall(r" +", row))
+            spaced = len(gaps) >= .5 * (len(letters) - 1)   # most letters stand apart: letter-spaced type
+            if spaced:
+                cut = max(gaps[len(gaps) // 2] * 1.5, gaps[len(gaps) // 2] + 1)
+                words = [re.sub(r" +", "", w) for w in re.split(rf" {{{int(cut) + 1},}}", row)]
+            else:
+                words = row.split()
+            words = [w for w in words if w]
+            odd = spaced or any(len(t) <= 2 for t in plain.split())
+            if odd and len(words) >= 2 and words != plain.split():
+                lines[idx] = lines[idx].replace(plain, " ".join(words))
+                return "\n".join(lines)
+            return text
+    return text
+
+
+def pdf_text(data: bytes) -> str:
+    """The text of a PDF resume: what pypdf extracts, repaired by clean_pdf_text, with each link's real address
+    (from the PDF's link annotations) written in where the page shows only a label, and a name set in spaced capitals
+    put back together."""
+    import io
+    from pypdf import PdfReader
+    reader = PdfReader(io.BytesIO(data))
+    texts, found = [], []
+    for n, page in enumerate(reader.pages):
+        pieces = []
+
+        def seen(t, cm, tm, font, size, pieces=pieces):
+            if t and t.strip():
+                pieces.append((tm[4] * cm[0] + tm[5] * cm[2] + cm[4], tm[4] * cm[1] + tm[5] * cm[3] + cm[5], t))
+        texts.append(page.extract_text(visitor_text=seen) or "")
+        try:
+            found += _page_links(page, pieces, first=n == 0)
+        except Exception as e:  # a malformed annotation never costs the resume its text
+            log(f"pdf links: {e!r}")
+    text = "\n".join(texts)
+    if reader.pages:
+        text = _respace_name(text, reader.pages[0])
+    return _place_links(clean_pdf_text(text), found)
+
+
+def _page_links(page, pieces, first: bool) -> list[tuple[str, str, bool]]:
+    """A page's web links in reading order: (the text drawn inside the link's box, its address, in the header)."""
+    out = []
+    heads = [y for _, y, t in pieces if _headings(t)]
+    top = max(heads) if heads else float(page.mediabox.top) * .75   # the header ends at the first section's heading
+    for ref in page.get("/Annots") or []:
+        a = ref.get_object()
+        if a.get("/Subtype") != "/Link":
+            continue
+        url = _web_url(str((a.get("/A") or {}).get("/URI") or ""))
+        if not url:
+            continue
+        r = [float(v) for v in a["/Rect"]]
+        (x0, x1), (y0, y1) = sorted(r[0::2]), sorted(r[1::2])
+        inside = "".join(t for x, y, t in pieces if x0 - 2 <= x <= x1 + 2 and y0 - 3 <= y <= y1 + 3)
+        out.append((-y1, x0, inside, url, first and y0 > top - 2))
+    out.sort(key=lambda r: (r[0], r[1]))
+    return [(t, u, h) for _, _, t, u, h in out]
+
+
+def docx_text(data: bytes) -> str:
+    """The text of a Word resume in reading order (the header, then the body with its tables where they stand), with
+    each hyperlink's address written in where the document shows only a label."""
+    import io
+    from docx import Document
+    doc = Document(io.BytesIO(data))
+    lines, found = [], []
+
+    def blocks(container):
+        for b in container.iter_inner_content():
+            if hasattr(b, "rows"):
+                for row in b.rows:
+                    done = set()
+                    for cell in row.cells:
+                        if id(cell._tc) not in done:  # a merged cell is listed once per column it spans
+                            done.add(id(cell._tc))
+                            yield from blocks(cell)
+            else:
+                yield b
+    sources = [s.header for s in doc.sections[:1] if not s.header.is_linked_to_previous] + [doc]
+    for src in sources:
+        for p in blocks(src):
+            lines.append(p.text)
+            for h in p.hyperlinks:
+                url = _web_url(h.url or "")
+                if url:
+                    found.append((h.text, url, len(lines) <= 8))
+    return _place_links("\n".join(lines), found)
 
 
 def _norm_lines(text: str) -> list[str]:
@@ -617,11 +863,16 @@ def rule_read(text: str) -> dict:
 
     whole = "\n".join(lines)
     head = buckets["head"]
-    name = next((l.strip() for l in head if re.search(r"[A-Za-z]", l) and not EMAIL.search(l) and not re.search(r"\d{3}|http|\.com|linkedin|github|\|", l, re.I)), "")
-    name = _fix_name(name)
     email = (EMAIL.search(whole) or [""])[0] if EMAIL.search(whole) else ""
     phone_m = next((m.group(0).strip() for m in PHONE.finditer("\n".join(head) or whole) if len(re.sub(r"\D", "", m.group(0))) >= 10), "")
-    links = " · ".join(dict.fromkeys(m.group(0).replace("https://", "").replace("http://", "").replace("www.", "") for m in LINK.finditer(whole)))
+    # The person's links are the header's; without any there, their profiles from anywhere in it (never a project's
+    # repository, never a library's name).
+    links = _links_in("\n".join(head), site=True) or [u for u in _links_in(whole) if _PROFILE.match(u)]
+    handles = [email.split("@")[0]] if email else []
+    handles += [m.group(1) for u in links for m in [_HANDLE.match(u)] if m]
+    links = " · ".join(links)
+    name = next((l.strip() for l in head if re.search(r"[A-Za-z]", l) and not EMAIL.search(l) and not re.search(r"\d{3}|http|\.com|linkedin|github|\|", l, re.I)), "")
+    name = _fix_name(name, handles)
     loc = next((c for l in head for c in livesearch.city_of(l)), "")
     headline = next((l.strip() for l in head[1:4] if l.strip() != name and not EMAIL.search(l) and not PHONE.search(l)
                      and _ROLE_WORDS.search(l) and len(l) < 90), "")
@@ -636,7 +887,10 @@ def rule_read(text: str) -> dict:
     def bulletish(l, block_marked):
         if is_bullet(l):
             return True
-        return l.rstrip().endswith(".") and len(l) > 50 if block_marked else len(l) > 70
+        bare = LINK.sub("", l)  # a heading with its link written out is still a heading
+        if block_marked:
+            return l.rstrip().endswith(".") and len(bare) > 50
+        return len(bare) > 70 and not (" | " in l and not l.rstrip().endswith("."))
 
     exp, cur = [], None
     marked = any(is_bullet(l) for l in buckets["experience"])
@@ -672,6 +926,9 @@ def rule_read(text: str) -> dict:
         # "Infosys Ltd, Bengaluru": the company, with its city after a comma
         others = [h.strip() if h and livesearch.city_of(t) else p for p in parts if p != role for h, _, t in [p.rpartition(",")]]
         company = next((p for p in others if not (city and livesearch.city_of(p) == [city] and len(p) < 30)), "")
+        if not company and city:  # "Ramp New York, NY": the company, with the city after it
+            company = next((c for p in others for c in [re.sub(rf"\s*\b{re.escape(city)}\b.*$", "", p, flags=re.I).strip(" ,|–-")]
+                            if c and c.lower() != p.lower()), "")
         if company and city and company.lower().endswith(city.lower()):
             company = company[: -len(city)].strip(" ,|–-")
         if not role and others:
@@ -697,8 +954,14 @@ def rule_read(text: str) -> dict:
     proj_out = []
     for p in proj:
         h = DATE_RANGE.sub("", p["head"]).strip(" |,")
-        link = LINK.search(h).group(0) if LINK.search(h) else ""
-        h = re.sub(r"\s*\|\s*(github|link|live|demo|code|website|repo)\s*$", "", h.replace(link, ""), flags=re.I).strip(" |,–-")
+        found = _links_in(h, site=True)
+        link = found[0] if found else ""
+        for u in found:  # out of the heading, however it was written there (with or without its scheme)
+            h = re.sub(rf"(?:https?://)?(?:www\.)?{re.escape(u)}/?", " ", h, flags=re.I)
+        h = re.sub(r"\(\s*\)|\[\s*\]", "", h)
+        h = re.sub(rf"(?:\s*\|\s*|\s+){_MONTH}\s*'?\d{{2,4}}\s*$|\s*\|\s*(?:19|20)\d{{2}}\s*$", "", h.rstrip(" |"), flags=re.I)  # a lone date
+        h = re.sub(r"(?:\s*\|\s*)+(?=\||$)", "", h)  # the separators the link stood between
+        h = re.sub(r"\s*\|\s*(github|link|live|demo|code|website|repo)\s*$", "", h, flags=re.I).strip(" |,–-")
         pname, stack = _split_stack(h)
         if pname:
             proj_out.append({"name": pname, "stack": stack, "link": link, "bullets": p["bullets"]})
@@ -749,12 +1012,47 @@ def rule_read(text: str) -> dict:
             "extras": [{"title": t, "items": [strip_b(i) for i in its]} for t, its in extra_titles if its]}
 
 
-def _fix_name(s: str) -> str:
-    """"GAR V SHRIV ASTA V A" (small caps split by PDF kerning) -> "Garv Shriv Astava": fragments of one or two letters
-    join the word before them. It can't always find the real word break, so the name is shown for checking."""
+_PROFILE = re.compile(r"(?:linkedin\.com/in/[^/]+|(?:github|gitlab|bitbucket)\.(?:com|org)/[^/]+|leetcode\.com/.+|"
+                      r"codeforces\.com/.+|codechef\.com/.+|kaggle\.com/[^/]+|hackerrank\.com/.+|behance\.net/[^/]+|"
+                      r"dribbble\.com/[^/]+|medium\.com/@?[^/]+|huggingface\.co/[^/]+)/?$", re.I)
+_HANDLE = re.compile(r"(?:linkedin\.com/in|(?:github|gitlab)\.com)/([^/?#]+)", re.I)
+
+
+def _name_by_handles(s: str, handles: list[str]) -> str | None:
+    """A name in capitals that the PDF split in the wrong places ("AARAV SHRI VASTAVA"), put back together from the
+    person's own handles: a LinkedIn address or an email that spells the whole name in parts ("aarav-shrivastava-07").
+    Only ever joins pieces the PDF split; never splits a word or changes a letter."""
+    toks = s.split()
+    if not s.isupper() or len(toks) < 2:
+        return None
+    letters = "".join(toks)
+    breaks, n = set(), 0
+    for t in toks[:-1]:
+        n += len(t)
+        breaks.add(n)
+    for h in handles:
+        i, cuts = 0, []
+        for part in (p for p in re.split(r"[^a-z]+", h.lower()) if p):
+            if not letters.lower().startswith(part, i):
+                break
+            i += len(part)
+            cuts.append(i)
+        inner = set(cuts[:-1])
+        if i == len(letters) and inner and inner <= breaks and inner != breaks:
+            return " ".join(letters[a:b] for a, b in zip([0, *cuts[:-1]], cuts))
+    return None
+
+
+def _fix_name(s: str, handles: list[str] = ()) -> str:
+    """A name as the resume spells it, in title case if it's set in capitals. PDFs split names set in spaced capitals
+    or small caps ("GAR V SHRIV ASTA V A"): the person's handles put it back together when they spell it; failing that,
+    fragments of one or two letters join the word before them (which can't always find the real break, so the name is
+    shown for checking)."""
     s = re.sub(r"\s+", " ", s or "").strip()
     toks = s.split(" ")
-    if s.isupper() and sum(len(t) <= 2 for t in toks) >= 2:
+    if (by := _name_by_handles(s, list(handles))):
+        s = by
+    elif s.isupper() and sum(len(t) <= 2 for t in toks) >= 2:
         out = []
         for t in toks:
             if out and len(t) <= 2:
@@ -864,6 +1162,8 @@ line breaks from PDF extraction). Put each line where it belongs:
 - extras: every other section (certifications, achievements, positions of responsibility, publications, activities...)
   with its own title and its lines.
 Leave a field empty when the resume doesn't have it. Never invent.
+Names are copied letter for letter, however unusual: never correct a name's spelling to a more common one. A link is
+only ever an address the resume gives; never write one from a label or a guess.
 
 Then:
 - suggested_titles: 3-6 job titles this person could apply for now, most fitting first, as they'd appear in job posts
@@ -883,12 +1183,16 @@ def understand(text: str, pdf: bytes | None = None, ai: bool = True) -> dict:
         try:
             if pdf:  # the file itself: the AI reads the layout, not the broken text PDF extraction gives
                 blocks = [("pdf", pdf), "Read the attached resume. Its text as extracted from the PDF follows for "
-                          "reference; it can have glued or split words, so where they differ, trust the PDF.\n"
+                          "reference; it can have glued or split words, so where they differ, trust the PDF. One "
+                          "exception: links. Where the page shows only a label (\"LinkedIn\", \"GitHub\", \"Live\"), the "
+                          "extracted text has the link's real address in its place, taken from the file; use those "
+                          "addresses exactly.\n"
                           f"<extracted_text>\n{text[:24000]}\n</extracted_text>"]
             else:
                 blocks = [f"<resume>\n{text[:24000]}\n</resume>"]
             u = _ask("read", READ_SYSTEM, blocks, Understood).model_dump()
             doc = u["resume"]
+            _keep_file_facts(doc, rule_read(text), text)
             if not doc.get("education"):  # education under a heading the AI didn't take for one
                 doc["education"] = rule_read(text)["education"]
             read = to_text(doc)
@@ -916,6 +1220,30 @@ def understand(text: str, pdf: bytes | None = None, ai: bool = True) -> dict:
         note += f", plus {n_int} internship{'s' if n_int != 1 else ''}"
     return {"resume": to_builder(doc), "titles": suggest_titles(doc, skills), "yoe": yoe, "note": note,
             "cities": list(dict.fromkeys(livesearch.city_of(text)))[:4], "skills": sorted(skills), "ai": False}
+
+
+def _letters(s: str) -> str:
+    return re.sub(r"[^a-z]", "", (s or "").lower())
+
+
+def _keep_file_facts(doc: dict, rule: dict, text: str) -> None:
+    """The file has the last word on the facts an AI reading can get wrong. A model reads the page as it looks: it
+    can't see where a "LinkedIn" label points, so it may write a link from the label or a guess, and it may "correct"
+    a name it hasn't seen before. So: the name is the model's only if the file spells it that way (the model's spacing
+    and capitals, the file's letters); email and phone are the file's as written; links are the ones the file has."""
+    b, rb = doc.setdefault("basics", {}), rule.get("basics") or {}
+    shown = show_link(re.sub(r"https?://(?:www\.)?", "", text or "")).lower()
+    if rb.get("name") and (not _letters(b.get("name")) or _letters(b.get("name")) not in _letters(text)):
+        b["name"] = rb["name"]
+    for k in ("email", "phone"):
+        if rb.get(k):
+            b[k] = rb[k]
+    own = [l for l in re.split(r"\s*[·|,]\s*", b.get("links") or "") if l and show_link(l).lower() in shown and "." in l]
+    b["links"] = rb.get("links") or " · ".join(show_link(l) for l in own)
+    by_name = {_letters(p.get("name")): p.get("link", "") for p in rule.get("projects") or []}
+    for p in doc.get("projects") or []:
+        link = p.get("link") or ""
+        p["link"] = show_link(link) if link and "." in link and show_link(link).lower() in shown else by_name.get(_letters(p.get("name")), "")
 
 
 def _fallback(model: str) -> dict:

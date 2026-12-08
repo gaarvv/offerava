@@ -2,7 +2,8 @@
 # first run, a few minutes once descriptions are saved. That is longer than a Vercel function may run (300 s), so the
 # refresh runs here, on GitHub's runner, and writes straight to the database the site reads.
 #
-# Needs a repository secret DATABASE_URL (the same Postgres URL as on Vercel). Without it, this falls back to asking
+# Needs a repository secret with the same database the site uses on Vercel: MONGODB_URI (MongoDB Atlas) or
+# DATABASE_URL (Postgres). MONGODB_URI wins when both are set, as in db.py. Without either, this falls back to asking
 # the site to refresh itself, which only gets through what fits in 300 seconds.
 name: Refresh jobs
 on:
@@ -15,23 +16,24 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
+      MONGODB_URI: ${{ secrets.MONGODB_URI }}
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
       ENABLE_LINKEDIN: "0"
     steps:
       - uses: actions/checkout@v4
-        if: env.DATABASE_URL != ''
+        if: env.MONGODB_URI != '' || env.DATABASE_URL != ''
       - uses: actions/setup-python@v5
-        if: env.DATABASE_URL != ''
+        if: env.MONGODB_URI != '' || env.DATABASE_URL != ''
         with:
           python-version: "3.12"
           cache: pip
       - name: Refresh the job pool
-        if: env.DATABASE_URL != ''
+        if: env.MONGODB_URI != '' || env.DATABASE_URL != ''
         run: |
           pip install -r requirements.txt
           python -c "import json, jobstore; print(jobstore.refresh(json.load(open('config.json')), linkedin=False, budget=2400))"
-      - name: Ask the site to refresh itself (no DATABASE_URL secret)
-        if: env.DATABASE_URL == ''
+      - name: Ask the site to refresh itself (no database secret)
+        if: env.MONGODB_URI == '' && env.DATABASE_URL == ''
         env:
           SITE_URL: ${{ vars.SITE_URL }}
         run: |

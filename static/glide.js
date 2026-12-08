@@ -26,10 +26,13 @@
   }
   // moves off with the gesture, then a long, soft landing on the stop
   const ease = bezier(.3, .05, .08, 1);
+  // the calm glide (opts.calm: the story, where the whole 3D scene moves with the page): eases in and out, at well under
+  // half the top speed, so a chapter turns over rather than whips past
+  const calmEase = bezier(.37, 0, .4, 1);
   // the speed a glide takes over with, fading out over its first third: leaves at slope 1, ends at 0
   const carry = u => u * Math.pow(1 - u, 6);
 
-  function mount({ stops }) {
+  function mount({ stops, calm }) {
     const max = () => Math.max(0, document.documentElement.scrollHeight - innerHeight);
     const busy = () => document.querySelector('dialog[open], .modal:not([hidden]), .nav-sheet:not([hidden])');
     let anim = null, raf = 0, restI = -1;
@@ -56,7 +59,7 @@
     // where a glide has the page at a moment: the eased move, plus the speed it took over with, fading out
     const posAt = (a, now) => {
       const u = Math.min(1, Math.max(0, (now - a.t0) / a.dur));
-      return a.from + (a.to - a.from) * ease(u) + a.v0 * a.dur * carry(u);
+      return a.from + (a.to - a.from) * a.ease(u) + a.v0 * a.dur * carry(u);
     };
     const progress = now => (anim ? (now - anim.t0) / anim.dur : 1);
     function to(y, dur) {
@@ -67,8 +70,9 @@
       if (Math.sign(v0) !== Math.sign(y - from)) v0 *= .3;
       cancelAnimationFrame(raf);
       if (Math.abs(y - from) < 2) { anim = null; return; }
-      const dist = Math.abs(y - from) / innerHeight;
-      anim = { from, to: y, v0, t0: now, dur: dur ?? Math.min(1500, 940 + 230 * Math.min(2.4, dist)), dir: Math.sign(y - from) };
+      const dist = Math.min(2.4, Math.abs(y - from) / innerHeight), slow = !!calm?.(from, y);
+      anim = { from, to: y, v0, t0: now, ease: slow ? calmEase : ease, dir: Math.sign(y - from),
+               dur: dur ?? (slow ? 1450 + 250 * dist : Math.min(1500, 940 + 230 * dist)) };
       raf = requestAnimationFrame(step);
     }
     function step(now) {

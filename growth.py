@@ -129,26 +129,23 @@ SEO_CSS = """
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.55 Geist,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
 #stars{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none}
-.bar,.seo,footer{position:relative;z-index:1}
+.seo{position:relative;z-index:1}
 a{color:inherit}
 :focus-visible{outline:2px solid var(--acc-text);outline-offset:2px}
-.bar{display:flex;align-items:center;justify-content:space-between;gap:16px;max-width:1240px;margin:0 auto;padding:14px 20px}
-.brand{display:flex;align-items:center;gap:10px;font-weight:600;font-size:19px;text-decoration:none;letter-spacing:-.01em}
-.brand svg{display:block;height:24px;width:auto}
 .btn{display:inline-flex;align-items:center;min-height:44px;padding:0 20px;border-radius:999px;background:var(--acc);color:#fff;
-  font-weight:600;font-size:15px;text-decoration:none;white-space:nowrap;transition:background .15s}
+  font-weight:600;font-size:15px;text-decoration:none;white-space:nowrap;transition:background-color .15s}
 .btn:hover{background:var(--acc-ink)}
-.seo{max-width:880px;margin:0 auto;padding:56px 20px 96px}
-.seo h1{font:600 clamp(34px,5vw,56px)/1.02 Geist,sans-serif;letter-spacing:-.04em;margin:0 0 14px;text-wrap:balance}
+.seo{max-width:880px;margin:0 auto;padding:64px 20px 96px}
+.seo h1{font:400 clamp(44px,6vw,72px)/1 "Instrument Serif",Georgia,serif;letter-spacing:-.015em;margin:0 0 18px;text-wrap:balance}
 .lead{font-size:18px;margin:0 0 28px;max-width:40em}
 .lead b{font-variant-numeric:tabular-nums}
 .seo-links{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:36px}
 .seo-links a{display:inline-flex;align-items:center;font-size:14px;font-weight:500;color:var(--mute);text-decoration:none;padding:0 14px;min-height:36px;border-radius:999px;background:var(--tone)}
 .seo-links a:hover{color:var(--fg)}
 .seo-links a[aria-current]{background:var(--fg);color:var(--bg)}
-.seo-cta{display:flex;gap:16px 24px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:24px;border-radius:14px;
-  margin-bottom:12px;background:var(--acc-soft)}
-.seo-cta b{display:block;font-size:19px;letter-spacing:-.01em}
+.seo-cta{display:flex;gap:16px 24px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:24px 24px 24px 28px;border-radius:14px;
+  margin-bottom:12px;background:var(--surface)}
+.seo-cta b{display:block;font:400 28px/1.1 "Instrument Serif",Georgia,serif;letter-spacing:-.01em;margin-bottom:4px}
 .seo-cta span{color:var(--mute)}
 .seo ul{list-style:none;margin:0;padding:0;display:grid;gap:4px}
 .seo-job{padding:18px 20px;border-radius:12px;background:var(--surface)}
@@ -158,7 +155,7 @@ a{color:inherit}
 .seo-skills{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
 .seo-skills span{font-size:13px;padding:3px 10px;border-radius:999px;background:var(--surface-2);color:#c4c8d4}
 .seo-empty{padding:24px;border-radius:12px;background:var(--surface)}
-.seo h2{font-size:24px;letter-spacing:-.02em;margin:40px 0 8px}
+.seo h2{font:400 34px/1.1 "Instrument Serif",Georgia,serif;letter-spacing:-.01em;margin:56px 0 10px}
 .seo-note{color:var(--mute);font-size:14px;margin:0 0 24px;max-width:46em}
 .seo-note a{color:var(--acc-text)}
 .seo-skills span.v{background:var(--acc-soft);color:var(--acc-text)}
@@ -170,8 +167,9 @@ a{color:inherit}
 .seo-table tbody th{font-weight:600}
 .seo-table a{color:var(--acc-text);text-decoration:underline;text-decoration-color:transparent;text-underline-offset:3px}
 .seo-table a:hover{text-decoration-color:currentColor}.seo-table small{color:var(--mute);font-weight:400}
-footer{max-width:880px;margin:0 auto;padding:0 20px 48px;color:var(--mute);font-size:14px}
-@media (max-width:560px){.bar .btn{padding:0 16px;font-size:14px}.seo{padding-top:32px}
+@media (max-width:560px){.seo{padding-top:36px}
+  .seo-links{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-right:-20px;padding-right:20px;overscroll-behavior-x:contain}
+  .seo-links::-webkit-scrollbar{display:none}.seo-links a{flex:none}
   .seo-table .opt{display:none}.seo-table th,.seo-table td{padding:12px;white-space:normal}}
 """
 # The logo, inline so the page needs no extra request: the planet stays Orbit Blue, the ring and name take the text colour.
@@ -184,7 +182,62 @@ ICONS = ('<link rel="icon" href="/static/brand/favicon.ico" sizes="32x32">'
          '<link rel="apple-touch-icon" href="/static/brand/png/apple-touch-icon.png">')
 
 
-def _shell(title: str, desc: str, canonical: str, utm: str, main: str, head_extra: str = "") -> str:
+# The bar and the close every server-drawn page shares (these pages, /legal): the app's own bar, drawn without JS.
+FONTS = """@font-face{font-family:"Instrument Serif";font-style:normal;font-weight:400;font-display:swap;src:url("/static/fonts/instrument-serif-latin.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2212}"""
+BAR_CSS = """
+.bar,.close{position:relative;z-index:1;box-sizing:border-box;padding-left:max(20px,calc((100% - 1240px)/2 + 24px));padding-right:max(20px,calc((100% - 1240px)/2 + 24px))}
+.bar{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:16px;height:72px}
+.brand{display:inline-flex;align-items:center;height:44px;justify-self:start;color:var(--fg,#eef0f6);text-decoration:none;border-radius:6px}
+.brand svg{display:block;height:24px;width:auto}
+.bar-links{display:flex;gap:6px}
+.bar-links a{position:relative;display:inline-flex;align-items:center;height:40px;padding:0 14px;color:#c4c8d4;font:500 15px/1 Geist,system-ui,sans-serif;
+  letter-spacing:-.01em;text-decoration:none;white-space:nowrap}
+.bar-links a::after{content:"";position:absolute;left:14px;right:14px;bottom:5px;height:1.5px;border-radius:2px;background:currentColor;
+  transform:scaleX(0);transition:transform .28s cubic-bezier(.3,.05,.08,1)}
+.bar-links a:hover,.bar-links a[aria-current]{color:#eef0f6}
+.bar-links a:hover::after,.bar-links a[aria-current]::after{transform:scaleX(1)}
+.bar-end{grid-column:3;justify-self:end;display:flex;align-items:center;gap:2px}
+.bar-login{display:inline-flex;align-items:center;height:40px;padding:0 14px;border-radius:999px;color:#c4c8d4;font:500 15px/1 Geist,system-ui,sans-serif;text-decoration:none;white-space:nowrap}
+.bar-login:hover{background:#12141d;color:#eef0f6}
+.bar-cta{display:inline-flex;align-items:center;gap:8px;height:40px;margin-left:6px;padding:0 16px 0 20px;border-radius:999px;background:#eef0f6;color:#05060a;
+  font:600 15px/1 Geist,system-ui,sans-serif;letter-spacing:-.01em;text-decoration:none;white-space:nowrap;transition:background-color .15s}
+.bar-cta:hover{background:#fff}
+.bar-cta svg{width:16px;height:16px;transition:transform .25s cubic-bezier(.3,.05,.08,1)}
+.bar-cta:hover svg{transform:translateX(3px)}
+.close{padding-top:96px;padding-bottom:max(40px,env(safe-area-inset-bottom));color:#969bab;font-size:15px;display:flex;flex-wrap:wrap;
+  align-items:center;justify-content:space-between;gap:16px 32px}
+.close p{margin:0;max-width:34em}
+.close nav{display:flex;flex-wrap:wrap;gap:4px 20px}
+.close a{color:#969bab;text-decoration:none}.close a:hover{color:#eef0f6}
+@media (max-width:980px){.bar-links{display:none}}
+@media (max-width:560px){.bar{height:60px;gap:8px}.brand svg{height:20px}.bar-login{padding:0 10px}
+  .bar-cta{height:44px;padding:0 14px 0 16px;margin-left:0}.bar-cta .long{display:none}}
+@media (min-width:561px){.bar-cta .short{display:none}}
+@media (max-width:374px){.bar-login{display:none}}
+@media (prefers-reduced-motion:reduce){.bar-links a::after,.bar-cta svg{transition:none}}
+"""
+GO = ('<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" '
+      'aria-hidden="true" focusable="false"><path d="M3 8h9.5M8.5 4l4 4-4 4"/></svg>')
+BAR_LINKS = [("/#how", "How it works"), ("/companies", "Companies"), ("/h1b", "H-1B data"), ("/#pricing", "Pricing")]
+
+
+def bar(start: str = "/start", here: str = "") -> str:
+    """The site's bar: the wordmark, the links (the one you're on marked), Log in, and the one action."""
+    links = "".join(f'<a href="{h}"{" aria-current=page" if h == here else ""}>{t}</a>' for h, t in BAR_LINKS)
+    return (f'<header class="bar"><a class="brand" href="/" aria-label="BestFit home">{LOGO}</a>'
+            f'<nav class="bar-links" aria-label="Site">{links}</nav>'
+            f'<div class="bar-end"><a class="bar-login" href="/login">Log in</a>'
+            f'<a class="bar-cta" href="{start}"><span class="long">Score my resume</span><span class="short">Score resume</span>{GO}</a></div></header>')
+
+
+def close() -> str:
+    """The page's end: what BestFit is in a line, and where to go next."""
+    return (f'<footer class="close"><p>Every listing links to the employer’s own posting, and you apply there. © {datetime.now(IST).year} BestFit</p>'
+            '<nav aria-label="More"><a href="/companies">Companies</a><a href="/h1b">H-1B data</a>'
+            '<a href="/jobs/visa-sponsorship-jobs">Sponsored jobs</a><a href="/legal">Terms and privacy</a></nav></footer>')
+
+
+def _shell(title: str, desc: str, canonical: str, utm: str, main: str, head_extra: str = "", here: str = "") -> str:
     """The page around any public SEO page: bar, stars, footer. Same look as the app, no JS needed to read it."""
     e = html.escape
     start = f"/start?utm_source=seo&amp;utm_medium={e(utm)}"
@@ -193,11 +246,11 @@ def _shell(title: str, desc: str, canonical: str, utm: str, main: str, head_extr
 <meta name="theme-color" content="#05060a">{og_tags(title, desc, canonical)}
 {ICONS}
 <link rel="preload" href="/static/fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin>
-<style>{SEO_CSS}</style>{head_extra}</head><body><canvas id="stars" aria-hidden="true"></canvas>
-<header class="bar"><a class="brand" href="/" aria-label="BestFit home">{LOGO}</a>
-<a class="btn" href="{start}">Score my resume</a></header>
+<link rel="preload" href="/static/fonts/instrument-serif-latin.woff2" as="font" type="font/woff2" crossorigin>
+<style>{FONTS}{SEO_CSS}{BAR_CSS}</style>{head_extra}</head><body><canvas id="stars" aria-hidden="true"></canvas>
+{bar(start, here)}
 <main class="seo">{main.replace("{start}", start)}</main>
-<footer>Every listing links to the original posting, and you apply there. © {datetime.now(IST).year} BestFit · <a href="/legal">Terms and privacy</a></footer>
+{close()}
 <script src="/static/stars.js" defer></script><script>addEventListener("load",()=>window.Stars&&Stars.setMode("app"))</script>
 </body></html>"""
 
@@ -305,7 +358,7 @@ def render_h1b_index() -> str:
             f'<div class="seo-tablewrap"><table class="seo-table"><thead><tr><th scope="col">Company</th>'
             f'<th scope="col">New H-1Bs, FY{fy}</th><th scope="col" class="opt">Extensions</th><th scope="col">Entry-level jobs open</th>'
             f'</tr></thead><tbody>{"".join(rows)}</tbody></table></div>')
-    return _shell(h1 + " · BestFit", desc, f"{SITE_URL}/h1b", "h1b", main)
+    return _shell(h1 + " · BestFit", desc, f"{SITE_URL}/h1b", "h1b", main, here="/h1b")
 
 
 def _n(n: int, noun: str) -> str:
@@ -372,7 +425,7 @@ def render_h1b_company(slug: str) -> str:
     ld = json.dumps(faq).replace("</", "<\\/")
     head = f'<script type="application/ld+json">{ld}</script>'
     return _shell(f"{h1} {_n(y0['new'], 'new approval')} in FY{fy} · BestFit", desc, f"{SITE_URL}/h1b/{slug}",
-                  f"h1b-{slug}", main, head)
+                  f"h1b-{slug}", main, head, here="/h1b")
 
 
 def sitemap() -> str:

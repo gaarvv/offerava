@@ -15,6 +15,16 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 _tmp = tempfile.mkdtemp(prefix="oo-test-")
 os.environ.update(DB_PATH=os.path.join(_tmp, "test.db"), DISABLE_SCHEDULER="1", ADMIN_EMAILS="boss@bestfit.test")
+if os.environ.get("TEST_DB") == "mongo":  # the same tests over the MongoDB layer (sqlmongo.py)
+    import mongomock  # noqa: E402
+    import db  # noqa: E402
+    if os.environ.get("MONGODB_TEST_URI"):
+        from pymongo import MongoClient  # noqa: E402
+        _mc = MongoClient(os.environ["MONGODB_TEST_URI"])
+        _mc.drop_database("bestfit_test_funnel")
+    else:
+        _mc = mongomock.MongoClient()
+    db.use_mongo(_mc, "bestfit_test_funnel")
 
 import growth  # noqa: E402
 import h1b  # noqa: E402

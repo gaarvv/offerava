@@ -11,6 +11,8 @@ VERBS = re.compile(r"^(built|led|designed|developed|implemented|created|launched
                    r"refactored|deployed|managed|mentored|analy[sz]ed|researched|streamlined|wrote|trained|tested)\b", re.I)
 SECTIONS = {"Education": r"education|academic", "Experience or internships": r"experience|internship|employment|work history",
             "Projects": r"projects?", "Skills": r"skills|technologies|tech stack"}
+# A phone number: US (555) 010-0144, 555.010.0144, +1 555 010 0144, or international (+44 20 7946 0958, +91 98765 43210)
+PHONE = re.compile(r"(?<![\d.])(?:\+1[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}(?!\d)|\+\d{1,3}[\s.-]?\(?\d{1,4}\)?(?:[\s.-]?\d{2,5}){2,4}(?!\d)")
 STOP = {"and", "the", "for", "with", "you", "our", "are", "will", "your", "who", "has", "have", "this", "that", "from",
         "into", "role", "team", "work", "job", "all", "can", "able", "any", "etc", "senior", "junior", "level", "new"}
 
@@ -36,7 +38,7 @@ def check(resume: str, title: str, description: str) -> dict:
 
     checks = [
         (bool(re.search(r"[\w.+-]+@[\w-]+\.[\w.]+", resume)), "Email address at the top"),
-        (bool(re.search(r"(\+91[\s-]?)?[6-9]\d{4}[\s-]?\d{5}", resume)), "Phone number (10-digit Indian mobile)"),
+        (bool(PHONE.search(resume)), "Phone number"),
         (bool(re.search(r"linkedin\.com|github\.com", low)), "LinkedIn or GitHub link"),
         *[(bool(re.search(rx, low)), f"A clear “{name}” section") for name, rx in SECTIONS.items()],
         (300 <= words <= 900, f"About one page: 300–900 words (yours: {words})"),
