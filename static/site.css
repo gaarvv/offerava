@@ -57,34 +57,91 @@ a{color:inherit}
 #view .app-head h1{animation:titleIn .9s cubic-bezier(.2,.75,.1,1) .08s backwards}
 @media (prefers-reduced-motion:reduce){#view>*,#view.leaving,#view .app-head h1{animation:none}}
 
-/* ------------------------------------------------------------ nav: a plain bar */
-.nav{position:fixed;inset:0 0 auto 0;width:100%;height:64px;padding:0 var(--gutter);display:flex;align-items:center;gap:8px;
-  background:var(--ground);color:var(--ink);border:0;border-radius:0;box-shadow:none;transform:none;animation:none;z-index:60;
-  box-sizing:border-box}
-html[data-nav="dark"] .nav{background:var(--ground);color:var(--ink)}
+/* ------------------------------------------------------------ nav: a plain bar
+   The wordmark, the links beside it, then search, Log in and the one action, every control on one 36 px line. At the
+   top of a page the bar is the page itself (no band across the hero's sky); once the page moves under it, it takes the
+   ground's colour. All of it lives here: the older layers (app.css, ux.css, theme.css, flow.css) are overridden. */
+.nav{position:fixed;inset:0 0 auto 0;width:100%;height:64px;padding:0 var(--gutter);display:flex;align-items:center;gap:4px;
+  background:none;color:var(--ink);border:0;border-radius:0;box-shadow:none;transform:none;animation:none;z-index:60;
+  box-sizing:border-box;backdrop-filter:none;-webkit-backdrop-filter:none}
+.nav::before{content:"";position:absolute;inset:0;z-index:-1;background:var(--ground);opacity:0;transition:opacity .2s ease;pointer-events:none}
+.nav.solid::before,.nav:has(.nav-menu[aria-expanded="true"])::before{opacity:1}
+.nav:has(.nav-menu[aria-expanded="true"])::before{background:var(--s1)}   /* open, the bar and its sheet are one surface, a step up */
 .brand{display:inline-flex;align-items:center;gap:10px;font-weight:650;font-size:18px;letter-spacing:-.02em;text-decoration:none;color:inherit}
 .brand-logo{display:block;height:22px;width:auto;flex:none}  /* the logo: planet in Orbit Blue, ring and name in currentColor */
-.links{display:flex;gap:2px;margin-left:20px}
-.links a{color:inherit;opacity:.7;padding:8px 12px;border-radius:999px;font-size:15px;font-weight:500;text-decoration:none;transition:opacity .15s,background .15s}
-.links a:hover,.links a.on{opacity:1;background:var(--s3)}
-.nav-cta{margin-left:auto;display:flex;gap:6px;align-items:center}
-.nav .btn:not(.primary){background:var(--s3);color:var(--ink)}
-.nav .btn:not(.primary):hover{background:var(--s4)}
-.nav .btn.ghost{background:transparent}
-.nav-sheet{background:var(--s2);color:var(--ink);border-radius:0 0 18px 18px;box-shadow:0 1px 2px rgba(0,0,0,.4),0 18px 40px -16px rgba(0,0,0,.8)}
+.nav .brand{height:44px;margin-right:24px;border-radius:6px;flex:none}
+.nav .brand:focus-visible{outline:2px solid var(--acc-text);outline-offset:6px}
+.nav .links{display:flex;align-items:center;gap:0;margin:0 auto 0 0;min-width:0;flex-wrap:nowrap}
+.nav .links a{display:inline-flex;align-items:center;height:36px;padding:0 12px;border-radius:999px;background:none;opacity:1;
+  color:var(--mute);font:500 15px/1 var(--font);letter-spacing:-.005em;text-decoration:none;white-space:nowrap}
+.nav .links a:hover,.nav .links a.on{color:var(--ink);background:none}
+.nav .links a:focus-visible{outline:2px solid var(--acc-text);outline-offset:0}
+
+/* search: opens the palette (ux.js); the word and its shortcut, quiet until pointed at */
+.nav .nav-search{all:unset;box-sizing:border-box;display:inline-flex!important;align-items:center;gap:8px;height:36px;padding:0 6px 0 12px;
+  border-radius:999px;background:none;color:var(--mute);font:500 15px/1 var(--font);cursor:pointer;flex:none;touch-action:manipulation}
+.nav .nav-search:hover{background:var(--s2);color:var(--ink)}
+.nav .nav-search:focus-visible{outline:2px solid var(--acc-text);outline-offset:0}
+.nav .nav-search svg{width:16px;height:16px;flex:none}
+.nav .nav-search span{display:inline}
+.nav .nav-search .kbd{display:inline-block;font:500 12px/1 var(--font);color:var(--dim);background:var(--s2);border:0;border-radius:6px;padding:5px 7px;margin-left:2px}
+.nav .nav-search:hover .kbd{background:var(--s3);color:var(--mute)}
+@media (max-width:1100px){.nav .nav-search{width:40px;padding:0;justify-content:center}.nav .nav-search span,.nav .nav-search .kbd{display:none}}
+
+/* Log in, Account, Log out: words; the action: the one filled button */
+.nav-cta{display:flex;align-items:center;gap:4px;margin:0}
+.nav .btn{min-height:36px;height:36px;padding:0 14px;border-radius:999px;font:500 15px/1 var(--font);letter-spacing:-.005em}
+.nav .btn:not(.primary),.nav .btn.ghost{background:none;color:var(--ink-2)}
+.nav .btn:not(.primary):hover,.nav .btn.ghost:hover{background:var(--s2);color:var(--ink)}
+.nav .btn.primary{margin-left:8px;padding:0 16px;background:var(--acc);color:#fff;font-weight:600}
+.nav .btn.primary:hover{background:var(--acc-ink)}
 .pro-pill{background:var(--acc);color:#fff;border-radius:999px;padding:4px 10px;font-size:12px;font-weight:650}
 
-/* search: opens the palette (ux.js) */
-.nav .nav-search{all:unset;box-sizing:border-box;display:inline-flex!important;align-items:center;gap:10px;height:38px;padding:0 10px 0 14px;
-  margin-left:auto;border-radius:999px;background:var(--s2);color:var(--mute);font:500 14px/1 var(--font);cursor:pointer;
-  min-width:220px;transition:background .15s,color .15s;touch-action:manipulation}
-.nav .nav-search:hover{background:var(--s3);color:var(--ink)}
-.nav .nav-search:focus-visible{outline:2px solid var(--acc-text);outline-offset:2px}
-.nav .nav-search svg{width:16px;height:16px;flex:0 0 auto}
-.nav .nav-search span:first-of-type{flex:1}
-.nav .nav-search .kbd{font:600 11px/1 var(--font);color:var(--dim);background:var(--s4);border-radius:6px;padding:5px 7px;border:0}
-.nav .nav-search+.nav-cta{margin-left:8px}
-@media (max-width:1180px){.nav .nav-search{min-width:0;width:38px;padding:0;justify-content:center}.nav .nav-search span{display:none}}
+/* Menu: where the links don't fit (visitors under 980 px, signed in under 1040), two lines that turn into a cross */
+.nav .btn.nav-menu{display:none;width:44px;height:44px;min-height:44px;padding:0;margin-left:2px;justify-content:center;
+  background:none;color:var(--ink);touch-action:manipulation}
+.nav .btn.nav-menu:hover,.nav .btn.nav-menu[aria-expanded="true"]{background:var(--s2)}
+.nav-menu svg{width:20px;height:20px;display:block}
+.nav-menu path{transform-box:view-box;transform-origin:10px 10px;transition:transform .24s cubic-bezier(.3,.05,.08,1)}
+.nav-menu[aria-expanded="true"] .m1{transform:rotate(45deg) translateY(3px)}
+.nav-menu[aria-expanded="true"] .m2{transform:rotate(-45deg) translateY(-3px)}
+.nav-sheet{position:absolute;top:100%;left:0;right:0;z-index:49;display:none;grid-auto-rows:minmax(52px,auto);gap:0;
+  padding:4px var(--gutter) 20px;background:var(--s1);color:var(--ink);border:0;border-radius:0;
+  box-shadow:0 2px 4px rgba(0,0,0,.35),0 28px 48px -16px rgba(0,0,0,.85);
+  max-height:calc(100dvh - 64px);overflow:auto;overscroll-behavior:contain}
+.nav-sheet a,.nav-sheet button{all:unset;box-sizing:border-box;display:flex;align-items:center;min-height:52px;padding:0 4px;border-radius:10px;
+  font:500 20px/1.2 var(--font);letter-spacing:-.015em;color:var(--ink-2);cursor:pointer;touch-action:manipulation}
+.nav-sheet a:hover,.nav-sheet a.on{color:var(--ink);background:none}
+.nav-sheet a:focus-visible,.nav-sheet button:focus-visible{outline:2px solid var(--acc-text);outline-offset:-2px}
+.nav-sheet button{margin-top:16px;min-height:48px;justify-content:center;border-radius:999px;background:var(--s3);color:var(--ink);font-size:16px;letter-spacing:0}
+.nav-sheet button:hover{background:var(--s4)}
+@media (max-width:1040px){
+  .nav.user .links,.nav.user .nav-account{display:none}
+  .nav.user .brand{margin-right:auto}
+  .nav.user .btn.nav-menu{display:inline-flex}
+  .nav.user .nav-sheet:not([hidden]){display:grid}
+}
+@media (max-width:980px){
+  .nav:not(.user) .links{display:none}
+  .nav:not(.user) .brand{margin-right:auto}
+  .nav:not(.user) .btn.nav-menu{display:inline-flex}
+  .nav:not(.user) .nav-sheet:not([hidden]){display:grid}
+}
+/* phones: the logo, search, the action and Menu on one line, every target 44 px. Under 375 px the logo is the planet
+   alone (the nav's logo is cropped to it: preserveAspectRatio slice in index.html). */
+@media (max-width:760px){
+  .nav{height:60px;padding:0 max(12px,env(safe-area-inset-right)) 0 max(16px,env(safe-area-inset-left));gap:2px}
+  .nav .brand-logo{height:20px}
+  .nav .nav-account{display:none}
+  .nav .btn.nav-menu{display:inline-flex}
+  .nav-sheet:not([hidden]){display:grid}
+  .nav-sheet{max-height:calc(100dvh - 60px)}
+  .nav .nav-search{width:44px;height:44px}
+  /* the action shows 40 px tall; a clear 2 px border round it makes the target 44 */
+  .nav .btn.primary{height:44px;min-height:44px;padding:0 16px;margin-left:2px;border:2px solid transparent;background-clip:padding-box;font-size:15px}
+}
+@media (max-width:400px){.nav{padding-left:12px;padding-right:8px;gap:0}.nav .brand-logo{height:17px}.nav .btn.primary{padding:0 13px}}
+@media (max-width:374px){.nav .brand-logo{height:22px;width:36px}}
 
 /* ------------------------------------------------------------ buttons, fields, chips */
 .btn{all:unset;box-sizing:border-box;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px;
@@ -402,10 +459,6 @@ html.lx-motion .lx-faq-list details[open] p{animation:answerIn .45s cubic-bezier
 .toast{background:var(--s4);color:var(--ink);border-radius:999px;padding:12px 18px;box-shadow:0 1px 2px rgba(0,0,0,.5),0 12px 30px -10px rgba(0,0,0,.9)}
 @media (max-width:760px){.app{padding-top:84px}}
 .tabbar{grid-template-columns:repeat(5,minmax(0,1fr))!important;background:var(--ground)!important;border-top:1px solid var(--rule)!important}
-/* the Menu button only where the links don't fit (same breakpoints as flow.css) */
-.nav .btn.nav-menu{display:none}
-@media (max-width:1040px){.nav.user .btn.nav-menu{display:inline-flex}}
-@media (max-width:760px){.nav .btn.nav-menu{display:inline-flex}.links{display:none}}
 
 /* loading placeholders, shaped like the page they stand in for; they show only if the wait passes 200 ms */
 @keyframes skIn{from{opacity:0}}
@@ -443,13 +496,6 @@ html.lx-motion .lx-faq-list details[open] p{animation:answerIn .45s cubic-bezier
   .lx-table td{padding:6px 0 6px 0;display:grid;grid-template-columns:7.5em 1fr;gap:10px}
   .lx-table td::before{content:attr(data-label);font-size:13px;color:var(--mute);font-weight:500;padding-top:2px}
   .lx-table td:nth-child(2)::before{color:var(--acc-text)}
-}
-/* the logged-out links fold into the Menu before they run into the buttons */
-@media (max-width:980px){
-  .nav:not(.user) .links{display:none}
-  .nav:not(.user) .btn.nav-menu{display:inline-flex}
-  .nav:not(.user) .nav-sheet:not([hidden]){display:grid}
-  .nav:not(.user) .brand{margin-right:auto}
 }
 
 /* Companies: the search bar's fields sit inside one rounded bar, so they carry no border of their own */
@@ -621,18 +667,6 @@ dl.keys dt{margin:0}dl.keys dd{margin:0;color:var(--ink-2)}
 /* the builder on a phone: one column that never grows past the screen (a bare 1fr widens to its widest child) */
 @media (max-width:1050px){.builder{grid-template-columns:minmax(0,1fr)}}
 
-/* phones: the nav keeps the logo, search, the action and Menu on one line. Under 375 px the logo is the planet alone
-   (the nav's logo is cropped to it: preserveAspectRatio slice in index.html). */
-.nav .nav-search{flex:none}
-@media (max-width:480px){
-  .nav{gap:6px;padding:0 14px}
-  .nav .brand-logo{height:19px}
-  .nav .btn.sm{padding:0 13px}
-  .nav .btn.nav-menu{padding:0 12px}
-}
-@media (max-width:400px){.nav{gap:4px;padding:0 10px}.nav .brand-logo{height:16px}.nav .btn.sm{padding:0 11px}
-  .nav .btn.nav-menu{padding:0 9px}.nav .nav-search+.nav-cta{margin-left:4px}}
-@media (max-width:374px){.nav .brand-logo{height:22px;width:36px}}
 
 /* a button waiting on the server keeps its label and shows a small spinner */
 .btn.busy{cursor:progress}

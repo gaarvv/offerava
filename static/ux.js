@@ -184,7 +184,7 @@ addEventListener('keydown', e => {
 const nav = $('#nav');
 const mac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 const searchBtn = Object.assign(document.createElement('button'), { type: 'button', className: 'nav-search', onclick: openPalette,
-  innerHTML: `${ICON}<span>Search jobs and companies</span><span class="kbd" aria-hidden="true">${mac ? '⌘' : 'Ctrl'} K</span>` });
+  innerHTML: `${ICON}<span>Search</span><span class="kbd" aria-hidden="true">${mac ? '⌘' : 'Ctrl'} K</span>` });
 searchBtn.setAttribute('aria-label', 'Search pages, jobs and companies');
 searchBtn.setAttribute('aria-keyshortcuts', mac ? 'Meta+K' : 'Control+K');
 nav.insertBefore(searchBtn, $('#navCta'));

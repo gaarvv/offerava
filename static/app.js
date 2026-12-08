@@ -109,9 +109,9 @@ function renderNav() {
   $('#nav').classList.toggle('user', !!me);
   $('#navLinks').innerHTML = links.map(link).join('');
   $('#navCta').innerHTML = me
-    ? `${me.pro ? '<span class="pro-pill">Pro</span>' : '<a class="btn sm primary" href="/billing">Get a pass</a>'}
-       <a class="btn sm ghost nav-account" href="/settings">Account</a>
-       <button class="btn sm ghost nav-account" id="logout">Log out</button>`
+    ? `<a class="btn sm ghost nav-account" href="/settings">Account</a>
+       <button class="btn sm ghost nav-account" id="logout">Log out</button>
+       ${me.pro ? '<span class="pro-pill">Pro</span>' : '<a class="btn sm primary" href="/billing">Get a pass</a>'}`
     : `<button class="btn sm ghost nav-account" data-auth="login">Log in</button>${store.get('oo.resume', false)
       // a visitor whose resume is already on file: the next step is the free account that writes AI resumes
       ? '<button type="button" class="btn sm primary" data-auth="signup"><span class="cta-long">Create a free account</span><span class="cta-short">Sign up free</span></button>'
@@ -131,20 +131,24 @@ function renderNav() {
 function closeMenu(focus = false) {
   const b = $('#navMenu');
   if (b.getAttribute('aria-expanded') !== 'true') return;
-  b.setAttribute('aria-expanded', 'false'); b.textContent = 'Menu';
+  b.setAttribute('aria-expanded', 'false');
   $('#navSheet').hidden = true;
   if (focus) b.focus();
 }
 $('#navMenu').addEventListener('click', () => {
   const b = $('#navMenu'), open = b.getAttribute('aria-expanded') !== 'true';
   if (!open) return closeMenu();
-  b.setAttribute('aria-expanded', 'true'); b.textContent = 'Close';
+  b.setAttribute('aria-expanded', 'true');
   $('#navSheet').hidden = false;
   $('#navSheet a, #navSheet button')?.focus();
 });
 $('#navSheet').addEventListener('click', e => { if (e.target.closest('a,button')) closeMenu(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeMenu(true); });
 document.addEventListener('pointerdown', e => { if (!e.target.closest('#nav')) closeMenu(); });
+// At the top of a page the bar is the page itself; once the page moves under it, it takes the ground's colour.
+const navSolid = () => $('#nav').classList.toggle('solid', scrollY > 2);
+addEventListener('scroll', navSolid, { passive: true });
+navSolid();
 let navW = innerWidth;  // phones fire resize when the address bar hides; only a real width change closes the menu
 addEventListener('resize', () => { if (innerWidth !== navW) { navW = innerWidth; closeMenu(); } });
 document.addEventListener('click', e => {

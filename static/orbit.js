@@ -105,10 +105,12 @@
     return LOGOS.get(domain);
   }
 
-  /* The card, 1024 x 512 (drawn at 2x the size it is seen at, for sharp type). One grid: a 64 px margin all round.
-     Top row: the company's mark and the score. Bottom: the title in at most two lines, then company and place. Geist
-     for the words, tracked in a little as display sizes are; Instrument Serif for the score, as everywhere on the site. */
-  const CARD_W = 1024, CARD_H = 512, PAD = 64, MARK = 124, BADGE_W = 204, BADGE_H = 124, GROUND = '#f6f7fa';
+  /* The card, laid out on a 1024 x 512 grid and drawn at scale k: each face is redrawn at the size it is seen at
+     (see sharpen() in mount), so its type is set by the browser at screen resolution, as crisp as the page's own.
+     One grid: a 64 px margin all round. Top row: the company's mark and the score. Bottom: the title in at most two
+     lines, then company and place. Geist for the words, tracked in a little as display sizes are; Instrument Serif for
+     the score, as everywhere on the site. */
+  const CARD_W = 1024, CARD_H = 512, PAD = 64, MARK = 124, BADGE_W = 204, BADGE_H = 124, GROUND = '#f6f7fa', K0 = .6;
   function drawBadge(g, x, y, score) {            // the score pill, its top-left corner at x, y
     const [bg, fg] = tone(score);
     g.fillStyle = bg; roundRect(g, x, y, BADGE_W, BADGE_H, BADGE_H / 2); g.fill();
@@ -119,10 +121,12 @@
     g.textAlign = 'left'; track(g, 0);
   }
   function cardCanvas(j, o = {}) {
-    const k = o.small ? .75 : 1, c = o.canvas || document.createElement('canvas');
-    if (c.width !== CARD_W * k) { c.width = CARD_W * k; c.height = CARD_H * k; }
+    const c = o.canvas || document.createElement('canvas'), k = o.k ?? c._k ?? K0;
+    const W = Math.max(2, Math.round(CARD_W * k)), H = Math.max(1, Math.round(CARD_H * k));
+    if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
+    c._k = k;
     const g = c.getContext('2d');
-    g.setTransform(k, 0, 0, k, 0, 0); g.clearRect(0, 0, CARD_W, CARD_H);
+    g.setTransform(W / CARD_W, 0, 0, H / CARD_H, 0, 0); g.clearRect(0, 0, CARD_W, CARD_H);
     const ghost = !!j.ghost, out = ghost && o.out, big = !!o.small;   // phones see the cards smaller: larger type
     g.fillStyle = out ? '#9b9da7' : ghost ? '#e3e4ea' : GROUND; g.fillRect(0, 0, CARD_W, CARD_H);
     // the mark: the company's logo on a tile a step darker than the card, or its initials on a colour of its own
@@ -162,10 +166,13 @@
   // The focus card's score on a canvas of its own, so the number can climb without redrawing the whole card: the
   // patch of the card it covers, ground and all (an opaque patch on the same ground shows no seam, nor any fringe).
   const BADGE_M = 12;
-  function badgeCanvas(score, c = document.createElement('canvas')) {
-    c.width = (BADGE_W + 2 * BADGE_M) * 2; c.height = (BADGE_H + 2 * BADGE_M) * 2;
-    const g = c.getContext('2d'); g.setTransform(2, 0, 0, 2, 0, 0);
-    g.fillStyle = GROUND; g.fillRect(0, 0, BADGE_W + 2 * BADGE_M, BADGE_H + 2 * BADGE_M);
+  // Drawn at its card's scale, so the two share one texel grid.
+  function badgeCanvas(score, c = document.createElement('canvas'), k = c._k ?? K0) {
+    const bw = BADGE_W + 2 * BADGE_M, bh = BADGE_H + 2 * BADGE_M;
+    const W = Math.max(2, Math.round(bw * k)), H = Math.max(1, Math.round(bh * k));
+    c.width = W; c.height = H; c._k = k;   // (setting the width clears it too)
+    const g = c.getContext('2d'); g.setTransform(W / bw, 0, 0, H / bh, 0, 0);
+    g.fillStyle = GROUND; g.fillRect(0, 0, bw, bh);
     drawBadge(g, BADGE_M, BADGE_M, score);
     return c;
   }
@@ -318,10 +325,16 @@
       t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true;
       return t;
     };
-    /* Sharp type. Past about 1.4 texels a pixel, the GPU's filter starts blending in the next copy down of a texture: a
-       card 410 px wide on screen (the hero's, on any screen) read a third of its 1024 px face from the 256 px copy, and
-       its words went soft. Leaning each lookup 0.6 of a step toward the sharper copy keeps them crisp without the
-       shimmer of reading the full-size face at 2.5 texels a pixel. */
+    // A card's face: drawn at the size it is seen at, so it needs no smaller copies; it is read as it is.
+    const faceTex = cv => {
+      const t = new THREE.CanvasTexture(cv);
+      t.anisotropy = ANISO; t.encoding = THREE.sRGBEncoding;
+      t.minFilter = THREE.LinearFilter; t.generateMipmaps = false;
+      return t;
+    };
+    /* The page (drawn once, at one size): past about 1.4 texels a pixel, the GPU's filter starts blending in the next
+       copy down of a texture and the words go soft. Leaning each lookup 0.6 of a step toward the sharper copy keeps
+       them crisp without the shimmer of reading the full-size page at 2.5 texels a pixel. */
     const SHARP = THREE.ShaderChunk.map_fragment.replace('texture2D( map, vUv )', 'texture2D( map, vUv, -0.6 )');
     const sharp = m => { m.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', SHARP); }; return m; };
     const scene = new THREE.Scene();
@@ -427,20 +440,24 @@
       if (c.badge) { c.badge.tex.dispose(); c.badge.mat.dispose(); c.badge.mesh.geometry.dispose(); }
       c.link?.remove();
     }
-    const paint = c => { cardCanvas(c.j, { small, logo: c.logo, noScore: !!c.badge, canvas: c.canvas }); c.tex.needsUpdate = true; };
+    // Redraws a card at its scale (c.k), its score plate with it.
+    const paint = c => {
+      cardCanvas(c.j, { small, logo: c.logo, noScore: !!c.badge, canvas: c.canvas, k: c.k }); c.tex.needsUpdate = true;
+      if (c.badge) { badgeCanvas(Math.round(c.shown ?? 0), c.badge.canvas, c.k); c.badge.tex.needsUpdate = true; }
+    };
 
     function makeCard(j, i, n) {
       const isFocus = j === focusJob;
-      const cv = cardCanvas(j, { small, noScore: isFocus }), t = tex(cv);
-      const face = sharp(new THREE.MeshBasicMaterial({ map: t, transparent: true })), edge = edgeMat();
+      const cv = cardCanvas(j, { small, noScore: isFocus, k: K0 }), t = faceTex(cv);
+      const face = new THREE.MeshBasicMaterial({ map: t, transparent: true }), edge = edgeMat();
       const mesh = new THREE.Mesh(cardGeo, [face, edge]);
       world.add(mesh);
-      const c = { j, mesh, face, edge, tex: t, canvas: cv, a: i / n * Math.PI * 2, lift: 0, focus: isFocus, shown: j.score,
+      const c = { j, mesh, face, edge, tex: t, canvas: cv, k: K0, a: i / n * Math.PI * 2, lift: 0, focus: isFocus, shown: j.score,
                   born: performance.now(), delay: .08 + i * .07, rect: { x0: 0, y0: 0, x1: 0, y1: 0 }, on: false };
       mesh.userData.item = c;
       if (isFocus) {  // its score on a plate of its own, so it can climb in chapter 4 without redrawing the card
-        const bc = badgeCanvas(Math.round(j.score ?? 0)), bt = tex(bc);
-        const bm = sharp(new THREE.MeshBasicMaterial({ map: bt, transparent: true, depthWrite: false }));
+        const bc = badgeCanvas(Math.round(j.score ?? 0), undefined, K0), bt = faceTex(bc);
+        const bm = new THREE.MeshBasicMaterial({ map: bt, transparent: true, depthWrite: false });
         const bmesh = new THREE.Mesh(new THREE.PlaneGeometry((BADGE_W + 2 * BADGE_M) * U, (BADGE_H + 2 * BADGE_M) * U), bm);
         bmesh.position.set((CARD_W - PAD - BADGE_W / 2 - CARD_W / 2) * U, (CARD_H / 2 - PAD - BADGE_H / 2) * U, .031);
         bmesh.renderOrder = 6; mesh.add(bmesh);
@@ -462,9 +479,9 @@
       return c;
     }
     function makeGhost(j, gi) {
-      const cvIn = cardCanvas(j, { small }), cvOut = cardCanvas(j, { small, out: true });
-      const texIn = tex(cvIn), texOut = tex(cvOut);
-      const face = sharp(new THREE.MeshBasicMaterial({ map: texIn, transparent: true, opacity: 0 })), edge = edgeMat();
+      const cvIn = cardCanvas(j, { small, k: K0 }), cvOut = cardCanvas(j, { small, out: true, k: K0 });
+      const texIn = faceTex(cvIn), texOut = faceTex(cvOut);
+      const face = new THREE.MeshBasicMaterial({ map: texIn, transparent: true, opacity: 0 }), edge = edgeMat();
       const mesh = new THREE.Mesh(cardGeo, [face, edge]); mesh.visible = false;
       world.add(mesh);
       const c = { j, mesh, face, edge, texIn, texOut, gi, out: false, lift: 0, drop: (gi * .37) % 1,
@@ -708,6 +725,28 @@
         if (document.activeElement === a) a.blur();
       }
     }
+    /* Sharp type at every size. A face is drawn at about 1.4 texels to each screen pixel it covers: enough over 1 that
+       the filter never smears a letter across two pixels, under 2 so no texel is skipped as it moves (which would
+       shimmer). When a card's size on screen takes it outside 1.1 to 1.85, it is redrawn to fit, the furthest out
+       first, a few a frame (all at once in a still frame). */
+    const TPP = 1.4, TPP_LO = 1.1, TPP_HI = 1.85, sr = { x0: 0, y0: 0, x1: 0, y1: 0 }, due = [];
+    function sharpen(budget) {
+      const pr = renderer.getPixelRatio();
+      due.length = 0;
+      for (const c of items()) {
+        if (!c.mesh.visible || !screenRect(c.mesh, sr)) continue;
+        const px = Math.max(sr.x1 - sr.x0, (sr.y1 - sr.y0) * CARD_W / CARD_H) * pr;   // its width in device pixels
+        if (px < 16) continue;
+        const r = CARD_W * c.face.map.image._k / px;
+        if (r < TPP_LO || r > TPP_HI) due.push({ c, off: Math.abs(Math.log(r / TPP)), k: Math.min(2, px * TPP / CARD_W) });
+      }
+      if (due.length > budget) due.sort((a, b) => b.off - a.off);
+      for (let i = 0; i < due.length && i < budget; i++) {
+        const { c, k } = due[i];
+        if (c.j.ghost) { cardCanvas(c.j, { small, out: c.out, canvas: c.face.map.image, k }); c.face.map.needsUpdate = true; }
+        else { c.k = k; paint(c); }
+      }
+    }
 
     function frame(now) {
       if (!shots.length) resize();
@@ -858,6 +897,7 @@
         c.mesh.visible = op > .01;
       }
 
+      sharpen(still ? Infinity : 3);
       renderer.render(scene, camera);
       if (running && !still) raf = requestAnimationFrame(frame);
     }
@@ -899,7 +939,8 @@
         const out = [], r = {};
         for (const c of items()) {
           if (!c.mesh.visible || c.face.opacity < .3 || !screenRect(c.mesh, r)) continue;
-          out.push({ kind: c.j.ghost ? 'ghost' : 'card', title: c.j.title, company: c.j.company, op: +c.face.opacity.toFixed(2), x0: r.x0, y0: r.y0, x1: r.x1, y1: r.y1 });
+          out.push({ kind: c.j.ghost ? 'ghost' : 'card', title: c.j.title, company: c.j.company, op: +c.face.opacity.toFixed(2),
+                     tex: c.face.map.image.width, x0: r.x0, y0: r.y0, x1: r.x1, y1: r.y1 });
         }
         if (sheetFaceA.opacity > .3 && screenRect(sheet, r, SHEET_CORNERS)) out.push({ kind: 'sheet', x0: r.x0, y0: r.y0, x1: r.x1, y1: r.y1 });
         return out;
