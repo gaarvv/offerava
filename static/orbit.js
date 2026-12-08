@@ -148,9 +148,9 @@
       g.fillText('Left out', CARD_W - PAD - bw / 2, PAD + 64); g.textAlign = 'left'; g.textBaseline = 'alphabetic'; track(g, 0);
     }
     // the words, from the foot up: company and place, then the title above it
-    const tSize = big ? 82 : 74, mSize = big ? 50 : 44, foot = CARD_H - PAD - 6;
+    const tSize = big ? 82 : 78, mSize = big ? 52 : 50, foot = CARD_H - PAD - 6;
     g.font = `500 ${mSize}px ${SANS}`; track(g, -.2);
-    g.fillStyle = out ? '#3f4049' : ghost ? '#5f616b' : '#575a66';
+    g.fillStyle = out ? '#3f4049' : ghost ? '#5f616b' : '#4b4e5a';
     g.fillText(fitLine(g, `${j.company}${j.where ? ' · ' + j.where : ''}`, CARD_W - 2 * PAD), PAD, foot);
     g.font = `600 ${tSize}px ${SANS}`; track(g, -tSize * .022);
     g.fillStyle = out ? '#2f3038' : ghost ? '#41424b' : '#0d0e12';
@@ -318,6 +318,12 @@
       t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true;
       return t;
     };
+    /* Sharp type. Past about 1.4 texels a pixel, the GPU's filter starts blending in the next copy down of a texture: a
+       card 410 px wide on screen (the hero's, on any screen) read a third of its 1024 px face from the 256 px copy, and
+       its words went soft. Leaning each lookup 0.6 of a step toward the sharper copy keeps them crisp without the
+       shimmer of reading the full-size face at 2.5 texels a pixel. */
+    const SHARP = THREE.ShaderChunk.map_fragment.replace('texture2D( map, vUv )', 'texture2D( map, vUv, -0.6 )');
+    const sharp = m => { m.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', SHARP); }; return m; };
     const scene = new THREE.Scene();
     // A long lens: cards keep one size across the orbit, and their type stays square to the eye.
     const camera = new THREE.PerspectiveCamera(24, 1, .1, 800);
@@ -387,11 +393,11 @@
     const sheetGeo = slab(SHEET_W, SHEET_H, .035, .02);
     const edgeMat = () => new THREE.MeshStandardMaterial({ color: 0xe4e7ef, roughness: .6, metalness: 0, transparent: true });
     const sheetTexA = tex(sheetCanvas(null, { small }));
-    const sheetFaceA = new THREE.MeshBasicMaterial({ map: sheetTexA, transparent: true });
+    const sheetFaceA = sharp(new THREE.MeshBasicMaterial({ map: sheetTexA, transparent: true }));
     const sheet = new THREE.Mesh(sheetGeo, [sheetFaceA, edgeMat()]);
     world.add(sheet);
     let sheetTexB = tex(sheetCanvas(null, { small }));
-    const sheetFaceB = new THREE.MeshBasicMaterial({ map: sheetTexB, transparent: true, opacity: 0, depthWrite: false });
+    const sheetFaceB = sharp(new THREE.MeshBasicMaterial({ map: sheetTexB, transparent: true, opacity: 0, depthWrite: false }));
     const sheetB = new THREE.Mesh(new THREE.PlaneGeometry(SHEET_W - .02, SHEET_H - .02), sheetFaceB);
     sheetB.position.z = .02; sheetB.renderOrder = 2; sheet.add(sheetB);
     function drawSheet(focus) {
@@ -426,7 +432,7 @@
     function makeCard(j, i, n) {
       const isFocus = j === focusJob;
       const cv = cardCanvas(j, { small, noScore: isFocus }), t = tex(cv);
-      const face = new THREE.MeshBasicMaterial({ map: t, transparent: true }), edge = edgeMat();
+      const face = sharp(new THREE.MeshBasicMaterial({ map: t, transparent: true })), edge = edgeMat();
       const mesh = new THREE.Mesh(cardGeo, [face, edge]);
       world.add(mesh);
       const c = { j, mesh, face, edge, tex: t, canvas: cv, a: i / n * Math.PI * 2, lift: 0, focus: isFocus, shown: j.score,
@@ -434,7 +440,7 @@
       mesh.userData.item = c;
       if (isFocus) {  // its score on a plate of its own, so it can climb in chapter 4 without redrawing the card
         const bc = badgeCanvas(Math.round(j.score ?? 0)), bt = tex(bc);
-        const bm = new THREE.MeshBasicMaterial({ map: bt, transparent: true, depthWrite: false });
+        const bm = sharp(new THREE.MeshBasicMaterial({ map: bt, transparent: true, depthWrite: false }));
         const bmesh = new THREE.Mesh(new THREE.PlaneGeometry((BADGE_W + 2 * BADGE_M) * U, (BADGE_H + 2 * BADGE_M) * U), bm);
         bmesh.position.set((CARD_W - PAD - BADGE_W / 2 - CARD_W / 2) * U, (CARD_H / 2 - PAD - BADGE_H / 2) * U, .031);
         bmesh.renderOrder = 6; mesh.add(bmesh);
@@ -458,7 +464,7 @@
     function makeGhost(j, gi) {
       const cvIn = cardCanvas(j, { small }), cvOut = cardCanvas(j, { small, out: true });
       const texIn = tex(cvIn), texOut = tex(cvOut);
-      const face = new THREE.MeshBasicMaterial({ map: texIn, transparent: true, opacity: 0 }), edge = edgeMat();
+      const face = sharp(new THREE.MeshBasicMaterial({ map: texIn, transparent: true, opacity: 0 })), edge = edgeMat();
       const mesh = new THREE.Mesh(cardGeo, [face, edge]); mesh.visible = false;
       world.add(mesh);
       const c = { j, mesh, face, edge, texIn, texOut, gi, out: false, lift: 0, drop: (gi * .37) % 1,
@@ -816,7 +822,7 @@
         if (c.badge) c.badge.mat.opacity = op;
         // depth: the back of the orbit sinks into the night (not in the top-down view or the close-up)
         const far = clamp01((v.distanceTo(camera.position) - camera.position.distanceTo(camTgt)) / (R * 1.3));
-        const shade = lerp(1, .76, far * (1 - fitW) * (1 - rew) * (1 - c.lift));
+        const shade = lerp(1, .88, far * (1 - fitW) * (1 - rew) * (1 - c.lift));
         c.face.color.setScalar(shade); c.edge.color.setHex(0xe4e7ef).multiplyScalar(shade);
         if (c.badge) c.badge.mat.color.setScalar(shade);
         c.mesh.visible = op > .01;
