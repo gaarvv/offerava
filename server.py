@@ -3,6 +3,7 @@
 Run locally:   uvicorn server:app --reload
 Env vars:      see .env.example
 """
+import base64
 import hashlib
 import html
 import io
@@ -2500,7 +2501,8 @@ Python, JavaScript, TypeScript, React, Next.js, Node.js, SQL, PostgreSQL, AWS, D
 @app.get("/api/sample")
 def sample(response: Response):
     """For the landing page: today's entry-level openings, each scored against a sample new grad's resume by the same
-    scorer everyone gets, and the live counts of what was read and what was left out. No descriptions, no URLs."""
+    scorer everyone gets, with the link to its posting on the employer's own site, and the live counts of what was read
+    and what was left out. No descriptions."""
     response.headers.update(SHARED_CACHE)
     text = SAMPLE_RESUME
     skills = set(extract_skills(text))
@@ -2508,7 +2510,10 @@ def sample(response: Response):
     # a few weaker fits too, so the orbit shows a spread of distances.
     roles = ["Software Engineer", "Full Stack Developer", "Frontend Developer", "Backend Developer", "Data Analyst"]
     since = time.strftime("%Y-%m-%d", time.gmtime(time.time() - 21 * 86400))
+    # Each card on the page links to its posting, and the page says that's on the employer's own site: so not the
+    # remote-job boards, which link to their own copy.
     fresh = [j for j in jobstore.pool() if (j.posted or "") >= since and livesearch.title_match(j.title, roles)
+             and j.source not in ("RemoteOK", "Remotive")
              and not re.search(r"senior|lead|staff|principal|manager|\bii+\b|\b[2-9]\b", j.title, re.I)
              and _short_title(j.title)]
     scored = sorted(((resumeai.score(text, skills, 0, j), j) for j in fresh), key=lambda sj: -sj[0]["score"])
@@ -2522,7 +2527,9 @@ def sample(response: Response):
         title = _short_title(j.title)
         pot = resumeai.potential(text, skills, 0, j, s)
         metro = livesearch.city_of(j.location)
-        out.append({"title": title, "company": j.company[:40], "domain": _domain_of(j.company, j.url), "where": metro[0] if metro else
+        out.append({"key": j.key, "title": title, "full": re.sub(r"\s+", " ", j.title).strip()[:120],
+                    "url": j.url if re.match(r"https?://", j.url or "") else "",
+                    "company": j.company[:40], "domain": _domain_of(j.company, j.url), "where": metro[0] if metro else
                     ("Remote" if livesearch.workplace(j) == "remote" else j.location.split(",")[0][:24]),
                     "posted": (j.posted or "")[:10], "source": livesearch.source_label(j),
                     "salary": j.extra.get("salary", ""), "sponsor": j.extra.get("sponsor", ""),
@@ -2538,6 +2545,31 @@ def sample(response: Response):
         "new_today": new_today if new_today < len(every) * .5 else None,
         "with_pay": sum(1 for j in every if j.extra.get("salary")),
         "left_out": jobstore.left_out()}}
+
+
+PNG_SIGNATURE = bytes([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
+NO_LOGO = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=")
+_LOGO_DOMAIN = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}")
+
+
+@app.get("/api/logo")
+def logo(d: str = Query("", max_length=100)):
+    """A company's logo from the same origin, so the landing page's 3D scene can draw it into a WebGL texture (Google's
+    favicon service sends no CORS header). Unknown sites get a 16 px globe back from Google: that's a 1 px image here,
+    and the card keeps the company's initials. The CDN keeps each answer for a month."""
+    d = d.strip().lower()
+    if not _LOGO_DOMAIN.fullmatch(d):
+        raise HTTPException(400, "Not a domain")
+    try:
+        r = requests.get("https://www.google.com/s2/favicons", params={"domain": d, "sz": 128}, timeout=5)
+        img = r.content if r.ok and r.headers.get("content-type", "").startswith("image/png") else b""
+    except requests.RequestException:
+        img = b""
+    width = int.from_bytes(img[16:20], "big") if img[:8] == PNG_SIGNATURE and len(img) < 300_000 else 0
+    cache = {"Cache-Control": "public, max-age=604800, s-maxage=2592000"}
+    if width <= 16:
+        return Response(NO_LOGO, media_type="image/png", headers={"Cache-Control": "public, max-age=86400, s-maxage=604800"})
+    return Response(img, media_type="image/png", headers=cache)
 
 
 def _analytics_snippet() -> str:

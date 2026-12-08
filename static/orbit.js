@@ -1,20 +1,28 @@
 /* The landing page's 3D scene: your resume at the centre, today's openings in orbit around it.
 
    Orbit.mount(canvas, opts) draws it with three.js (global THREE, r128) and returns a handle:
-     setJobs(jobs, focus)  today's openings from /api/sample; focus is the one the story rewrites the resume for
+     setJobs(jobs, focus)  today's openings from /api/sample, each with the link to its posting; focus is the one the
+                           story rewrites the resume for
      setStory(s)           where the reader is, 0..4, with fractions while the page glides between chapters:
-                             0  arrival: the resume at the centre, openings circling it
+                             0  arrival: the resume at the centre, the openings circling it on one ring
                              1  sources: the camera pulls back; postings stream in from the companies' own boards
-                             2  ghosts: stale and test postings grey out and fall out of the orbit
+                             2  ghosts: stale and test postings fly at the orbit, are marked "Left out" and fall away
                              3  fit: from above, every opening moves to the ring of its score, best fits closest
                              4  rewrite: in close on the resume, the focus job beside it, its score climbing
      layout()              fit each chapter's shot to opts.area(k) again (call when the words beside it change size)
+     rects()               where each card and the page sit on screen now, in CSS pixels (for tests)
      stop()                stops drawing and frees the GPU memory
    opts.area(k) is the free space chapter k may use, in the canvas's CSS pixels {x0, x1, y0, y1}. Each chapter is a
    fixed camera shot fitted into that space, so the scene never covers the words, and it comes to rest whenever the
    page does. opts.hud is an element laid over the canvas for the scene's labels (crisp DOM text, not textures).
+   opts.links is an element over the canvas for the openings' links: one real <a> per card, kept on its card every
+   frame, so a click, a middle-click or Tab and Enter opens the posting on the employer's own site.
    opts.resume is the resume set on the page at the centre (landing.js's sample), drawn as real typeset text.
-   opts.onPoint(job | null, x, y): a card pointed at (mouse) or tapped (touch). Dragging sideways spins the orbit.
+   opts.onPoint(job | null, x, y): a card pointed at, focused or tapped. Dragging sideways spins the orbit.
+
+   Cards never overlap. The openings share one ring, evenly spaced and turning together, and every shot looks down on
+   it steeply enough that neighbours clear each other and the page at the centre. The left-out postings never join the
+   ring; they hang below its front, and chapter 3 spreads its places apart where scores bunch up.
    Without WebGL the page reads the same; with reduced motion (opts.still) there is no arrival and no drift, only a
    still frame per chapter. */
 (() => {
@@ -22,15 +30,17 @@
   const lerp = (a, b, t) => a + (b - a) * t;
   const clamp01 = t => (t < 0 ? 0 : t > 1 ? 1 : t);
   const smooth = t => t * t * (3 - 2 * t);
+  const smoother = t => t * t * t * (t * (t * 6 - 15) + 10);          // no jolt where a move starts or ends
   const outCubic = t => 1 - Math.pow(1 - t, 3);
-  const outExpo = t => (t >= 1 ? 1 : 1 - Math.pow(2, -10 * t));
+  const outQuart = t => 1 - Math.pow(1 - t, 4);
   const span = (s, a, b) => smooth(clamp01((s - a) / (b - a)));      // 0 before a, 1 after b
   const bump = (s, c, w) => smooth(clamp01(1 - Math.abs(s - c) / w)); // 1 at c, 0 beyond c ± w
   const wrapAngle = a => Math.atan2(Math.sin(a), Math.cos(a));
-  // the same opening: today's jobs carry no ids, and many share a title
-  const same = (a, b) => !!a && !!b && a.title === b.title && a.company === b.company && (a.where || '') === (b.where || '');
+  // the same opening: the key when both have one, else what it says
+  const same = (a, b) => !!a && !!b && (a.key && b.key ? a.key === b.key
+    : a.title === b.title && a.company === b.company && (a.where || '') === (b.where || ''));
 
-  // Postings a scraped feed carries and BestFit leaves out (chapter 2). Clearly labelled as such.
+  // Postings a scraped feed carries and BestFit leaves out (chapter 2). Clearly labelled as such, and never links.
   const GHOSTS = [
     { title: 'Software Engineer', company: 'Posted 7 months ago', ghost: 'old' },
     { title: 'Software engineer test', company: 'A recruiter’s test listing', ghost: 'test' },
@@ -39,6 +49,7 @@
   // Where the jobs come from (chapter 1): the boards and career sites the copy names.
   const SOURCES = ['Greenhouse', 'Lever', 'Ashby', 'Workday', 'Amazon', 'Google', 'Microsoft', 'Apple'];
   const SANS = 'Geist, system-ui, -apple-system, "Segoe UI", sans-serif';
+  const DISPLAY = '"Instrument Serif", "Iowan Old Style", Georgia, serif';
   const SERIF = '"CMU Serif", "Latin Modern Roman", Georgia, "Times New Roman", serif';
 
   /* ------------------------------------------------------------------ the faces, drawn on 2D canvases */
@@ -46,15 +57,26 @@
     g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r);
     g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath();
   }
+  const track = (g, px) => { if ('letterSpacing' in g) g.letterSpacing = `${px}px`; };
   // One line cut to maxW with an ellipsis; up to n lines of wrapped text, the last one cut when the rest doesn't fit.
   function fitLine(g, s, maxW) {
     if (g.measureText(s).width <= maxW) return s;
     let t = s;
     while (t.length > 1 && g.measureText(t + '…').width > maxW) t = t.slice(0, -1);
-    return t.replace(/[\s,·–-]+$/, '') + '…';
+    return t.replace(/[\s,·–/-]+$/, '') + '…';
   }
   function wrap(g, text, maxW, n) {
     const words = String(text || '').split(/\s+/).filter(Boolean), out = [];
+    // Two lines when it takes two: broken where the lines come out most even, as a headline is set.
+    if (n === 2 && g.measureText(words.join(' ')).width > maxW) {
+      let best = null;
+      for (let i = 1; i < words.length; i++) {
+        const a = words.slice(0, i).join(' '), b = words.slice(i).join(' ');
+        const wa = g.measureText(a).width, wb = g.measureText(b).width, worst = Math.max(wa, wb);
+        if (wa <= maxW && wb <= maxW && (!best || worst < best.worst)) best = { a, b, worst };
+      }
+      if (best) return [best.a, best.b];
+    }
     let line = '';
     for (let i = 0; i < words.length; i++) {
       const t = line ? `${line} ${words[i]}` : words[i];
@@ -67,38 +89,84 @@
   }
   const hue = s => [...String(s)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
   const initials = s => (String(s).replace(/[^A-Za-z0-9 ]/g, ' ').trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('') || '?').toUpperCase();
-  const tone = s => (s >= 70 ? ['#d9f4e4', '#0d6636'] : s >= 50 ? ['#fcefd5', '#7f4900'] : ['#ebeae6', '#55544e']);
+  const tone = s => (s >= 70 ? ['#dcf3e5', '#0b6232'] : s >= 50 ? ['#fbefd6', '#7a4500'] : ['#ecebe7', '#55544e']);
 
-  /* One opening's card: its mark, its score, the title in two lines at most, then company and place. The type is set
-     large for the card, so it stays readable when the card is small on screen; the canvas is 2x for sharp edges. */
+  // A company's logo, from the site's own origin (/api/logo) so it can go into a WebGL texture; null when it has none.
+  const LOGOS = new Map();
+  function logoFor(domain) {
+    if (!domain) return Promise.resolve(null);
+    if (!LOGOS.has(domain)) LOGOS.set(domain, new Promise(ok => {
+      const im = new Image();
+      im.decoding = 'async';
+      im.onload = () => ok(im.naturalWidth > 16 ? im : null);
+      im.onerror = () => ok(null);
+      im.src = `/api/logo?d=${encodeURIComponent(domain)}`;
+    }));
+    return LOGOS.get(domain);
+  }
+
+  /* The card, 1024 x 512 (drawn at 2x the size it is seen at, for sharp type). One grid: a 64 px margin all round.
+     Top row: the company's mark and the score. Bottom: the title in at most two lines, then company and place. Geist
+     for the words, tracked in a little as display sizes are; Instrument Serif for the score, as everywhere on the site. */
+  const CARD_W = 1024, CARD_H = 512, PAD = 64, MARK = 124, BADGE_W = 204, BADGE_H = 124, GROUND = '#f6f7fa';
+  function drawBadge(g, x, y, score) {            // the score pill, its top-left corner at x, y
+    const [bg, fg] = tone(score);
+    g.fillStyle = bg; roundRect(g, x, y, BADGE_W, BADGE_H, BADGE_H / 2); g.fill();
+    g.fillStyle = fg; g.font = `400 112px ${DISPLAY}`; track(g, -1);
+    g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+    const m = g.measureText(String(score)), asc = m.actualBoundingBoxAscent || 78, desc = m.actualBoundingBoxDescent || 0;
+    g.fillText(String(score), x + BADGE_W / 2, y + (BADGE_H + asc - desc) / 2);
+    g.textAlign = 'left'; track(g, 0);
+  }
   function cardCanvas(j, o = {}) {
     const k = o.small ? .75 : 1, c = o.canvas || document.createElement('canvas');
-    c.width = 1024 * k; c.height = 512 * k;
+    if (c.width !== CARD_W * k) { c.width = CARD_W * k; c.height = CARD_H * k; }
     const g = c.getContext('2d');
-    g.setTransform(k, 0, 0, k, 0, 0); g.clearRect(0, 0, 1024, 512);
-    const ghost = !!j.ghost, out = ghost && o.out;
-    g.fillStyle = out ? '#a9aab3' : ghost ? '#e9eaf0' : '#f7f8fb'; roundRect(g, 0, 0, 1024, 512, 56); g.fill();
+    g.setTransform(k, 0, 0, k, 0, 0); g.clearRect(0, 0, CARD_W, CARD_H);
+    const ghost = !!j.ghost, out = ghost && o.out, big = !!o.small;   // phones see the cards smaller: larger type
+    g.fillStyle = out ? '#9b9da7' : ghost ? '#e3e4ea' : GROUND; g.fillRect(0, 0, CARD_W, CARD_H);
+    // the mark: the company's logo on a tile a step darker than the card, or its initials on a colour of its own
     const h = hue(j.company);
-    g.fillStyle = out ? '#c3c4cc' : ghost ? '#d6d7de' : `hsl(${h} 64% 90%)`; roundRect(g, 56, 56, 112, 112, 30); g.fill();
-    g.fillStyle = ghost ? '#6f707a' : `hsl(${h} 50% 28%)`; g.font = `600 46px ${SANS}`;
-    g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText(ghost ? '×' : initials(j.company), 112, 114);
-    if (!ghost && j.score != null) {
-      const s = Math.round(o.score ?? j.score), [bg, fg] = tone(s);
-      g.fillStyle = bg; roundRect(g, 1024 - 56 - 176, 62, 176, 100, 50); g.fill();
-      g.fillStyle = fg; g.font = `700 60px ${SANS}`; g.fillText(String(s), 1024 - 56 - 88, 114);
-    } else if (out) {
-      g.fillStyle = '#5d5e68'; roundRect(g, 1024 - 56 - 236, 62, 236, 100, 50); g.fill();
-      g.fillStyle = '#ffffff'; g.font = `600 42px ${SANS}`; g.fillText('Left out', 1024 - 56 - 118, 114);
+    if (!ghost && o.logo) {
+      g.fillStyle = '#e9ebf1'; roundRect(g, PAD, PAD, MARK, MARK, 32); g.fill();
+      g.save(); roundRect(g, PAD + 18, PAD + 18, MARK - 36, MARK - 36, 14); g.clip();
+      g.drawImage(o.logo, PAD + 18, PAD + 18, MARK - 36, MARK - 36); g.restore();
+    } else {
+      g.fillStyle = out ? '#b9bbc4' : ghost ? '#cfd1d9' : `hsl(${h} 62% 89%)`; roundRect(g, PAD, PAD, MARK, MARK, 32); g.fill();
+      g.fillStyle = ghost ? '#5d5f69' : `hsl(${h} 48% 27%)`; g.font = `600 ${ghost ? 64 : 50}px ${SANS}`; track(g, ghost ? 0 : -1);
+      g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText(ghost ? '×' : initials(j.company), PAD + MARK / 2, PAD + MARK / 2 + 3);
+      g.textAlign = 'left'; g.textBaseline = 'alphabetic'; track(g, 0);
     }
-    g.textAlign = 'left'; g.textBaseline = 'alphabetic';
-    g.fillStyle = out ? '#3c3d45' : ghost ? '#45464f' : '#0f1013'; g.font = `600 70px ${SANS}`;
-    const tl = wrap(g, j.title, 1024 - 112, 2);
-    let y = tl.length > 1 ? 262 : 300;
-    tl.forEach((l, i) => g.fillText(l, 56, y + i * 80));
-    y += (tl.length - 1) * 80 + 76;
-    g.fillStyle = out ? '#43444c' : ghost ? '#62636d' : '#565764'; g.font = `400 48px ${SANS}`;
-    g.fillText(fitLine(g, `${j.company}${j.where ? ' · ' + j.where : ''}`, 1024 - 112), 56, y);
+    // the score, or "Left out"
+    if (!ghost && j.score != null && !o.noScore) drawBadge(g, CARD_W - PAD - BADGE_W, PAD, Math.round(o.score ?? j.score));
+    else if (out) {
+      g.font = `600 42px ${SANS}`; track(g, -.4);
+      const bw = g.measureText('Left out').width + 72;
+      g.fillStyle = '#383942'; roundRect(g, CARD_W - PAD - bw, PAD + 12, bw, 100, 50); g.fill();
+      g.fillStyle = '#ffffff'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText('Left out', CARD_W - PAD - bw / 2, PAD + 64); g.textAlign = 'left'; g.textBaseline = 'alphabetic'; track(g, 0);
+    }
+    // the words, from the foot up: company and place, then the title above it
+    const tSize = big ? 82 : 74, mSize = big ? 50 : 44, foot = CARD_H - PAD - 6;
+    g.font = `500 ${mSize}px ${SANS}`; track(g, -.2);
+    g.fillStyle = out ? '#3f4049' : ghost ? '#5f616b' : '#575a66';
+    g.fillText(fitLine(g, `${j.company}${j.where ? ' · ' + j.where : ''}`, CARD_W - 2 * PAD), PAD, foot);
+    g.font = `600 ${tSize}px ${SANS}`; track(g, -tSize * .022);
+    g.fillStyle = out ? '#2f3038' : ghost ? '#41424b' : '#0d0e12';
+    const tl = wrap(g, String(j.title || '').replace(/\s*\/\s*/g, ' / '), CARD_W - 2 * PAD, 2), lh = tSize * 1.08, last = foot - mSize - 34;
+    tl.forEach((l, i) => g.fillText(l, PAD, last - (tl.length - 1 - i) * lh));
+    track(g, 0);
+    return c;
+  }
+  // The focus card's score on a canvas of its own, so the number can climb without redrawing the whole card: the
+  // patch of the card it covers, ground and all (an opaque patch on the same ground shows no seam, nor any fringe).
+  const BADGE_M = 12;
+  function badgeCanvas(score, c = document.createElement('canvas')) {
+    c.width = (BADGE_W + 2 * BADGE_M) * 2; c.height = (BADGE_H + 2 * BADGE_M) * 2;
+    const g = c.getContext('2d'); g.setTransform(2, 0, 0, 2, 0, 0);
+    g.fillStyle = GROUND; g.fillRect(0, 0, BADGE_W + 2 * BADGE_M, BADGE_H + 2 * BADGE_M);
+    drawBadge(g, BADGE_M, BADGE_M, score);
     return c;
   }
 
@@ -233,6 +301,7 @@
     return geo;
   }
 
+
   function mount(canvas, opts = {}) {
     if (!window.THREE) return null;
     let renderer;
@@ -250,21 +319,24 @@
       return t;
     };
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(30, 1, .1, 400);
+    // A long lens: cards keep one size across the orbit, and their type stays square to the eye.
+    const camera = new THREE.PerspectiveCamera(24, 1, .1, 800);
     scene.add(new THREE.HemisphereLight(0xffffff, 0x1b2140, 1));
     const key = new THREE.DirectionalLight(0xffffff, .8); key.position.set(4, 7, 9); scene.add(key);
     const world = new THREE.Group(); scene.add(world);
 
-    // Sizes. The orbit's three rings while the cards circle; in chapter 3 the same rings become score levels.
-    const RADII = small ? [2.5, 3.35, 4.2] : [2.9, 3.95, 5];
+    // Sizes. The openings share one ring (R); the lines either side of it become chapter 3's score levels.
+    const N = small ? 6 : 8;
+    const R = small ? 4.4 : 5.2;
+    const RADII = [R * .64, R, R * 1.3];
     const SCORE_RING = [80, 60, 40];
-    const LABEL_A = Math.PI / 2, LABEL_GAP = small ? .5 : .4;  // chapter 3's labels sit on the near side of each ring
-    const scoreR = s => (small ? 1.5 : 1.6) + (100 - s) * (small ? .07 : .082);
-    const CW = 1.8, CH = .9, CARD = small ? 1.5 : 1.3;
-    const SHEET_W = 2.1, SHEET_H = 2.97;
-    const R_SRC = small ? 5.2 : 6.8;
+    const LABEL_A = Math.PI / 2, LABEL_GAP = small ? .5 : .42;  // chapter 3's labels sit on the near side of each ring
+    const scoreR = s => (small ? 1.4 : 1.6) + (100 - s) * (small ? .08 : .09);
+    const CW = 1.8, CH = .9, CARD = small ? 1.4 : 1.3, CARD3 = CARD * .92;
+    const SHEET_W = 2.1, SHEET_H = 2.97, SHEET0 = small ? .78 : .86;   // the page sits a little smaller while the cards circle it
+    const SPEED = .05;                                    // the ring's turn, radians a second
 
-    // Rings: lines drawn as they arrive, faint, never over a card.
+    // Rings: lines drawn as they arrive, faint.
     const N_RING = 180;
     const rings = RADII.map(() => {
       const pts = []; for (let i = 0; i <= N_RING; i++) { const a = i / N_RING * Math.PI * 2; pts.push(new THREE.Vector3(Math.cos(a), 0, Math.sin(a))); }
@@ -277,7 +349,7 @@
     const pointMat = (color, size) => new THREE.ShaderMaterial({
       uniforms: { uColor: { value: new THREE.Color(color) }, uOpacity: { value: 0 }, uSize: { value: size * DPR }, uH: { value: 800 } },
       vertexShader: `attribute float alpha; varying float vA; uniform float uSize; uniform float uH;
-        void main(){ vA = alpha; vec4 mv = modelViewMatrix * vec4(position, 1.); gl_PointSize = uSize * uH / 900. * (6. / -mv.z); gl_Position = projectionMatrix * mv; }`,
+        void main(){ vA = alpha; vec4 mv = modelViewMatrix * vec4(position, 1.); gl_PointSize = uSize * uH / 900. * (10. / -mv.z); gl_Position = projectionMatrix * mv; }`,
       fragmentShader: `uniform vec3 uColor; uniform float uOpacity; varying float vA;
         void main(){ float d = length(gl_PointCoord - .5); if (d > .5) discard; gl_FragColor = vec4(uColor, smoothstep(.5, .1, d) * vA * uOpacity); }`,
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
@@ -290,12 +362,16 @@
     const streamMat = pointMat(0xaebcff, small ? 12 : 15);
     const stream = new THREE.Points(streamGeo, streamMat); stream.renderOrder = -1; stream.frustumCulled = false; world.add(stream);
     // heights: on a phone, neighbours alternate between two rows so their labels have room
-    const SRC_Y = small ? [2.1, .5, 2.1, .5, 2.1, .5, 2.1, .5] : [1.05, .45, 1.4, .7, 1.25, .35, 1.1, .6];
+    // heights: neighbours alternate between two rows, so their labels never meet
+    const SRC_Y = small ? [3.1, 1.2, 3.1, 1.2, 3.1, 1.2, 3.1, 1.2] : [1.15, 2.1, 1.15, 2.1, 1.15, 2.1, 1.15, 2.1];
     const camA = az => Math.atan2(Math.cos(az), Math.sin(az));   // where a shot's camera stands, as an angle round the orbit
-    const SRC_A = camA(-.42) + Math.PI, SRC_SPREAD = small ? 2.3 : 2.7;
+    // In a straight line behind the ring as chapter 1's camera sees it, evenly spaced: two level rows on screen (on an
+    // arc, the ends swing toward the camera and the rows bend into each other).
+    const FAR = camA(-.42) + Math.PI, fx = Math.cos(FAR), fz = Math.sin(FAR);
+    const SRC_D = small ? 5.4 : 6.4, SRC_HALF = small ? 5.2 : 6.6;
     const srcAt = i => {
-      const a = SRC_A + (i / (SOURCES.length - 1) - .5) * SRC_SPREAD, r = R_SRC + (i % 2 ? .55 : -.25);
-      return new THREE.Vector3(Math.cos(a) * r, SRC_Y[i], Math.sin(a) * r);
+      const x = (i / (SOURCES.length - 1) - .5) * 2 * SRC_HALF;
+      return new THREE.Vector3(fx * SRC_D - fz * x, SRC_Y[i], fz * SRC_D + fx * x);
     };
     const nodes = SOURCES.map((_, i) => srcAt(i));
     const nodePos = new Float32Array(nodes.length * 3), nodeA = new Float32Array(nodes.length).fill(1);
@@ -332,58 +408,131 @@
     const srcLabels = SOURCES.map(s => label('hud-src', s));
     const ringLabels = SCORE_RING.map((s, i) => label('hud-ring', i === 0 ? `Score ${s}` : String(s)));
 
+    /* ------------------------------------------------------------------ the cards */
     const cardGeo = slab(CW, CH, .11, .03);
-    let cards = [], focusJob = null;
+    const U = CW / CARD_W;                                   // card units per canvas pixel
+    const links = opts.links;
+    let cards = [], ghosts = [], focusJob = null;
+    const items = () => [...cards, ...ghosts];
+
+    function dispose(c) {
+      world.remove(c.mesh); c.face.dispose(); c.edge.dispose();
+      [c.tex, c.texIn, c.texOut].forEach(t => t?.dispose());
+      if (c.badge) { c.badge.tex.dispose(); c.badge.mat.dispose(); c.badge.mesh.geometry.dispose(); }
+      c.link?.remove();
+    }
+    const paint = c => { cardCanvas(c.j, { small, logo: c.logo, noScore: !!c.badge, canvas: c.canvas }); c.tex.needsUpdate = true; };
+
+    function makeCard(j, i, n) {
+      const isFocus = j === focusJob;
+      const cv = cardCanvas(j, { small, noScore: isFocus }), t = tex(cv);
+      const face = new THREE.MeshBasicMaterial({ map: t, transparent: true }), edge = edgeMat();
+      const mesh = new THREE.Mesh(cardGeo, [face, edge]);
+      world.add(mesh);
+      const c = { j, mesh, face, edge, tex: t, canvas: cv, a: i / n * Math.PI * 2, lift: 0, focus: isFocus, shown: j.score,
+                  born: performance.now(), delay: .08 + i * .07, rect: { x0: 0, y0: 0, x1: 0, y1: 0 }, on: false };
+      mesh.userData.item = c;
+      if (isFocus) {  // its score on a plate of its own, so it can climb in chapter 4 without redrawing the card
+        const bc = badgeCanvas(Math.round(j.score ?? 0)), bt = tex(bc);
+        const bm = new THREE.MeshBasicMaterial({ map: bt, transparent: true, depthWrite: false });
+        const bmesh = new THREE.Mesh(new THREE.PlaneGeometry((BADGE_W + 2 * BADGE_M) * U, (BADGE_H + 2 * BADGE_M) * U), bm);
+        bmesh.position.set((CARD_W - PAD - BADGE_W / 2 - CARD_W / 2) * U, (CARD_H / 2 - PAD - BADGE_H / 2) * U, .031);
+        bmesh.renderOrder = 6; mesh.add(bmesh);
+        c.badge = { mesh: bmesh, mat: bm, tex: bt, canvas: bc };
+      }
+      if (links && /^https?:\/\//.test(j.url || '')) {
+        const a = document.createElement('a');
+        let host = ''; try { host = new URL(j.url).hostname.replace(/^www\./, ''); } catch {}
+        a.className = 'orbit-link'; a.href = j.url; a.target = '_blank'; a.rel = 'noopener';
+        a.draggable = false; a.style.visibility = 'hidden';
+        const sr = document.createElement('span'); sr.className = 'sr-only';
+        sr.textContent = `${j.full || j.title} at ${j.company}${j.where ? ', ' + j.where : ''}. Scores ${j.score} for the sample resume`
+          + `${j.after > j.score ? `, ${j.after} after a rewrite` : ''}. Opens the posting${host ? ' on ' + host : ''} in a new tab.`;
+        a.append(sr);
+        a.addEventListener('focus', () => { focusI = items().indexOf(c); const r = c.rect; opts.onPoint?.(j, r.x1 + canvasLeft() - 12, r.y0 + canvasTop() + 6); });
+        a.addEventListener('blur', () => { focusI = -1; if (hover < 0) opts.onPoint?.(null); });
+        links.append(a); c.link = a;
+      }
+      return c;
+    }
+    function makeGhost(j, gi) {
+      const cvIn = cardCanvas(j, { small }), cvOut = cardCanvas(j, { small, out: true });
+      const texIn = tex(cvIn), texOut = tex(cvOut);
+      const face = new THREE.MeshBasicMaterial({ map: texIn, transparent: true, opacity: 0 }), edge = edgeMat();
+      const mesh = new THREE.Mesh(cardGeo, [face, edge]); mesh.visible = false;
+      world.add(mesh);
+      const c = { j, mesh, face, edge, texIn, texOut, gi, out: false, lift: 0, drop: (gi * .37) % 1,
+                  axis: new THREE.Vector3(.3 + gi * .2, -.5, .4 - gi * .3).normalize(), rect: { x0: 0, y0: 0, x1: 0, y1: 0 } };
+      mesh.userData.item = c;
+      return c;
+    }
 
     function setJobs(jobs, focus) {
-      cards.forEach(c => { world.remove(c.mesh); c.tex.dispose(); c.face.dispose(); c.edge.dispose(); });
-      if (cards.length) { hover = pinned = -1; opts.onPoint?.(null); }
-      const n = small ? 6 : 9;
-      let real = (jobs || []).slice(0, n).map(j => ({ ...j }));
-      if (focus && !real.some(j => same(j, focus))) real = [{ ...focus }, ...real.slice(0, n - 1)];
+      [...cards, ...ghosts].forEach(dispose);
+      hover = focusI = pinned = -1; opts.onPoint?.(null);
+      let real = (jobs || []).filter(j => !j.ghost).slice(0, N).map(j => ({ ...j }));
+      if (focus && !real.some(j => same(j, focus))) real = [{ ...focus }, ...real.slice(0, N - 1)];
       focusJob = real.find(j => same(j, focus)) || real[0] || null;
-      const all = [...real, ...GHOSTS.slice(0, small ? 2 : 3).map(j => ({ ...j }))];
-      // spread around the rings, the ghosts mixed in among the real ones
-      const order = all.map((j, i) => ({ j, k: (i * .618034) % 1 })).sort((a, b) => a.k - b.k).map(x => x.j);
-      let gi = 0;
-      cards = order.map((j, i) => {
-        const cv = cardCanvas(j, { small }), t = tex(cv);
-        const face = new THREE.MeshBasicMaterial({ map: t, transparent: true }), edge = edgeMat();
-        const mesh = new THREE.Mesh(cardGeo, [face, edge]);
-        mesh.userData.card = i; world.add(mesh);
-        const ring = i % 3, a0 = (i / order.length) * Math.PI * 2;
-        // where it starts, before arriving: far out and behind, on a curve of its own
-        const fa = a0 + 1.6 + Math.random() * .8, fr = 26 + Math.random() * 18;
-        return { j, mesh, face, edge, tex: t, canvas: cv, ring, a0, ang: 0, speed: [.075, .055, .04][ring],
-                 fitR: j.ghost ? RADII[2] : scoreR(j.score ?? 50), from: new THREE.Vector3(Math.cos(fa) * fr, 6 + Math.random() * 8, Math.sin(fa) * fr - 10),
-                 delay: .12 + i * .075, drop: Math.random(), axis: new THREE.Vector3(Math.random() - .5, Math.random() - .5, Math.random() - .5).normalize(),
-                 focus: j === focusJob, scoreShown: j.score, out: false, lift: 0, born: performance.now(), gi: j.ghost ? gi++ : -1 };
-      });
-      // chapter 3: the real ones spread evenly around the rings in the order they circle, leaving the gap the labels use
-      const reals = cards.filter(c => !c.j.ghost).sort((a, b) => a.a0 - b.a0);
-      reals.forEach((c, r) => { c.fitA = LABEL_A + LABEL_GAP + (r + .5) / reals.length * (Math.PI * 2 - 2 * LABEL_GAP); });
+      // Round the ring, the strongest fits alternate with the weakest, so in chapter 3 neighbours sit at different
+      // distances from the centre and never bunch up.
+      const byScore = [...real].sort((a, b) => (b.score ?? 0) - (a.score ?? 0)), order = [];
+      while (byScore.length) { order.push(byScore.shift()); if (byScore.length) order.push(byScore.pop()); }
+      cards = order.map((j, i) => makeCard(j, i, order.length));
+      ghosts = GHOSTS.slice(0, small ? 2 : 3).map((j, gi) => makeGhost({ ...j }, gi));
+      fitPlaces();
+      fitPlan = null;
       drawSheet(focusJob);
       if (!ready && real.length) jobsIn = true;
       if (w) shots = SHOT.map((_, k) => solve(k));  // chapter 3's frame depends on the scores
+      // logos: a card is redrawn when its company's arrives (the first frame waits a moment for them)
+      for (const c of cards) logoFor(c.j.domain).then(im => { if (im && cards.includes(c)) { c.logo = im; paint(c); } });
     }
 
-    /* Hands on: drag sideways to spin the orbit (it coasts a little after you let go); point at a card, or tap it, to
-       read it. A card being read stops in its orbit and comes forward. */
+    /* Chapter 3's places: each opening at its score's distance, spread round the ring in ring order, clear of the
+       labels' gap. Seen from the shot above, where two would touch they are eased apart along the ring, and one that
+       would touch the page at the centre moves out along its bearing (a hair further than its score says). */
+    function fitPlaces() {
+      const n = cards.length;
+      if (!n) return;
+      const lo = LABEL_A + LABEL_GAP + .16, hi = LABEL_A + Math.PI * 2 - LABEL_GAP - .16;
+      const s3 = Math.sin(SHOT[3].el), hw = CW / 2 * CARD3 * 1.16, hh = CH / 2 * CARD3 * 1.24;   // half sizes, with room
+      const pw = SHEET_W / 2 * SHEET0 + .14, ph = SHEET_H / 2 * SHEET0 + .14;
+      const A = cards.map((_, i) => lo + (i + .5) / n * (hi - lo)), r = cards.map(c => scoreR(c.j.score ?? 50));
+      const X = i => r[i] * Math.cos(A[i]), Y = i => r[i] * Math.sin(A[i]) * s3;   // where the shot from above puts it
+      for (let it = 0; it < 1500; it++) {
+        let moved = false;
+        for (let i = 0; i < n; i++) {
+          if (Math.abs(X(i)) < pw + hw && Math.abs(Y(i)) < ph + hh) { r[i] += .03; moved = true; }
+          for (let k = i + 1; k < n; k++) {
+            if (Math.abs(X(i) - X(k)) < 2 * hw && Math.abs(Y(i) - Y(k)) < 2 * hh) { A[i] -= .003; A[k] += .003; moved = true; }
+          }
+        }
+        for (let i = 0; i < n; i++) A[i] = Math.min(hi, Math.max(lo, A[i]));
+        if (!moved) break;
+      }
+      cards.forEach((c, i) => { c.fitA = A[i]; c.fitR = r[i]; });
+    }
+
+    /* Hands on: drag sideways to spin the orbit (it coasts a little after you let go). Point at a card, or Tab to it,
+       to read it: the ring stops while you do, and that card comes forward. A click opens the posting (its link); a
+       left-out posting only explains itself. */
     const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
-    let spin = 0, spinV = 0, drag = null, hover = -1, pinned = -1;
+    let spin = 0, spinV = 0, drag = null, hover = -1, focusI = -1, pinned = -1, hold = 0, rot = 0, fitNow = 0;
     const fine = matchMedia('(pointer: fine)').matches;
-    function cardAt(e) {
+    const canvasLeft = () => canvas.getBoundingClientRect().left, canvasTop = () => canvas.getBoundingClientRect().top;
+    function itemAt(e) {
       const r = canvas.getBoundingClientRect();
       ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
       ray.setFromCamera(ndc, camera);
-      const hit = ray.intersectObjects(cards.filter(c => c.mesh.visible && c.face.opacity > .4).map(c => c.mesh), false)[0];
-      return hit ? hit.object.userData.card : -1;
+      const list = items().filter(c => c.mesh.visible && c.face.opacity > .4);
+      const hit = ray.intersectObjects(list.map(c => c.mesh), false)[0];
+      return hit ? items().indexOf(hit.object.userData.item) : -1;
     }
     function point(i, e) {
-      if (i === hover) { if (i >= 0) opts.onPoint?.(cards[i].j, e.clientX, e.clientY); return; }
+      if (i === hover) { if (i >= 0) opts.onPoint?.(items()[i].j, e.clientX, e.clientY); return; }
       hover = i;
-      canvas.classList.toggle('hovering', i >= 0);
-      opts.onPoint?.(i >= 0 ? cards[i].j : null, e.clientX, e.clientY);
+      if (i >= 0) opts.onPoint?.(items()[i].j, e.clientX, e.clientY);
+      else if (focusI < 0) opts.onPoint?.(null);
     }
     const onDown = e => { if (e.button > 0) return; drag = { x: e.clientX, y: e.clientY, t: performance.now(), moved: false, id: e.pointerId }; spinV = 0; };
     const onMove = e => {
@@ -394,71 +543,86 @@
           if (pinned >= 0) { pinned = -1; opts.onPoint?.(null); }
         }
         if (drag.moved) {
-          const d = dx * .0065;
+          const d = -dx * .0065 * (1 - fitNow);   // the front of the ring follows the hand
           spin += d; spinV = d / Math.max(.008, (now - drag.t) / 1000);
           drag.x = e.clientX; drag.t = now;
           if (still) frame(performance.now());
         }
         return;
       }
-      if (fine) point(e.target === canvas ? cardAt(e) : -1, e);  // over the words, nothing is pointed at
+      if (!fine || e.pointerType === 'touch') return;
+      const t = e.target;
+      if (t?.classList?.contains('orbit-link')) point(cards.findIndex(c => c.link === t), e);
+      else point(t === canvas ? itemAt(e) : -1, e);  // over the words, nothing is pointed at
     };
     const onUp = e => {
       if (!drag || e.pointerId !== drag.id) return;
-      const tapped = !drag.moved;
+      const moved = drag.moved;
       canvas.classList.remove('dragging'); drag = null;
-      if (tapped && !fine) {  // touch: a tap reads the card under it, a second tap (or one elsewhere) puts it away
-        const i = cardAt(e);
-        pinned = i === pinned ? -1 : i;
-        opts.onPoint?.(pinned >= 0 ? cards[pinned].j : null, e.clientX, e.clientY);
+      if (moved) {  // a drag that began on a card spins the orbit; it doesn't also open the posting
+        const kill = ev => { ev.preventDefault(); ev.stopPropagation(); };
+        addEventListener('click', kill, { capture: true, once: true });
+        setTimeout(() => removeEventListener('click', kill, { capture: true }), 0);
+        return;
+      }
+      if (!fine && e.target === canvas) {  // touch: a tap on a left-out posting explains it; a second tap puts it away
+        const i = itemAt(e);
+        pinned = i === pinned || i < cards.length ? -1 : i;
+        opts.onPoint?.(pinned >= 0 ? items()[pinned].j : null, e.clientX, e.clientY);
       }
     };
-    const onLeave = () => { if (!drag && fine) point(-1, { clientX: 0, clientY: 0 }); };
-    const putAway = e => { if (pinned >= 0 && e.target !== canvas) { pinned = -1; opts.onPoint?.(null); } };
+    const onLeave = e => { if (!drag && fine && !e.relatedTarget?.classList?.contains('orbit-link') && e.relatedTarget !== canvas) point(-1, { clientX: 0, clientY: 0 }); };
+    const putAway = e => {
+      if (e.type === 'scroll' && hover >= 0 && !drag) point(-1, e);
+      if (pinned >= 0 && e.target !== canvas) { pinned = -1; opts.onPoint?.(null); }
+    };
     canvas.addEventListener('pointerdown', onDown);
+    links?.addEventListener('pointerdown', onDown);
     addEventListener('pointermove', onMove, { passive: true });
     addEventListener('pointerup', onUp);
     addEventListener('pointercancel', onUp);
     addEventListener('pointerdown', putAway, true);
     addEventListener('scroll', putAway, { passive: true });
     canvas.addEventListener('pointerleave', onLeave);
+    links?.addEventListener('pointerout', onLeave);
 
     /* The camera. Each chapter is a shot: a direction (azimuth, elevation), what it looks at, and the points that must
        be in frame. resize() finds, for each shot, how far back the camera stands and where the view is shifted so those
-       points fill the chapter's free space; frame() moves between the shots as the story moves, eased at both ends. */
+       points fill the chapter's free space; frame() moves between the shots as the story moves. Every shot looks down
+       on the ring at 29° or more, which is what keeps neighbouring cards clear of each other. */
     const SHOT = [
-      { az: 0, el: .52, tgt: [0, .2, 0] },       // 0 arrival: from above the plane, the rings open
-      { az: -.42, el: .5, tgt: [0, 0, 0] },      // 1 sources: pulled back and turned, the boards all around
-      { az: .3, el: .2, tgt: [0, -.25, 0] },     // 2 ghosts: low, watching them fall away
-      { az: 0, el: 1.08, tgt: [0, 0, 0] },       // 3 fit: from above, distance from the centre reads as fit
+      { az: 0, el: .56, tgt: [0, .15, 0] },      // 0 arrival: from above the plane, the ring open
+      { az: -.42, el: .52, tgt: [0, 0, 0] },     // 1 sources: pulled back and turned, the boards all around
+      { az: .3, el: .5, tgt: [0, -.7, 0] },      // 2 ghosts: the left-out postings hanging under the ring's front
+      { az: 0, el: 1.12, tgt: [0, 0, 0] },       // 3 fit: from above, distance from the centre reads as fit
       { az: .08, el: .04, tgt: [.34, .62, 0] },  // 4 rewrite: level with the page, in close
     ];
-    const SHEET4 = new THREE.Vector3(-.5, 0, 0), DOCK = new THREE.Vector3(1.62, .78, .35), CARD4 = small ? 1.25 : 1.12;
-    // chapter 2: the left-out postings, pulled to the front of the orbit and hanging under it
-    const GHOST_A = camA(SHOT[2].az), GHOST_STEP = small ? .7 : .52;
-    const ghostAt = (gi, out = new THREE.Vector3()) => {
-      const a = GHOST_A + (gi - 1) * GHOST_STEP, r = RADII[2] * 1.06;
-      return out.set(Math.cos(a) * r, -1.55 - (gi % 2) * .55, Math.sin(a) * r);
+    const SHEET4 = new THREE.Vector3(-.5, 0, 0), DOCK = new THREE.Vector3(small ? 1.78 : 1.66, .78, .35), CARD4 = small ? 1.25 : 1.12;
+    // chapter 2: the left-out postings, held off in front of the ring and below it, apart from each other
+    const GHOST_A = camA(SHOT[2].az), GHOST_STEP = small ? .62 : .44;
+    const ghostAt = (gi, out = new THREE.Vector3(), spread = 1) => {
+      const n = small ? 2 : 3, a = GHOST_A + (gi - (n - 1) / 2) * GHOST_STEP * spread, r = R * 1.16;
+      return out.set(Math.cos(a) * r, -2.3 - (gi % 2) * .6, Math.sin(a) * r);
     };
     const ring = (r, y, n = 24) => Array.from({ length: n }, (_, i) => { const a = i / n * Math.PI * 2; return new THREE.Vector3(Math.cos(a) * r, y, Math.sin(a) * r); });
     const box = (c, hw, hh) => [new THREE.Vector3(c.x - hw, c.y - hh, c.z), new THREE.Vector3(c.x + hw, c.y - hh, c.z), new THREE.Vector3(c.x - hw, c.y + hh, c.z), new THREE.Vector3(c.x + hw, c.y + hh, c.z)];
     function fitPoints(k) {
-      const cw = CW / 2 * CARD, ch = CH / 2 * CARD + .12, sheetBox = box(new THREE.Vector3(), SHEET_W / 2, SHEET_H / 2);
+      const cw = CW / 2 * CARD, ch = CH / 2 * CARD + .12, sheetBox = box(new THREE.Vector3(), SHEET_W / 2 * SHEET0, SHEET_H / 2 * SHEET0);
       if (k === 4) {  // the top of the page (its lower part runs off the bottom) and the job beside it
         const top = SHEET_H / 2, cut = top - SHEET_H * .62;
         return [new THREE.Vector3(SHEET4.x - SHEET_W / 2, SHEET4.y + top, 0), new THREE.Vector3(SHEET4.x + SHEET_W / 2, SHEET4.y + top, 0),
                 new THREE.Vector3(SHEET4.x - SHEET_W / 2, SHEET4.y + cut, 0), ...box(DOCK, CW / 2 * CARD4 * 1.08, CH / 2 * CARD4 * 1.08)];
       }
       if (k === 3) {  // the outer score ring, and every card at its score's distance
-        const far = Math.max(scoreR(SCORE_RING[2]) + .25, ...cards.filter(c => !c.j.ghost).map(c => c.fitR + cw * .8));
+        const far = Math.max(scoreR(SCORE_RING[2]) + .25, ...cards.map(c => c.fitR + CW / 2 * CARD3 * .9));
         return [...ring(far, 0), ...sheetBox];
       }
-      const pts = [...ring(RADII[2] + cw * .85, ch), ...ring(RADII[2] + cw * .85, -ch), ...sheetBox];
+      const pts = [...ring(R + cw * 1.02, ch), ...ring(R + cw * 1.02, -ch), ...sheetBox];
       if (k === 2) for (let gi = 0; gi < (small ? 2 : 3); gi++) pts.push(...box(ghostAt(gi), cw * 1.05, ch * 1.05));
       if (k === 1) pts.push(...nodes.map(p => p.clone().multiplyScalar(1.08).setY(p.y + .5)), ...nodes.map(p => p.clone().multiplyScalar(1.08).setY(p.y - .3)));
       return pts;
     }
-    const tmp = new THREE.PerspectiveCamera(30, 1, .1, 400), pv = new THREE.Vector3();
+    const tmp = new THREE.PerspectiveCamera(camera.fov, 1, .1, 800), pv = new THREE.Vector3();
     const dirOf = (az, el) => new THREE.Vector3(Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az));
     function solve(k) {
       const sh = SHOT[k], a = opts.area?.(k) || { x0: w * .5, x1: w, y0: 0, y1: h };
@@ -476,8 +640,8 @@
         }
         return { x0, x1, y0, y1 };
       };
-      let lo = 2, hi = 260, bb = null;
-      for (let i = 0; i < 28; i++) {
+      let lo = 2, hi = 400, bb = null;
+      for (let i = 0; i < 30; i++) {
         const d = (lo + hi) / 2, b = bounds(d);
         if (b && b.x1 - b.x0 <= aw && b.y1 - b.y0 <= ah) { hi = d; bb = b; } else lo = d;
       }
@@ -496,9 +660,9 @@
       shots = SHOT.map((_, k) => solve(k));
     }
 
-    let story = 0, target = 0, raf = 0, running = false, visible = true, last = performance.now(), t0 = last;
-    let ready = false, jobsIn = false, introT0 = 0, frozen = false;
-    const v = new THREE.Vector3(), camTgt = new THREE.Vector3(), camDir = new THREE.Vector3();
+    let story = 0, storyV = 0, target = 0, raf = 0, running = false, visible = true, last = performance.now(), t0 = last;
+    let ready = false, jobsIn = false, introT0 = 0, frozen = false, fitPlan = null;
+    const v = new THREE.Vector3(), v2 = new THREE.Vector3(), v3 = new THREE.Vector3(), camTgt = new THREE.Vector3(), camDir = new THREE.Vector3(), camUp = new THREE.Vector3();
 
     function place(el, p, o) {
       if (!el) return;
@@ -509,33 +673,68 @@
       el.style.transform = `translate3d(${x}px,${y}px,0)`;
       if (Math.abs((el._o ?? -1) - o) > .01) { el.style.opacity = o.toFixed(2); el._o = o; }
     }
+    // A card's outline on screen (CSS px in the canvas): its four corners through the camera.
+    const CORNERS = [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([x, y]) => new THREE.Vector3(x * CW / 2, y * CH / 2, .03));
+    const SHEET_CORNERS = [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([x, y]) => new THREE.Vector3(x * SHEET_W / 2, y * SHEET_H / 2, .02));
+    function screenRect(mesh, out, corners = CORNERS) {
+      mesh.updateMatrixWorld();
+      let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+      for (const p of corners) {
+        pv.copy(p).applyMatrix4(mesh.matrixWorld).project(camera);
+        if (pv.z > 1) return null;
+        const x = (pv.x + 1) / 2 * w, y = (1 - pv.y) / 2 * h;
+        x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+      }
+      out.x0 = x0; out.y0 = y0; out.x1 = x1; out.y1 = y1;
+      return out;
+    }
+    // Each link sits on its card while the card can be read; otherwise it is out of the way and out of the tab order.
+    function placeLink(c, on) {
+      const a = c.link;
+      if (!a) return;
+      if (on && screenRect(c.mesh, c.rect) && c.rect.x1 > 0 && c.rect.x0 < w && c.rect.y1 > 0 && c.rect.y0 < h) {
+        const r = c.rect, x = Math.round(r.x0), y = Math.round(r.y0), cw = Math.round(r.x1 - r.x0), ch = Math.round(r.y1 - r.y0);
+        if (a._x !== x || a._y !== y) { a.style.transform = `translate3d(${x}px,${y}px,0)`; a._x = x; a._y = y; }
+        if (a._w !== cw || a._h !== ch) { a.style.width = `${cw}px`; a.style.height = `${ch}px`; a._w = cw; a._h = ch; }
+        if (!c.on) { a.style.visibility = ''; c.on = true; }
+      } else if (c.on) {
+        a.style.visibility = 'hidden'; c.on = false;
+        if (document.activeElement === a) a.blur();
+      }
+    }
 
     function frame(now) {
       if (!shots.length) resize();
       if (!shots.length) { if (running && !still) raf = requestAnimationFrame(frame); return; }
       const dt = Math.min(.05, (now - last) / 1000); last = now;
       const time = still ? 0 : (now - t0) / 1000;
-      story = still ? target : lerp(story, target, 1 - Math.pow(.0025, dt));
-      if (Math.abs(story - target) < .0005) story = target;
+      // The story follows the page on a critically damped spring: it sets off gently and settles without overshoot.
+      if (still) { story = target; storyV = 0; } else {
+        const om = 2 / .26, x = om * dt, ex = 1 / (1 + x + .48 * x * x + .235 * x * x * x), ch = story - target, tm = (storyV + om * ch) * dt;
+        storyV = (storyV - om * tm) * ex; story = target + (ch + tm) * ex;
+        if (Math.abs(story - target) < 1e-4 && Math.abs(storyV) < 1e-3) { story = target; storyV = 0; }
+      }
       const s = Math.max(0, Math.min(4, story)), exit = smooth(clamp01(story - 4));
       // the arrival: 0..1 over its first seconds (1 at once when still)
-      const q = still || !introT0 ? 1 : clamp01((now - introT0) / 2600);
+      const q = still || !introT0 ? 1 : clamp01((now - introT0) / 3000), qi = outQuart(q);
 
       // the shot, eased between chapters
-      const k0 = Math.min(3, Math.floor(s)), f = smooth(s - k0), A = shots[k0], B = shots[k0 + 1];
-      const az = lerp(A.az, B.az, f) + (1 - outCubic(q)) * -.75 + (still ? 0 : Math.sin(time * .06) * .035 * (1 - span(s, 2.5, 3.2)));
-      const el = lerp(A.el, B.el, f) + (1 - outCubic(q)) * .38;
-      const d = Math.exp(lerp(Math.log(A.d), Math.log(B.d), f)) * lerp(2.5, 1, outExpo(q)) * lerp(1, .45, exit);
+      const k0 = Math.min(3, Math.floor(s)), f = lerp(s - k0, smoother(s - k0), .4), A = shots[k0], B = shots[k0 + 1];
+      const az = lerp(A.az, B.az, f) + (1 - qi) * -.6 + (still ? 0 : Math.sin(time * .06) * .03 * (1 - span(s, 2.5, 3.2)));
+      const el = lerp(A.el, B.el, f) + (1 - qi) * .3;
+      const d = Math.exp(lerp(Math.log(A.d), Math.log(B.d), f)) * lerp(2.1, 1, qi) * lerp(1, .5, exit);
       camTgt.lerpVectors(A.tgt, B.tgt, f);
       camera.position.copy(camTgt).addScaledVector(camDir.copy(dirOf(az, el)), d);
       camera.lookAt(camTgt);
       camera.setViewOffset(w, h, lerp(A.vx, B.vx, f), lerp(A.vy, B.vy, f), w, h);
       camera.updateProjectionMatrix();
       camera.updateMatrixWorld();  // the labels below are placed with this frame's camera, not the last one's
+      camUp.set(0, 1, 0).applyQuaternion(camera.quaternion);
 
       // chapter weights
       const src = bump(s, 1, .8), fitW = span(s, 2.2, 2.95), rew = span(s, 3.15, 3.8);
-      const motion = still ? 0 : lerp(1, .45, span(s, .6, 1.4)) * (1 - fitW);
+      fitNow = fitW;
+      const motion = still ? 0 : lerp(1, .5, span(s, .6, 1.4)) * (1 - fitW);
 
       // rings: drawn on arrival; they become score levels in chapter 3, then fade for the close-up
       rings.forEach((rg, i) => {
@@ -551,7 +750,7 @@
       if (stream.visible) {
         for (let i = 0; i < N_STREAM; i++) {
           const sd = seeds[i], n = nodes[sd.src], t = ((still ? sd.ph : time * sd.v + sd.ph) % 1);
-          const a = Math.atan2(n.z, n.x), r0 = R_SRC, r1 = RADII[1] + (i % 3 - 1) * .5;
+          const a = Math.atan2(n.z, n.x), r0 = Math.hypot(n.x, n.z), r1 = R + (i % 3 - 1) * .5;
           const am = a + .55 * t * t + t * .35, r = lerp(r0, r1, outCubic(t));
           streamPos[i * 3] = Math.cos(am) * r; streamPos[i * 3 + 1] = lerp(n.y, 0, t); streamPos[i * 3 + 2] = Math.sin(am) * r;
           streamA[i] = Math.sin(Math.PI * t) * (.55 + sd.tw);
@@ -559,75 +758,104 @@
         streamGeo.attributes.position.needsUpdate = true; streamGeo.attributes.alpha.needsUpdate = true;
       }
       srcLabels.forEach((lb, i) => place(lb, v.copy(nodes[i]).setY(nodes[i].y + .32), src * clamp01(q * 3 - 1)));
-      ringLabels.forEach((lb, i) => { const r = scoreR(SCORE_RING[i]); place(lb, v.set(Math.cos(LABEL_A) * r, 0, Math.sin(LABEL_A) * r), bump(s, 3, .75) * (1 - exit)); });
+      ringLabels.forEach((lb, i) => { const r = scoreR(SCORE_RING[i]); place(lb, v.set(Math.cos(LABEL_A) * r, 0, Math.sin(LABEL_A) * r), bump(s, 3, .45) * (1 - exit)); });  // once the cards have settled
 
       // the resume: turns a little while the cards circle; faces you in close-up, marked for the job
       const sheetIn = still ? 1 : outCubic(clamp01((q - .05) / .55));
       sheet.position.lerpVectors(v.set(0, still ? 0 : Math.sin(time * .5) * .05, 0), SHEET4, span(s, 3.15, 3.8));
-      sheet.lookAt(camera.position);
-      sheet.rotateY(lerp(-.34 + (still ? 0 : Math.sin(time * .22) * .1), 0, Math.max(fitW, span(s, 3.1, 3.7))) + (1 - sheetIn) * -1.3);
-      sheet.scale.setScalar(lerp(.7, 1, sheetIn));
+      sheet.up.copy(camUp); sheet.lookAt(camera.position);
+      sheet.rotateY(lerp(-.3 + (still ? 0 : Math.sin(time * .22) * .08), 0, Math.max(fitW, span(s, 3.1, 3.7))) + (1 - sheetIn) * -1.3);
+      sheet.scale.setScalar(lerp(.7, 1, sheetIn) * lerp(SHEET0, 1, rew));
       sheetFaceA.opacity = sheet.material[1].opacity = sheetIn;
       sheetFaceB.opacity = span(s, 3.45, 3.9) * sheetIn;
 
-      // the cards
+      // The ring turns as one, and stops while an opening is being read.
+      const held = (hover >= 0 && hover < cards.length) || focusI >= 0;
+      hold = still ? (held ? 1 : 0) : lerp(hold, held ? 1 : 0, 1 - Math.pow(.001, dt));
       if (!drag && Math.abs(spinV) > .001) { spin += spinV * dt; spinV *= Math.pow(.05, dt); }
+      rot += dt * SPEED * motion * (1 - hold);
+      const turn = rot + spin;
+      // Chapter 3: the move to the fit places is planned once, from where the ring stood as it began, as one turn of
+      // the whole ring (the shorter way round) plus each card's own small step, so no card crosses another.
+      if (fitW <= 0) fitPlan = null;
+      else if (!fitPlan && cards.length) {
+        let sx = 0, sy = 0;
+        const diffs = cards.map(c => { const dd = wrapAngle(c.fitA - (turn + c.a)); sx += Math.cos(dd); sy += Math.sin(dd); return dd; });
+        const common = Math.atan2(sy, sx);
+        fitPlan = cards.map((c, i) => turn + c.a + common + wrapAngle(diffs[i] - common));
+      }
+
       cards.forEach((c, i) => {
-        const held = i === hover || i === pinned;
-        c.lift = still ? (held ? 1 : 0) : lerp(c.lift, held ? 1 : 0, 1 - Math.pow(.0005, dt));
-        c.ang += dt * c.speed * motion * (1 - c.lift);
-      });
-      for (const c of cards) {
-        const j = c.j;
-        // the orbit angle; in chapter 3 every card goes to its own place around the rings, evenly spread
-        let ang = c.a0 + c.ang + spin * (1 - fitW);
-        if (!j.ghost) ang += wrapAngle(c.fitA - ang) * fitW;
-        let r = lerp(RADII[c.ring], c.fitR, j.ghost ? 0 : fitW), y = (still ? 0 : Math.sin(time * .55 + c.a0 * 3) * .07) * (1 - fitW);
-        let op = 1, sc = CARD, tumble = 0;
-        if (j.ghost) {
-          // Greyed and marked "Left out" as chapter 2 nears; pulled out of the orbit to its front, where they hang under
-          // it while the chapter reads; then they fall away before chapter 3.
-          const out = s > 1.3;
-          if (out !== c.out) { c.out = out; cardCanvas(j, { small, out, canvas: c.canvas }); c.tex.needsUpdate = true; }
-          const ej = outCubic(clamp01((s - 1.3 - c.drop * .15) / .6)), gone = span(s, 2.25 + c.drop * .12, 2.8);
-          ghostAt(c.gi, v);
-          ang += wrapAngle(Math.atan2(v.z, v.x) - ang) * ej;
-          r = lerp(r, Math.hypot(v.x, v.z), ej); y = lerp(y, v.y, ej) - gone * gone * 7;
-          tumble = ej * (.18 + c.drop * .22) + gone * 1.8; op = 1 - gone;
-        }
+        const j = c.j, isHeld = i === hover || i === focusI;
+        c.lift = still ? (isHeld ? 1 : 0) : lerp(c.lift, isHeld ? 1 : 0, 1 - Math.pow(.0005, dt));
+        const base = turn + c.a, ang = fitPlan ? lerp(base, fitPlan[i], fitW) : base;
+        const r = lerp(R, c.fitR, fitW), y = (still ? 0 : Math.sin(time * .5 + c.a * 3) * .05) * (1 - fitW);
+        let op = 1, sc = lerp(CARD, CARD3, fitW);
         v.set(Math.cos(ang) * r, y, Math.sin(ang) * r);
-        if (j.ghost) { /* placed above */ } else if (c.focus) {  // comes in beside the resume; its score climbs to the rewrite's
-          v.lerp(DOCK, rew); sc = lerp(CARD, CARD4, rew);
+        if (c.focus) {  // comes in beside the resume; its score climbs to the rewrite's
+          v.lerp(DOCK, rew); sc = lerp(sc, CARD4, rew);
           const shown = Math.round(lerp(j.score ?? 0, j.after ?? j.score ?? 0, span(s, 3.55, 3.95)));
-          if (shown !== c.scoreShown) { c.scoreShown = shown; cardCanvas(j, { small, score: shown, canvas: c.canvas }); c.tex.needsUpdate = true; }
+          if (shown !== c.shown && c.badge) { c.shown = shown; badgeCanvas(shown, c.badge.canvas); c.badge.tex.needsUpdate = true; }
         } else {        // the rest step back for the close-up
           const away = span(s, 3.1, 3.55); v.x *= 1 + away * .6; v.z *= 1 + away * .6; op = 1 - away;
         }
-        // arriving: from far out, along a curve, staggered (cards that come later, with today's jobs, arrive then)
-        const qa = still || !introT0 ? 1 : clamp01((now - Math.max(introT0, c.born)) / 2600);
+        // arriving: each card flies straight in to its own place, from far out along its own bearing, one after another
+        const qa = still || !introT0 ? 1 : clamp01((now - Math.max(introT0, c.born)) / 3000);
         if (qa < 1) {
-          const a = outCubic(clamp01((qa * 2.6 - c.delay) / 1.35));
-          const bend = Math.sin(Math.PI * a) * 3;
-          v.set(lerp(c.from.x, v.x, a) + bend * Math.cos(c.a0), lerp(c.from.y, v.y, a), lerp(c.from.z, v.z, a) + bend * Math.sin(c.a0));
-          op *= clamp01(a * 2.2); sc *= lerp(.55, 1, a);
+          const a = outCubic(clamp01((qa * 2.4 - c.delay) / 1.3));
+          v2.set(Math.cos(ang) * (R + 22), 9, Math.sin(ang) * (R + 22));
+          v3.copy(v); v.lerpVectors(v2, v3, a);
+          op *= clamp01(a * 2); sc *= lerp(.6, 1, a);
         }
-        if (c.lift > .001) v.lerp(camera.position, c.lift * .1);
+        if (c.lift > .001) v.lerp(camera.position, c.lift * .05);
         c.mesh.position.copy(v);
-        c.mesh.lookAt(camera.position);
-        c.mesh.rotateY((c.focus ? lerp(.16, -.08, rew) : .16) * (1 - c.lift) * (1 - fitW * .6));
-        if (tumble) c.mesh.rotateOnAxis(c.axis, tumble);
-        c.mesh.scale.setScalar(sc * (1 + c.lift * .12));
+        c.mesh.up.copy(camUp); c.mesh.lookAt(camera.position);
+        c.mesh.rotateY((c.focus ? lerp(.12, -.08, rew) : .12) * (1 - c.lift) * (1 - fitW));
+        c.mesh.scale.setScalar(sc * (1 + c.lift * .05));
         c.face.opacity = c.edge.opacity = op;
+        if (c.badge) c.badge.mat.opacity = op;
         // depth: the back of the orbit sinks into the night (not in the top-down view or the close-up)
-        const far = clamp01((v.distanceTo(camera.position) - camera.position.distanceTo(camTgt)) / (RADII[2] * 1.3));
-        const shade = lerp(1, .38, far * (1 - fitW) * (1 - rew) * (1 - c.lift));
+        const far = clamp01((v.distanceTo(camera.position) - camera.position.distanceTo(camTgt)) / (R * 1.3));
+        const shade = lerp(1, .76, far * (1 - fitW) * (1 - rew) * (1 - c.lift));
         c.face.color.setScalar(shade); c.edge.color.setHex(0xe4e7ef).multiplyScalar(shade);
+        if (c.badge) c.badge.mat.color.setScalar(shade);
         c.mesh.visible = op > .01;
         c.mesh.renderOrder = c.lift > .5 ? 4 : c.focus ? 3 : 1;
+        placeLink(c, op > .5 && q > .55 && !stageWaiting());
+      });
+
+      // The left-out postings: they fly at the orbit as chapter 2 nears, are marked "Left out" and held off in front
+      // of it, below the ring, then fall away before chapter 3. They never join the ring.
+      for (const c of ghosts) {
+        const inA = smoother(clamp01((s - 1.1 - c.gi * .07) / .8)), gone = span(s, 2.25 + c.drop * .12, 2.8);
+        const out = s > 1.7;
+        if (out !== c.out) { c.out = out; c.face.map = out ? c.texOut : c.texIn; c.face.needsUpdate = true; }
+        ghostAt(c.gi, v2, 1 + gone * 1.2);   // falling, they part as they go
+        // In from the side each one hangs on (the middle one rises from below), low, under the ring's plane all the
+        // way: no flight crosses an opening or another flight.
+        const off = c.gi - ((small ? 2 : 3) - 1) / 2;
+        if (!off) v3.set(v2.x, v2.y - 7, v2.z);
+        else {
+          const from = GHOST_A + Math.sign(off) * (1.2 + Math.abs(off) * .2);
+          v3.set(Math.cos(from) * (R + 14), v2.y - .4, Math.sin(from) * (R + 14));
+        }
+        v.lerpVectors(v3, v2, inA);
+        v.y += (still ? 0 : Math.sin(time * .6 + c.gi * 2) * .04) - gone * gone * 7;
+        const op = clamp01(inA * 1.5) * (1 - gone);
+        c.mesh.position.copy(v);
+        c.mesh.up.copy(camUp); c.mesh.lookAt(camera.position);
+        c.mesh.rotateY(.1);
+        c.mesh.rotateZ((c.gi % 2 ? .05 : -.05) * inA);
+        if (gone > 0) c.mesh.rotateOnAxis(c.axis, gone * 1.8);
+        c.mesh.scale.setScalar(CARD * lerp(.6, 1, inA));
+        c.face.opacity = c.edge.opacity = op;
+        c.mesh.visible = op > .01;
       }
+
       renderer.render(scene, camera);
       if (running && !still) raf = requestAnimationFrame(frame);
     }
+    const stageWaiting = () => !!canvas.parentElement?.classList.contains('is-waiting');
 
     function start() { if (running || !visible || !ready) return; running = true; last = performance.now(); raf = requestAnimationFrame(frame); }
     function pause() { running = false; cancelAnimationFrame(raf); }
@@ -640,13 +868,16 @@
     resize();
     setJobs(opts.jobs || [], opts.focus);
 
-    // The first frame waits for the faces' fonts (and, briefly, today's jobs), so nothing arrives in a stand-in face.
-    const fonts = document.fonts ? Promise.all([`600 70px ${SANS}`, `400 48px ${SANS}`, `400 30px ${SERIF}`, `700 30px ${SERIF}`, `italic 400 30px ${SERIF}`]
+    // The first frame waits for the faces' fonts, today's jobs and their logos (briefly), so nothing arrives in a
+    // stand-in face or swaps its mark mid-flight.
+    const fonts = document.fonts ? Promise.all([`600 74px ${SANS}`, `500 44px ${SANS}`, `400 112px ${DISPLAY}`, `400 30px ${SERIF}`, `700 30px ${SERIF}`, `italic 400 30px ${SERIF}`]
       .map(f => document.fonts.load(f).catch(() => null))) : Promise.resolve();
     const waitJobs = new Promise(ok => { const t = setInterval(() => { if (jobsIn || frozen) { clearInterval(t); ok(); } }, 60); setTimeout(() => { clearInterval(t); ok(); }, 1600); });
-    Promise.race([Promise.all([fonts, waitJobs]), new Promise(ok => setTimeout(ok, 2400))]).then(() => {
+    const waitLogos = waitJobs.then(() => Promise.race([Promise.all(cards.map(c => logoFor(c.j.domain))), new Promise(ok => setTimeout(ok, 900))]));
+    Promise.race([Promise.all([fonts, waitJobs, waitLogos]), new Promise(ok => setTimeout(ok, 2800))]).then(() => {
       if (frozen) return;
-      cards.forEach(c => { cardCanvas(c.j, { small, out: c.out, score: c.scoreShown, canvas: c.canvas }); c.tex.needsUpdate = true; });
+      cards.forEach(paint);
+      ghosts.forEach(c => { cardCanvas(c.j, { small, canvas: c.texIn.image }); cardCanvas(c.j, { small, out: true, canvas: c.texOut.image }); c.texIn.needsUpdate = c.texOut.needsUpdate = true; });
       drawSheet(focusJob);
       ready = true; introT0 = performance.now(); t0 = introT0;
       opts.onReady?.();
@@ -657,14 +888,26 @@
       setJobs(jobs, focus) { setJobs(jobs, focus); if (ready) { introT0 = introT0 || performance.now(); if (still) frame(performance.now()); } },
       setStory(s) { target = s; if (still && ready) frame(performance.now()); },
       layout() { resize(); if (still && ready) frame(performance.now()); },
+      spinBy(a) { spin += a; if (still && ready) frame(performance.now()); },
+      rects() {
+        const out = [], r = {};
+        for (const c of items()) {
+          if (!c.mesh.visible || c.face.opacity < .3 || !screenRect(c.mesh, r)) continue;
+          out.push({ kind: c.j.ghost ? 'ghost' : 'card', title: c.j.title, company: c.j.company, op: +c.face.opacity.toFixed(2), x0: r.x0, y0: r.y0, x1: r.x1, y1: r.y1 });
+        }
+        if (sheetFaceA.opacity > .3 && screenRect(sheet, r, SHEET_CORNERS)) out.push({ kind: 'sheet', x0: r.x0, y0: r.y0, x1: r.x1, y1: r.y1 });
+        return out;
+      },
       stop() {
         frozen = true; pause(); io.disconnect(); ro.disconnect(); document.removeEventListener('visibilitychange', onVis);
         canvas.removeEventListener('pointerdown', onDown); canvas.removeEventListener('pointerleave', onLeave);
+        links?.removeEventListener('pointerdown', onDown); links?.removeEventListener('pointerout', onLeave);
         removeEventListener('pointermove', onMove); removeEventListener('pointerup', onUp); removeEventListener('pointercancel', onUp);
         removeEventListener('pointerdown', putAway, true); removeEventListener('scroll', putAway);
-        cards.forEach(c => { c.tex.dispose(); c.face.dispose(); c.edge.dispose(); });
+        [...cards, ...ghosts].forEach(dispose);
         sheetTexA.dispose(); sheetTexB.dispose(); streamGeo.dispose(); nodeGeo.dispose(); renderer.dispose();
         hud && (hud.textContent = '');
+        links && (links.textContent = '');
       },
     };
   }

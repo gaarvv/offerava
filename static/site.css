@@ -129,6 +129,11 @@ kbd,.kbd{font:600 12px/1 var(--font);background:var(--s4);color:var(--ink-2);bor
 .lx-stage.is-flat{display:none}
 .lx-hud{position:absolute;inset:0;pointer-events:none;overflow:hidden;transition:opacity .4s ease}
 .lx-stage.is-waiting .lx-canvas,.lx-stage.is-waiting .lx-hud{opacity:0;pointer-events:none}
+/* each card in the orbit is a real link to its posting, laid over the card where it is drawn (orbit.js moves it) */
+.lx-links{position:absolute;inset:0;pointer-events:none;overflow:hidden;contain:layout style}
+.lx-stage.is-waiting .lx-links{visibility:hidden}
+.orbit-link{position:absolute;left:0;top:0;pointer-events:auto;border-radius:10px;touch-action:pan-y;user-select:none;-webkit-user-drag:none;-webkit-tap-highlight-color:transparent}
+.orbit-link:focus-visible{outline:2px solid var(--acc-text);outline-offset:4px}
 .hud{position:absolute;left:0;top:0;white-space:nowrap;opacity:0;font:500 13px/1 var(--font);color:var(--ink-2)}
 .hud-src{padding:7px 12px;border-radius:999px;background:var(--s2);color:var(--ink);translate:-50% -100%}
 .hud-ring{font:400 26px/1 var(--display);color:var(--acc-text);translate:-50% -50%;letter-spacing:-.01em;padding:4px 12px 6px;border-radius:999px;background:var(--ground)}
@@ -186,6 +191,7 @@ html.lx-motion .lx-step.is-on .lx-step-in>:not(h2){opacity:1;transform:none;tran
 .orbit-tip .ot-row{display:flex;flex-wrap:wrap;gap:6px}
 .orbit-tip .ot-score{float:right;font:400 34px/1 var(--display);margin:-2px 0 4px 12px;font-variant-numeric:tabular-nums}
 .orbit-tip .ot-ghost{color:var(--mute);font-size:14px}
+.orbit-tip .ot-go{margin:12px 0 0;font-size:13px;color:var(--mute)}
 
 @media (max-width:560px){.hud{font-size:12px}.hud-src{padding:5px 9px}.hud-ring{font-size:22px}}
 @media (max-width:900px){

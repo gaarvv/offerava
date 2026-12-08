@@ -239,6 +239,60 @@ def test_a_database_outage_keeps_the_home_page_up():
         jobstore.pool_all = real
 
 
+# ----------------------------------------------------------------------------- the landing page's orbit
+def test_the_orbit_links_each_card_to_the_employers_own_posting():
+    """Each card in the landing page's 3D orbit is a link, and the page says it goes to the employer's own site: so the
+    sample carries each posting's address and key, and leaves out the remote-job boards, which link to their copy."""
+    from fastapi.testclient import TestClient
+    from sources import Job
+    today = time.strftime("%Y-%m-%d")
+    text = "Build React and TypeScript features over Python REST APIs and PostgreSQL on AWS. " * 4
+    own = Job("Greenhouse", "o1", "Software Engineer", "Northwind", "New York, NY",
+              "https://boards.greenhouse.io/northwind/jobs/1", text, today)
+    board = Job("RemoteOK", "o2", "Software Engineer", "Southwind", "Remote", "https://remoteok.com/remote-jobs/2", text, today)
+    real = server.jobstore.pool, server.jobstore.pool_all, server.jobstore.left_out
+    server.jobstore.pool = server.jobstore.pool_all = lambda: [own, board]
+    server.jobstore.left_out = lambda: {}
+    try:
+        jobs = TestClient(server.app).get("/api/sample").json()["jobs"]
+    finally:
+        server.jobstore.pool, server.jobstore.pool_all, server.jobstore.left_out = real
+    assert [j["company"] for j in jobs] == ["Northwind"], jobs
+    assert jobs[0]["url"] == own.url and jobs[0]["key"] == own.key and jobs[0]["full"] == "Software Engineer", jobs[0]
+
+
+def test_logos_come_from_the_site_itself_and_a_missing_one_is_a_blank():
+    """The orbit draws logos into WebGL textures, which needs them same-origin. Google answers an unknown site with a
+    16 px globe: that comes back as a 1 px image (a 200 the CDN keeps), so the card shows initials and no page logs a
+    failed request."""
+    from fastapi.testclient import TestClient
+
+    def png(width):
+        return server.PNG_SIGNATURE + b"\x00\x00\x00\x0dIHDR" + width.to_bytes(4, "big") * 2 + b"\x08\x06\x00\x00\x00" + b"\x00" * 40
+
+    asked = []
+
+    def fake_get(url, params=None, timeout=None):
+        asked.append(params["domain"])
+        body = png(16 if params["domain"] == "unknown.test" else 128)
+        return SimpleNamespace(ok=True, content=body, headers={"content-type": "image/png"})
+
+    real = server.requests.get
+    server.requests.get = fake_get
+    try:
+        c = TestClient(server.app)
+        assert c.get("/api/logo?d=not a domain").status_code == 400
+        assert c.get("/api/logo?d=http://x.test/").status_code == 400
+        assert asked == []                                     # nothing is fetched for a bad name
+        good = c.get("/api/logo?d=Stripe.com")
+        assert good.status_code == 200 and good.content == png(128) and "s-maxage" in good.headers["cache-control"]
+        blank = c.get("/api/logo?d=unknown.test")
+        assert blank.status_code == 200 and blank.content == server.NO_LOGO and blank.headers["content-type"] == "image/png"
+        assert asked == ["stripe.com", "unknown.test"]
+    finally:
+        server.requests.get = real
+
+
 if __name__ == "__main__":
     failed = 0
     for name, fn in [(k, v) for k, v in dict(globals()).items() if k.startswith("test_") and callable(v)]:

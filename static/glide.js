@@ -1,6 +1,11 @@
-/* Section-to-section scrolling for the landing page. One turn of a mouse wheel, one swipe of a trackpad or one press of
-   an arrow key (Page Down, Space) glides the page to the next stop, and it settles there: the story's chapters and each
+/* Section-to-section scrolling for the landing page. A push of the mouse wheel, a swipe of a trackpad or a press of an
+   arrow key (Page Down, Space) glides the page to the next stop, and it settles there: the story's chapters and each
    section after them. A section taller than the screen gets stops down through it, so nothing is skipped.
+
+   One push moves one stop: the notches of one turn of the wheel, or a swipe and all of its coasting, never take two.
+   Keep pushing (the wheel still turning, a new swipe, a second turn, a key held down) and the page goes on to the next
+   stop as the glide comes in to land, at the speed it is already moving, so it never stalls between them. A trackpad's
+   coasting dies away, which is how it is told apart from a push. Turning the other way turns back straight away.
 
    Glide.mount({ stops }) starts it and returns { stop(), to(y), toEl(el) }. stops() lists the scroll positions to stop
    at (any order; recomputed on every move, so sections that grow, like an opened question, are taken into account).
@@ -21,14 +26,20 @@
   }
   // moves off with the gesture, then a long, soft landing on the stop
   const ease = bezier(.3, .05, .08, 1);
+  // the speed a glide takes over with, fading out over its first third: leaves at slope 1, ends at 0
+  const carry = u => u * Math.pow(1 - u, 6);
 
   function mount({ stops }) {
     const max = () => Math.max(0, document.documentElement.scrollHeight - innerHeight);
     const busy = () => document.querySelector('dialog[open], .modal:not([hidden]), .nav-sheet:not([hidden])');
     let anim = null, raf = 0, restI = -1;
-    // wheel input: when the last event came, the way the current gesture went (0: none), and what has built up so far
-    const QUIET = 250;
-    let lastT = -Infinity, gestureDir = 0, acc = 0;
+    /* Wheel input, read as pushes. A push starts after a pause, on a change of direction, or when input rises again out
+       of a coast (a new swipe); it runs on through its coast. recent: the latest event sizes; peak: the push's largest;
+       floor: its smallest since that peak; fresh: the push hasn't moved the page yet; acc: what it has added up to. */
+    const PAUSE = 200;
+    const recent = [];
+    let lastT = -Infinity, lastDir = 0, acc = 0, peak = 0, floor = Infinity, fresh = false;
+    const mean = n => { const k = Math.min(n, recent.length); let t = 0; for (let i = recent.length - k; i < recent.length; i++) t += recent[i]; return k ? t / k : 0; };
 
     const list = () => [...new Set(stops().map(y => Math.round(Math.max(0, Math.min(max(), y)))))].sort((a, b) => a - b);
     // a box under the pointer that scrolls on its own, and can still go that way, keeps the wheel
@@ -42,20 +53,28 @@
       }
       return false;
     }
+    // where a glide has the page at a moment: the eased move, plus the speed it took over with, fading out
+    const posAt = (a, now) => {
+      const u = Math.min(1, Math.max(0, (now - a.t0) / a.dur));
+      return a.from + (a.to - a.from) * ease(u) + a.v0 * a.dur * carry(u);
+    };
+    const progress = now => (anim ? (now - anim.t0) / anim.dur : 1);
     function to(y, dur) {
       y = Math.round(Math.max(0, Math.min(max(), y)));
-      const from = scrollY;
+      const from = scrollY, now = performance.now();
+      // taking over from a glide under way: start at the speed the page is moving (a little of it when turning back)
+      let v0 = anim ? (posAt(anim, now) - posAt(anim, now - 16)) / 16 : 0;
+      if (Math.sign(v0) !== Math.sign(y - from)) v0 *= .3;
       cancelAnimationFrame(raf);
       if (Math.abs(y - from) < 2) { anim = null; return; }
       const dist = Math.abs(y - from) / innerHeight;
-      anim = { from, to: y, t0: performance.now(), dur: dur ?? Math.min(1700, 1050 + 280 * Math.min(2.4, dist)), dir: Math.sign(y - from) };
+      anim = { from, to: y, v0, t0: now, dur: dur ?? Math.min(1500, 940 + 230 * Math.min(2.4, dist)), dir: Math.sign(y - from) };
       raf = requestAnimationFrame(step);
     }
     function step(now) {
       if (!anim) return;
-      const k = Math.min(1, (now - anim.t0) / anim.dur);
-      scrollTo(0, anim.from + (anim.to - anim.from) * ease(k));
-      if (k < 1) raf = requestAnimationFrame(step);
+      scrollTo(0, posAt(anim, now));
+      if (now - anim.t0 < anim.dur) raf = requestAnimationFrame(step);
       else {
         const el = anim.el; restI = list().indexOf(anim.to); anim = null;
         // headed for an element whose place moved on the way (fonts, images, a page still drawing): finish the move
@@ -77,22 +96,29 @@
       const dy = e.deltaY * (e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? innerHeight : 1);
       if (Math.abs(e.deltaX) > Math.abs(dy) || scrollsInside(e.target, dy)) return;
       e.preventDefault();
-      const now = e.timeStamp || performance.now(), sign = Math.sign(dy), gap = now - lastT;
-      lastT = now;
-      // A gesture is a run of wheel events with no pause longer than QUIET: a mouse wheel's notches, or a trackpad swipe
-      // and all of its coasting. It moves the page one stop, never two. Anything that arrives while the glide runs, or
-      // while the gesture is still coasting after it lands, only keeps the gesture going; the next stop takes a pause
-      // first. Turning the other way is a new gesture straight away.
-      if (gestureDir) {
-        const reverse = sign && sign !== gestureDir && Math.abs(dy) >= 4;
-        if (!reverse && (anim || gap <= QUIET)) return;
-        gestureDir = 0; acc = 0;
-      }
-      if (gap > QUIET) acc = 0;
+      const dir = Math.sign(dy), size = Math.abs(dy), t = e.timeStamp || performance.now();
+      if (!dir) return;
+      let start = t - lastT > PAUSE || dir !== lastDir;
+      lastT = t; lastDir = dir;
+      if (start) recent.length = 0;
+      recent.push(size); if (recent.length > 12) recent.shift();
+      // rising again out of a coast: a new swipe (a coast only dies away, give or take a pixel)
+      if (!start && recent.length >= 3 && mean(3) > Math.max(floor * 2, floor + 10)) start = true;
+      if (start) { peak = 0; floor = Infinity; acc = 0; fresh = true; }
+      if (size >= peak) peak = floor = size; else floor = Math.min(floor, size);
       acc += dy;
-      if (Math.abs(acc) < 12 || Math.abs(dy) < 4) return;   // a coasting tail's last trickle never starts one
-      gestureDir = Math.sign(acc); acc = 0;
-      go(gestureDir);
+      if (Math.abs(acc) < 12) return;   // a nudge, or a trickle at the end of a coast
+      // Holding up: a wheel turning at a steady rate, or a hand still moving on the trackpad. A coast falls away from
+      // its peak and never holds up, so the push that set a glide off can't carry the page past the next stop.
+      const steady = mean(8) >= peak * .8;
+      if (!fresh && !steady) return;
+      if (anim && anim.dir === dir) {
+        // Going on the same way: a new push once the glide is under way, a steady one as it comes in to land. Either
+        // way the next stop is taken at the speed the page is already moving.
+        if (progress(performance.now()) < (fresh ? .2 : .55)) return;
+      }
+      acc = 0; fresh = false;
+      go(dir);
     }
     function onKey(e) {
       if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || busy()) return;
@@ -106,7 +132,7 @@
       else if (e.key === 'End') { e.preventDefault(); to(max()); return; }
       if (!dir) return;
       e.preventDefault();
-      if (e.repeat && anim) return;   // a held key moves on once each glide has landed, not a stop per repeat
+      if (e.repeat && anim && progress(performance.now()) < .55) return;   // held: on to the next as each glide lands
       go(dir);
     }
     // a hand on the page (a scrollbar drag, a touch) takes over from a glide

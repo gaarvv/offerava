@@ -112,7 +112,8 @@
 
     view.innerHTML = `<div class="lx">
     <section class="lx-story" data-nav="dark" aria-label="What BestFit does">
-      <div class="lx-stage" aria-hidden="true"><canvas class="lx-canvas"></canvas><div class="lx-hud"></div></div>
+      <div class="lx-stage"><canvas class="lx-canvas" aria-hidden="true"></canvas><div class="lx-hud" aria-hidden="true"></div>
+        <div class="lx-links" role="group" aria-label="Today’s openings in the orbit, each a link to its posting"></div></div>
       <div class="lx-steps">
         <header class="lx-step lx-hero" data-step="0" data-stop><div class="lx-step-in">
           <h1 class="lx-display" data-split>Real jobs, ranked against your resume.</h1>
@@ -239,6 +240,7 @@
     /* The story. Each chapter is a full screen; the 3D scene behind them (orbit.js) holds one camera shot per chapter
        and moves between them as the page moves, so it rests when the page rests. s is the reader's place, 0..4. */
     const canvas = view.querySelector('.lx-canvas'), stage = view.querySelector('.lx-stage'), hud = view.querySelector('.lx-hud');
+    const links = view.querySelector('.lx-links');
     const story = view.querySelector('.lx-story'), steps = [...view.querySelectorAll('.lx-step')];
     const words = steps.map(el => el.querySelector('.lx-step-in'));
     let orbit = null, data = null, focus = null, ticking = false, active = -1, heroRoom = 999;
@@ -277,13 +279,15 @@
     addEventListener('resize', onScroll);
     onScroll();
 
-    // A card in the orbit, pointed at or tapped: what it is, in words, beside it.
+    // A card in the orbit, pointed at, tabbed to or tapped: what it is, in words, beside it. (Screen readers get the same
+    // from each card's link, so the box itself stays out of their way.)
     const tip = document.createElement('div');
-    tip.className = 'orbit-tip'; tip.setAttribute('role', 'status'); tip.setAttribute('aria-live', 'polite');
+    tip.className = 'orbit-tip'; tip.setAttribute('aria-hidden', 'true');
     document.body.append(tip);
     let tipFor = null;
     const ago = d => { const n = Math.round((Date.now() - new Date(d)) / 864e5); return !d ? '' : n < 1 ? 'today' : n === 1 ? 'yesterday' : `${n} days ago`; };
     const SPONSOR = { yes: 'Sponsors visas', no: 'No visa sponsorship', citizen: 'Citizens / green card only' };
+    const hostOf = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
     function onPoint(j, x, y) {
       if (!j) { tip.classList.remove('on'); tipFor = null; return; }
       if (j !== tipFor) {
@@ -291,10 +295,11 @@
         const tone = j.score >= 70 ? 'hi' : j.score >= 50 ? 'mid' : 'lo';
         tip.innerHTML = j.ghost
           ? `<b>${esc(j.title)}</b><p class="ot-co">${esc(j.company)}</p><p class="ot-ghost">Left out: you’d never see this one.</p>`
-          : `<span class="ot-score tone-${tone}" aria-label="Score ${j.score} out of 100">${j.score}</span><b>${esc(j.title)}</b>
+          : `<span class="ot-score tone-${tone}">${j.score}</span><b>${esc(j.full || j.title)}</b>
              <p class="ot-co">${esc(j.company)}${j.where ? ' · ' + esc(j.where) : ''}${j.posted ? ' · ' + ago(j.posted) : ''}</p>
              <div class="ot-row">${j.salary ? `<span class="chip">${esc(j.salary)}</span>` : ''}${SPONSOR[j.sponsor] ? `<span class="chip">${SPONSOR[j.sponsor]}</span>` : ''}
-               ${j.after > j.score ? `<span class="chip add">${j.after} after a rewrite</span>` : ''}<span class="chip">via ${esc(j.source || 'Company site')}</span></div>`;
+               ${j.after > j.score ? `<span class="chip add">${j.after} after a rewrite</span>` : ''}<span class="chip">via ${esc(j.source || 'Company site')}</span></div>
+             ${j.url ? `<p class="ot-go">Opens the posting on ${esc(hostOf(j.url))}</p>` : ''}`;
       }
       const w = tip.offsetWidth || 280, h = tip.offsetHeight || 120;
       const left = Math.min(innerWidth - w - 16, Math.max(16, x + 18)), top = y + 18 + h > innerHeight - 12 ? y - h - 14 : y + 18;
@@ -322,8 +327,9 @@
     words.forEach(el => roWords.observe(el));
     const startOrbit = () => {
       if (!canvas.isConnected) return;
-      orbit = window.Orbit?.mount(canvas, { still: reduce, jobs: data?.jobs || [], focus, resume: LX_RESUME, hud, onPoint, area,
+      orbit = window.Orbit?.mount(canvas, { still: reduce, jobs: data?.jobs || [], focus, resume: LX_RESUME, hud, links, onPoint, area,
                                            onReady: () => stage.classList.add('is-ready') }) || null;
+      if (window.OO) window.OO.orbit = orbit;
       stage.classList.toggle('is-flat', !orbit);
       if (orbit) onScroll();
     };
@@ -384,7 +390,7 @@
     });
 
     return () => {
-      orbit?.stop(); orbit = null; glide?.stop(); if (window.OO) window.OO.glide = null;
+      orbit?.stop(); orbit = null; glide?.stop(); if (window.OO) { window.OO.glide = null; window.OO.orbit = null; }
       tip.remove(); window.Stars?.setMask(null); roWords.disconnect();
       removeEventListener('scroll', onScroll); removeEventListener('resize', onScroll);
       seen.disconnect(); navIO.disconnect(); roTex?.disconnect();
