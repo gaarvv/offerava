@@ -11,6 +11,7 @@ Reads the keys from .env.dodo in the project folder (git-ignored), never from th
 Products are matched by name, so running it twice makes nothing twice. A test key and a live key each need their own
 products (Dodo keeps test and live apart): run it again with the live key when the account is approved.
 """
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -21,7 +22,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from payments import PLANS, USD_PLANS  # noqa: E402  (the prices the site shows are the prices made here)
 
-VERCEL = ["vercel", "--global-config", str(Path.home() / ".vercel-bestfit"), "--scope", "garv-shrivastavas-projects"]
+VERCEL = [shutil.which("vercel") or "vercel", "--global-config", str(Path.home() / ".vercel-bestfit"), "--scope", "garv-shrivastavas-projects"]
 DESCRIPTION = "BestFit Pro for {days} days, paid once: up to 25 tailored resumes a day, referral notes and cold emails, " \
               "and an email when a strong new match posts. Doesn't renew."
 
