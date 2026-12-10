@@ -77,7 +77,8 @@ def _use_mongo(n):
     if uri:
         from pymongo import MongoClient
         client = MongoClient(uri)
-        client.drop_database(f"bestfit_test_{n}")
+        for c in client[f"bestfit_test_{n}"].list_collection_names():  # Atlas app users may not drop a database
+            client[f"bestfit_test_{n}"].drop_collection(c)
     else:
         client = mongomock.MongoClient()
     sqlmongo._indexed.clear()

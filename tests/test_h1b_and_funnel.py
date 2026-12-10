@@ -21,7 +21,8 @@ if os.environ.get("TEST_DB") == "mongo":  # the same tests over the MongoDB laye
     if os.environ.get("MONGODB_TEST_URI"):
         from pymongo import MongoClient  # noqa: E402
         _mc = MongoClient(os.environ["MONGODB_TEST_URI"])
-        _mc.drop_database("bestfit_test_funnel")
+        for _c in _mc["bestfit_test_funnel"].list_collection_names():  # Atlas app users may not drop a database
+            _mc["bestfit_test_funnel"].drop_collection(_c)
     else:
         _mc = mongomock.MongoClient()
     db.use_mongo(_mc, "bestfit_test_funnel")
