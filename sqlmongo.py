@@ -26,6 +26,7 @@ import functools
 import hashlib
 import re
 import threading
+import time
 from datetime import datetime, timedelta, timezone
 
 import sqlglot
@@ -33,6 +34,9 @@ from sqlglot import exp
 
 _IST = timezone(timedelta(hours=5, minutes=30))
 SCHEMA_VERSION = "1"  # bump when the indexes below change, so the next start builds them
+BULK_BYTES = 4_000_000  # one bulk upsert's size; Atlas's free tier dropped a 1,000-job batch
+BULK_OPS = 200
+_sleep = time.sleep  # tests replace it
 
 
 class IntegrityError(Exception):
@@ -930,15 +934,38 @@ class MongoConn:
         return Cursor(out_rows, rowcount=len(docs), lastrowid=docs[-1][0].get(t.autoinc) if t.autoinc and docs else None)
 
     def _bulk(self, coll, ops) -> int:
-        """Upserts in batches of 1,000 (one round trip each); returns how many rows were new."""
+        """Upserts in batches (one round trip each); returns how many rows were new. A batch stops at BULK_BYTES or
+        BULK_OPS: a job's text appears several times in its update, and Atlas's free tier closed the connection on a
+        1,000-job batch. A batch whose connection drops is sent again (the same upserts give the same rows), unless
+        it's inside a transaction, which has to be retried whole."""
         kw, new = self._kw(), 0
         if type(self.client).__module__.startswith("mongomock"):  # its bulk_write lags pymongo's UpdateOne
             for f, u in ops:
                 new += coll.update_one(f, u, upsert=True, **kw).upserted_id is not None
             return new
-        for i in range(0, len(ops), 1000):
-            res = coll.bulk_write([_UpdateOne(f, u, upsert=True) for f, u in ops[i:i + 1000]], ordered=False, **kw)
-            new += res.upserted_count
+        import bson
+        from pymongo.errors import AutoReconnect
+        batch, size = [], 0
+
+        def send():
+            for attempt in range(3):
+                try:
+                    return coll.bulk_write([_UpdateOne(f, u, upsert=True) for f, u in batch], ordered=False,
+                                           **kw).upserted_count
+                except AutoReconnect:
+                    if self._session is not None or attempt == 2:
+                        raise
+                    _sleep(2 + 4 * attempt)
+
+        for f, u in ops:
+            n = len(bson.encode({"q": f, "u": {"p": u}}))
+            if batch and (size + n > BULK_BYTES or len(batch) >= BULK_OPS):
+                new += send()
+                batch, size = [], 0
+            batch.append((f, u))
+            size += n
+        if batch:
+            new += send()
         return new
 
     def _upsert_pipeline(self, t: Table, d: dict, sets, args):

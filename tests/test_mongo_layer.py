@@ -300,6 +300,43 @@ def test_the_job_refresh_upsert_keeps_saved_text_and_fills_new_rows():
     assert row["description"] == "text 3" and row["min_years"] == 3 and row["first_seen"] == 1.0 and row["title"] == "T3b", row
 
 
+def test_big_upserts_go_in_small_batches_and_a_dropped_connection_is_retried():
+    """Atlas's free tier closed the connection on a 1,000-job batch (each job's text sits in its update several times)."""
+    from pymongo.errors import AutoReconnect
+
+    class Res:
+        def __init__(self, n):
+            self.upserted_count = n
+
+    class Coll:
+        def __init__(self):
+            self.batches, self.fail_once = [], True
+
+        def bulk_write(self, reqs, ordered=True, **kw):
+            if self.fail_once:
+                self.fail_once = False
+                raise AutoReconnect("connection closed")
+            self.batches.append(len(reqs))
+            return Res(len(reqs))
+
+    conn = sqlmongo.MongoConn.__new__(sqlmongo.MongoConn)
+    conn.client, conn._session = object(), None          # not mongomock: the real batching path
+    slept, real_sleep = [], sqlmongo._sleep
+    sqlmongo._sleep = slept.append
+    try:
+        coll = Coll()
+        text = "x" * 50_000
+        ops = [({"key": f"k{i}"}, [{"$set": {"description": text, "n": i}}]) for i in range(450)]
+        assert conn._bulk(coll, ops) == 450
+    finally:
+        sqlmongo._sleep = real_sleep
+    assert sum(coll.batches) == 450 and max(coll.batches) * 50_000 <= sqlmongo.BULK_BYTES + 50_000, coll.batches
+    assert slept == [2], slept
+    small = Coll(); small.fail_once = False
+    conn._bulk(small, [({"key": f"k{i}"}, [{"$set": {"n": i}}]) for i in range(450)])
+    assert small.batches == [200, 200, 50], small.batches
+
+
 if __name__ == "__main__":
     fails = 0
     for name, fn in list(globals().items()):
