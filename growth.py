@@ -99,8 +99,8 @@ def jobs_for(slug: str, limit: int = 60) -> list[Job]:
     return out[:limit]
 
 
-OG_DESC = ("BestFit reads US employers' own career pages every day, scores every opening against your resume, and "
-           "rewrites your resume for the jobs you pick. No ghost jobs, nothing invented, nothing that renews.")
+OG_DESC = ("For international students on F-1 and OPT: US tech jobs from employers' own career pages, each with the "
+           "company's USCIS H-1B record. Postings that won't sponsor are marked, and you get a resume written for the job.")
 
 
 def og_tags(title: str, desc: str, url: str) -> str:

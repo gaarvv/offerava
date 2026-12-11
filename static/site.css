@@ -232,7 +232,7 @@ kbd,.kbd{font:600 12px/1 var(--font);background:var(--s4);color:var(--ink-2);bor
 .lx-ctas{display:flex;flex-wrap:wrap;align-items:center;gap:22px;margin:8px 0 22px}
 .lx-textlink{color:#fff;font-weight:600;text-decoration:none;padding:12px 2px;border-bottom:1px solid rgba(255,255,255,.35);transition:border-color .2s ease}
 .lx-textlink:hover{border-bottom-color:#fff}
-.lx-note,.lx-step .lx-stat{font-size:15px;line-height:1.55;color:var(--night-mute);margin:0}
+.lx-note,.lx-step .lx-stat{font-size:15px;line-height:1.55;color:var(--night-mute);margin:0;text-wrap:balance}
 .lx-note b,.lx-stat b{color:#fff;font-weight:600;font-variant-numeric:tabular-nums}
 
 /* the chapters */

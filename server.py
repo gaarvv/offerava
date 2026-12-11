@@ -2557,7 +2557,23 @@ def sample(response: Response):
     every = jobstore.pool_all()
     day = time.time() - 86400
     new_today = sum(1 for j in every if (j.extra.get("first_seen") or 0) > day)
+    # Open jobs whose employer had new H-1B petitions approved in the latest fiscal year USCIS has published, leaving out
+    # postings that themselves say no sponsorship (or citizens only): the home page's count for F-1 / OPT students.
+    rec: dict[str, dict | None] = {}
+    sponsor_cos: set[str] = set()
+    sponsor_jobs = closed = 0
+    for j in every:
+        if j.extra.get("sponsor") in ("no", "citizen"):
+            closed += 1
+            continue
+        if j.company not in rec:
+            rec[j.company] = h1b.record(j.company)
+        r = rec[j.company] if h1b.trusted(j) else None
+        if r and r["fy"] == h1b.LATEST_FY and r["new"]:
+            sponsor_jobs += 1
+            sponsor_cos.add(j.company)
     return {"jobs": out, "resume": "sample", "stats": {
+        "h1b_jobs": sponsor_jobs, "h1b_companies": len(sponsor_cos), "no_sponsor": closed, "h1b_fy": h1b.LATEST_FY,
         "jobs": len(every), "companies": len({j.company for j in every}),
         # On a pool's first day everything is "new"; the number only means something once there's a yesterday.
         "new_today": new_today if new_today < len(every) * .5 else None,
@@ -2616,7 +2632,7 @@ def _versioned(page: str) -> str:
 _INDEX = _versioned((HERE / "static" / "index.html").read_text(encoding="utf-8")
                     .replace("<!--ANALYTICS-->", _analytics_snippet())
                     .replace("<!--OG-->", f'<link rel="canonical" href="{growth.SITE_URL}/">'
-                             + growth.og_tags("BestFit · Real jobs, ranked against your resume", growth.OG_DESC,
+                             + growth.og_tags("BestFit · Tech jobs where H-1Bs get approved, for F-1 and OPT students", growth.OG_DESC,
                                               growth.SITE_URL + "/")))
 
 

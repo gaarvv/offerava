@@ -4,7 +4,7 @@
    it fits. The opening screen and the four chapters after it share one pinned 3D scene (orbit.js) with a camera shot
    per chapter; the page glides from chapter to chapter and stops on each (glide.js, mouse and trackpad; touch screens
    snap). After the story, each section is a claim with its proof, one screen each:
-     story   real jobs, ranked against your resume: straight from the company, ghosts left out, orbit by fit, rewrite
+     story   for F-1 / OPT students: H-1B records, straight from the company, no-sponsor postings marked, orbit by fit, rewrite
      fine    the posting's own words: years, sponsorship, pay, work style
      score   the score shows its work (today's job a rewrite lifts most, for the sample resume, from the live pool)
      resume  one page, nothing made up (the LaTeX page the writer produces)
@@ -57,6 +57,8 @@
   const PRO = ['Up to 25 tailored resumes a day', 'A referral note and cold email with each', 'Email when a strong new match posts', 'Everything in Free'];
 
   const FAQ = [
+    ['Who is BestFit for?', 'International students in the US on F-1, OPT or STEM OPT who want a tech job at a company that sponsors H-1Bs. Anyone can use it, and every filter works for everyone; the sponsorship ones are what we built it around.'],
+    ['Does a company’s H-1B record mean it will sponsor me?', 'No. It means USCIS approved new H-1B petitions for that company in that year, so it has done it before. Companies sponsor some roles and not others. Read the posting, ask the recruiter early, and for anything about your own status, talk to your school’s international student office or an immigration attorney. We don’t give immigration advice.'],
     ['Where do the jobs come from?', 'From employers’ own career sites: the job boards companies run on Greenhouse, Lever, Ashby and Workday, plus the career sites of Amazon, Google, Microsoft, Apple and others. We read them every day. Every listing links to the employer’s own posting, and you apply there.'],
     ['What counts as a ghost job, and how do you leave them out?', 'A posting that stays up with no real hiring behind it. We can’t see inside a company, so we leave out what the signs point to: postings older than 90 days, recruiters’ test listings, and copies of the same job. When a job comes down on the employer’s site, it comes down here.'],
     ['How is the score worked out?', 'It’s how well your resume reads to that one posting, out of 100: the skills it asks for that your resume shows (55), its job title on your resume (15), the experience it asks for against yours (20), and the basics every resume needs (10). Every job shows its parts.'],
@@ -116,8 +118,8 @@
         <div class="lx-links" role="group" aria-label="Today’s openings in the orbit, each a link to its posting"></div></div>
       <div class="lx-steps">
         <header class="lx-step lx-hero" data-step="0" data-stop><div class="lx-step-in">
-          <h1 class="lx-display" data-split>Real jobs, ranked against your resume.</h1>
-          <p class="lx-lead">We read US employers’ own career pages every day, score every opening against your resume, and rewrite your resume for the ones you pick.</p>
+          <h1 class="lx-display" data-split>On OPT? Apply where H-1Bs get approved.</h1>
+          <p class="lx-lead">Every US tech opening shows how many new H-1Bs USCIS approved for its company. Postings that say they won’t sponsor are marked, and every job is scored against your resume.</p>
           <div class="lx-ctas"><a class="btn primary lg" href="${esc(cta[0])}" data-cta>${esc(cta[1])}</a><a class="lx-textlink" href="/#how">How it works</a></div>
           <p class="lx-note" data-live="hero">Free to search. No account needed.</p>
         </div></header>
@@ -127,9 +129,9 @@
           <p class="lx-stat" data-live="sources" hidden></p>
         </div></article>
         <article class="lx-step" data-step="2" data-stop><div class="lx-step-in">
-          <h2 data-split>Ghost jobs don’t make it in.</h2>
-          <p>Postings older than 90 days, recruiters’ test listings and copies of the same job never reach you. Studies of US listings put roughly <a href="https://www.forbes.com/sites/rachelwells/2026/04/09/1-in-7-job-postings-are-ghost-jobs-new-study-reveals-here-are-3-steps-to-avoid-fake-job-ads/" target="_blank" rel="noopener">1 in 7 postings</a> in that category.</p>
-          <p class="lx-stat" data-live="ghosts" hidden></p>
+          <h2 data-split>Skip the jobs that won’t sponsor you.</h2>
+          <p>When a posting says it can’t sponsor a visa, or wants citizens or green card holders only, it’s marked, and one filter hides them all. Postings older than 90 days and recruiters’ test listings never reach you.</p>
+          <p class="lx-stat" data-live="closed" hidden></p>
         </div></article>
         <article class="lx-step" data-step="3" data-stop><div class="lx-step-in">
           <h2 data-split>The closer it orbits, the better you fit.</h2>
@@ -148,7 +150,8 @@
     <section class="lx-sec lx-fine" data-nav="light" data-stop><div class="lx-wrap lx-split">
       <div class="lx-copy">
         <h2 data-split>We read the fine print, so the filters work.</h2>
-        <p class="lx-fade">Years of experience, visa sponsorship, pay and work style come from each posting’s own words. When a posting doesn’t say, you see “not stated” instead of a guess, and for visas, how many new H-1Bs USCIS approved for the company${cfg?.h1b_fy ? ` in fiscal ${cfg.h1b_fy}` : ''}, labelled as its history.</p>
+        <p class="lx-fade">Visa sponsorship, years of experience, pay and work style come from each posting’s own words. Most postings say nothing about visas, so beside them you see how many new H-1Bs USCIS approved for the company${cfg?.h1b_fy ? ` in fiscal ${cfg.h1b_fy}` : ''}. That’s its history, not a promise for one job.</p>
+        <p class="lx-proof lx-fade" data-live="sponsors" hidden></p>
         <p class="lx-proof lx-fade" data-live="pay" hidden></p>
       </div>
       <figure class="lx-posting lx-zoom" aria-label="A sample posting, with the four facts read from it">
@@ -211,8 +214,8 @@
     </div></section>
 
     <section class="lx-close" data-nav="dark" data-stop><div class="lx-wrap">
-      <h2 data-split>Your next application, written for the job.</h2>
-      <p class="lx-fade">Upload your resume and see today’s openings scored against it. Free, and no account needed until you want a resume written.</p>
+      <h2 data-split>Spend your OPT days where H-1Bs get approved.</h2>
+      <p class="lx-fade">Upload your resume and see today’s openings scored against it, each with its company’s H-1B record. Free, and no account needed until you want a resume written.</p>
       <a class="btn primary lg lx-fade" href="${esc(cta[0])}" data-cta>${esc(cta[1])}</a>
     </div></section>
     </div>`;
@@ -387,9 +390,11 @@
       orbit?.setJobs(jobs, focus);
       const st = d.stats || {}, lo = st.left_out || {};
       const set = (k, html) => { const el = view.querySelector(`[data-live="${k}"]`); if (el && html) { el.innerHTML = html; el.hidden = false; } };
-      if (st.jobs) set('hero', `<b>${fmt(st.jobs)}</b> open US tech jobs at <b>${fmt(st.companies)}</b> companies, checked today. Free to search.`);
+      if (st.h1b_jobs) set('hero', `<b>${fmt(st.h1b_jobs)}</b> open US tech jobs at <b>${fmt(st.h1b_companies)}</b> companies with new H-1Bs approved in fiscal ${st.h1b_fy}, checked today. Free to search.`);
+      else if (st.jobs) set('hero', `<b>${fmt(st.jobs)}</b> open US tech jobs at <b>${fmt(st.companies)}</b> companies, checked today. Free to search.`);
       if (st.jobs) set('sources', `Right now: <b>${fmt(st.jobs)}</b> open jobs from <b>${fmt(st.companies)}</b> employers${st.new_today ? `, <b>${fmt(st.new_today)}</b> of them new today` : ''}.`);
-      if (lo.read && (lo.old || lo.fake)) set('ghosts', `Today we read <b>${fmt(lo.read)}</b> US tech postings and left out <b>${fmt(lo.old)}</b> older than 90 days${lo.fake ? ` and <b>${fmt(lo.fake)}</b> test listings` : ''}.`);
+      if (st.no_sponsor) set('closed', `Today <b>${fmt(st.no_sponsor)}</b> postings said no sponsorship or citizens only${lo.old ? `, and we left out <b>${fmt(lo.old)}</b> older than 90 days` : ''}.`);
+      if (st.h1b_companies) set('sponsors', `<b>${fmt(st.h1b_companies)}</b> of today’s <b>${fmt(st.companies)}</b> employers had new H-1Bs approved in fiscal ${st.h1b_fy}.`);
       if (focus && focus.after > focus.score) set('rewrite', `Today, for the sample resume: <b>${esc(focus.title)}</b> at ${esc(focus.company)} goes from <b>${focus.score} to ${focus.after}</b> with a rewrite.`);
       if (st.with_pay && st.jobs) set('pay', `<b>${Math.round(st.with_pay / st.jobs * 100)}%</b> of today’s jobs state their pay, so you can filter on it.`);
       const card = view.querySelector('[data-live="score"]');
