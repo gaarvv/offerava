@@ -121,6 +121,45 @@ def test_the_landing_pages_sample_resume_reads_as_before():
     assert (b["name"], b["links"]) == ("Maya Chen", "github.com/mayachen-sample · linkedin.com/in/mayachen-sample")
 
 
+SAMPLE = """Maya Chen
+Software Engineer · React, TypeScript, Python, PostgreSQL, AWS
+maya.chen@example.com | (555) 010-0144 | New York, NY | github.com/mayachen-sample
+
+EDUCATION
+University of Michigan, Ann Arbor. B.S. in Computer Science, minor in Statistics. Aug 2022 - May 2026. GPA 3.7/4.0
+
+EXPERIENCE
+Software Engineering Intern, Ledgerline (payments platform for 9,000 small businesses), New York, NY. May 2025 - Aug 2025
+- Built a payment-disputes dashboard in React and TypeScript that cut a support agent's review from 6 minutes to 50 seconds
+
+Research Assistant, Michigan HCI Lab, Ann Arbor, MI. Jan 2025 - Apr 2025
+- Cleaned and analyzed 40,000 survey responses in Python (pandas) and SQL; findings went into a CHI late-breaking paper
+"""
+
+
+def test_places_stay_as_written_and_numbers_keep_their_commas():
+    """The trailer's sample resume (2026-12-11): "Ann Arbor, MI" came back as "Detroit" (the metro it's in), the
+    company was cut at the comma in "9,000", and the campus became part of the degree."""
+    r = resumeai.rule_read(SAMPLE)
+    assert r["basics"]["location"] == "New York, NY"
+    (ledger, lab), (edu,) = r["experience"], r["education"]
+    assert (ledger["company"], ledger["role"], ledger["location"]) == (
+        "Ledgerline (payments platform for 9,000 small businesses)", "Software Engineering Intern", "New York, NY")
+    assert (lab["company"], lab["location"]) == ("Michigan HCI Lab", "Ann Arbor, MI")
+    assert (edu["school"], edu["degree"], edu["score"]) == (
+        "University of Michigan, Ann Arbor", "B.S. in Computer Science, minor in Statistics", "GPA 3.7/4.0")
+
+
+def test_a_company_and_its_place_are_told_apart():
+    cases = {"Ramp New York, NY  Jun 2024 - Aug 2024\nSoftware Engineer Intern": ("Ramp", "New York, NY"),
+             "Acme Corp, Seattle, Washington   2023 - 2024\nData Analyst": ("Acme Corp", "Seattle, Washington"),
+             "Google | Software Engineer Intern | Mountain View, CA   May 2025 - Aug 2025": ("Google", "Mountain View, CA")}
+    for head, want in cases.items():
+        r = resumeai.rule_read(f"Jane Doe\njane@x.com\n\nEXPERIENCE\n{head}\n- Built a service used by every team in the company each day")
+        (e,) = r["experience"]
+        assert (e["company"], e["location"]) == want, (head, e)
+
+
 if __name__ == "__main__":
     failed = 0
     for name, fn in [(k, v) for k, v in dict(globals()).items() if k.startswith("test_") and callable(v)]:

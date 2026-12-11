@@ -2103,7 +2103,7 @@ def health():
 
 
 # Where people write to us. One setting, so moving to an address on our own domain is an environment change.
-SUPPORT_EMAIL = os.environ.get("SUPPORT_EMAIL", "offerorbit.support@gmail.com")
+SUPPORT_EMAIL = os.environ.get("SUPPORT_EMAIL", "support@offerava.com")
 
 
 @app.get("/legal", response_class=HTMLResponse)
@@ -2111,7 +2111,7 @@ def legal():
     page = (HERE / "static" / "legal.html").read_text(encoding="utf-8")
     page = (page.replace("<!--BAR-->", growth.bar()).replace("<!--CLOSE-->", growth.close())
             .replace("/*BAR_CSS*/", growth.FONTS + growth.BAR_CSS))
-    return HTMLResponse(page.replace("offerorbit.support@gmail.com", html.escape(SUPPORT_EMAIL)), headers=SHARED_CACHE)
+    return HTMLResponse(page.replace("support@offerava.com", html.escape(SUPPORT_EMAIL)), headers=SHARED_CACHE)
 
 
 # The addresses people type, and payment providers' reviews ask for, each lead to their part of /legal.

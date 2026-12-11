@@ -831,6 +831,45 @@ def _months(a: str, b: str) -> int | None:
     return (x, y + 1) if x and y and y >= x else None  # inclusive: July to October is four months
 
 
+import region  # noqa: E402
+
+_STATE_CODE_PLACE = re.compile(r"\b([A-Z][A-Za-z.'-]*(?:\s+[A-Z][A-Za-z.'-]*){0,3}),\s*(" + "|".join(region.STATES) + r")\b")
+_STATE_NAME_PLACE = re.compile(r"\b([A-Z][A-Za-z.'-]*(?:\s+[A-Z][A-Za-z.'-]*){0,3}),\s*("
+                               + "|".join(sorted(region.STATES.values(), key=len, reverse=True)) + r")\b")
+
+
+def _place_of(text: str) -> str:
+    """The place a resume line names, exactly as written: "Ann Arbor, MI", "Austin, Texas", "Palo Alto". Never the
+    metro it belongs to (livesearch.city_of turns Ann Arbor into "Detroit", which is right for job search and wrong on
+    someone's resume)."""
+    for rx in (_STATE_CODE_PLACE, _STATE_NAME_PLACE):
+        if m := rx.search(text or ""):
+            city = m.group(1)
+            for mrx in region._METRO_RX.values():  # "Ramp New York, NY": the city starts at the known city's name
+                if k := mrx.search(city.lower()):
+                    city = city[k.start():]
+                    break
+            return f"{city}, {m.group(2)}"
+    low = (text or "").lower()
+    for rx in region._METRO_RX.values():  # a known city with no state after it: its own words, as written
+        if m := rx.search(low):
+            return text[m.start():m.end()]
+    return "Remote" if re.search(r"\bremote\b", text or "", re.I) else ""
+
+
+def _split_commas(s: str) -> list[str]:
+    """Split at commas, but not inside brackets ("for 9,000 small businesses)") or within a number ("9,000")."""
+    out, depth, cur = [], 0, ""
+    for i, ch in enumerate(s):
+        depth += (ch in "([") - (ch in ")]")
+        if ch == "," and depth <= 0 and not (i and s[i - 1].isdigit() and s[i + 1: i + 4].isdigit()):
+            out.append(cur)
+            cur = ""
+        else:
+            cur += ch
+    return [p.strip() for p in out + [cur] if p.strip()]
+
+
 def rule_read(text: str) -> dict:
     """A best-effort read of a resume's text into the builder's sections. Claude does this far better; this is
     what runs without an API key, so nothing is lost when the resume is rewritten from it."""
@@ -873,7 +912,7 @@ def rule_read(text: str) -> dict:
     links = " · ".join(links)
     name = next((l.strip() for l in head if re.search(r"[A-Za-z]", l) and not EMAIL.search(l) and not re.search(r"\d{3}|http|\.com|linkedin|github|\|", l, re.I)), "")
     name = _fix_name(name, handles)
-    loc = next((c for l in head for c in livesearch.city_of(l)), "")
+    loc = next((p for l in head if (p := _place_of(l))), "")
     headline = next((l.strip() for l in head[1:4] if l.strip() != name and not EMAIL.search(l) and not PHONE.search(l)
                      and _ROLE_WORDS.search(l) and len(l) < 90), "")
     is_bullet = lambda l: bool(_MARK.match(l)) and not l.lstrip().startswith("**")
@@ -920,7 +959,7 @@ def rule_read(text: str) -> dict:
         parts = [p.strip(" ,|–-") for h in heads for p in re.split(r"\s+[-–—|]\s+|\s*\|\s*", h)]
         parts = [p for p in parts if p]
         if len(parts) == 1 and parts[0].count(",") >= 1:  # "Frontend Developer Intern, Zeta Labs, Pune"
-            parts = [p.strip() for p in parts[0].split(",") if p.strip()]
+            parts = _split_commas(parts[0])
         role = next((p for p in parts if _ROLE_WORDS.search(p)), "")
         city = next((c for p in parts for c in livesearch.city_of(p)), "")
         # "Infosys Ltd, Bengaluru": the company, with its city after a comma
@@ -935,7 +974,10 @@ def rule_read(text: str) -> dict:
             role, company = others[0], others[1] if len(others) > 1 else ""
         end = e["end"].title() if e["end"].isalpha() else e["end"]
         if role or company:
-            exp_out.append({"company": company, "role": role, "start": e["start"], "end": end, "location": city,
+            place = _place_of(" | ".join(heads)) or city
+            if place and company.lower().endswith(place.lower()) and len(company) > len(place):  # "Acme, Seattle, Washington"
+                company = company[: -len(place)].strip(" ,|–-")
+            exp_out.append({"company": company, "role": role, "start": e["start"], "end": end, "location": place,
                             "bullets": e["bullets"]})
 
     # Projects: an entry starts at each plain line; "Name - What it isReact, FastAPI | GitHub" is split into the
@@ -973,8 +1015,17 @@ def rule_read(text: str) -> dict:
         sc = _SCORE.search(s)
         rest = _SCORE.sub("", DATE_RANGE.sub("", s))
         rest = re.sub(r"\b(?:19|20)\d{2}\b", "", rest).strip(" |,–-()")
-        parts = [p.strip(" ,|–-()") for p in re.split(r"\s+[-–—|]\s+|\s*\|\s*|,\s+(?=[A-Z])", rest) if p.strip(" ,|–-()")]
+        rest = re.sub(r"\.(?:\s*\.)+", ".", rest)  # the empty sentences the dates and grade left: "Statistics. ."
+        # "University of Michigan, Ann Arbor. B.S. in ...": a sentence break ends a part, but not an initial's ("B.S.")
+        parts = [p.strip(" ,|–-()") for p in re.split(r"\s+[-–—|]\s+|\s*\|\s*|,\s+(?=[A-Z])|(?<=[a-z]{2})\.\s+(?=[A-Z])", rest)
+                 if p.strip(" ,|–-()")]
+        parts = [re.sub(r"(?<=[a-z]{2})\.$", "", p) for p in parts]  # a sentence's full stop, not an initial's
         school = next((p for p in parts if _SCHOOL.search(p)), "")
+        if school and parts.index(school) + 1 < len(parts):  # "University of Michigan, Ann Arbor": the campus stays
+            after = parts[parts.index(school) + 1]
+            if not _DEGREE.search(after) and (livesearch.city_of(after) or _place_of(after)):
+                parts.remove(after)
+                parts[parts.index(school)] = school = f"{school}, {after}"
         degree = next((p for p in parts if _DEGREE.search(p) and p != school), "")
         if not school and degree and parts.index(degree):  # "VIT Vellore, B.Tech ECE": the school leads the degree
             school = parts[0]

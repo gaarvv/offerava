@@ -698,3 +698,20 @@ dl.keys dt{margin:0}dl.keys dd{margin:0;color:var(--ink-2)}
 /* ------------------------------------------------------------ small screens with little on them */
 .res-next{font:400 32px/1.1 var(--display);letter-spacing:-.01em;color:var(--ink);margin:64px 0 14px}
 .nf{min-height:min(62vh,620px);padding-top:clamp(48px,10vh,120px)}
+
+/* ------------------------------------------------------------ phones: the main flow (checked at 390 px, 2026-12-11) */
+@media (max-width:760px){
+  /* the job sheet: one tracker control. Signed in, the status menu already does Save and I applied, so those two
+     buttons go and the menu sits beside Compare: the score and AI resume tabs start higher on the first screen */
+  .jd-actions.signed [data-act=save],.jd-actions.signed [data-act=applied]{display:none}
+  .jd-actions.signed .status-sel{flex:1 1 0;min-width:0}
+  .jd-actions.signed [data-act=compare]{flex:0 0 auto}
+  /* the tracker: its stages one under another, so every tracked job shows without swiping; an empty stage is a heading */
+  .board{grid-template-columns:minmax(0,1fr);overflow-x:visible;scroll-snap-type:none}
+  .col{min-height:0}
+  .col .col-empty{display:none}
+  .col:not(:has(.tcard)){padding-block:10px}
+  .col:not(:has(.tcard)) h3{margin-bottom:0}
+  /* the companies page: its category chips run to the screen's edges, like the job filters */
+  .co-cats{margin-inline:-20px;padding-inline:20px;scroll-padding-inline:20px}
+}

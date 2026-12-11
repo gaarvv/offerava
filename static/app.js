@@ -4,7 +4,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 // where people write to us: the server's SUPPORT_EMAIL setting
-const support = () => state.config?.support || 'offerorbit.support@gmail.com';
+const support = () => state.config?.support || 'support@offerava.com';
 const supportLink = () => `<a href="mailto:${esc(support())}">${esc(support())}</a>`;
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const fine = matchMedia('(pointer: fine)').matches;
@@ -581,7 +581,7 @@ function stepResume(p, cfg, shell) {
     view.innerHTML = shell(`<h1>Upload your resume</h1>
       <p class="sub">PDF, Word or text, up to 4&nbsp;MB. We read it for your skills, your experience and the roles you fit, then search for jobs.</p>
       <div class="drop flow-drop" id="drop">
-        <p class="drop-big">Drop your resume here</p>
+        ${matchMedia('(pointer: coarse)').matches ? '' : '<p class="drop-big">Drop your resume here</p>'}
         <label class="btn primary lg">Choose a file<input type="file" accept=".pdf,.docx,.txt" hidden id="file"></label>
         <p class="hint" id="upState" aria-live="polite">No account needed to search. Your resume is only used to find and score jobs for you.</p>
       </div>
@@ -1235,7 +1235,7 @@ function jobPanelHTML(j, tab, ctx) {
     <div class="jd-head">${logoHTML(j.company, true, j.domain)}<div style="min-width:0"><h2>${esc(j.title)}</h2><div class="co">${esc(j.company)}</div></div></div>
     <div class="jd-meta">${j.location ? `<span>${esc(j.location)}</span>` : ''}<span>${esc(WORK_SHORT[j.work] || 'On-site')}</span>${j.posted ? `<span>Posted ${ago(j.posted)}</span>` : j.seen ? `<span title="This site doesn’t show a posting date">Found ${ago(j.seen)}</span>` : ''}<span class="${j.exp_ok ? '' : 'm-bad'}">${esc(j.min_years == null ? 'Experience not stated' : j.min_years === 0 ? 'New grads OK' : `${j.min_years}+ years`)}</span>${j.salary ? `<span>${esc(lpa(j.salary))}</span>` : ''}${SPONSOR_SHORT[j.sponsor] ? `<span class="${j.sponsor === 'yes' ? 'm-ok' : 'm-bad'}" title="From the posting’s own words">${SPONSOR_SHORT[j.sponsor]}</span>` : ''}${j.h1b?.new > 0 && !refuses(j) ? `<span title="${esc(h1bTitle(j.h1b, j.company))}">${h1bShort(j.h1b)}</span>` : ''}<span>via ${esc(j.source)}</span></div>
     ${j.exp_ok ? '' : `<div class="warn">This posting asks for <b>${j.min_years}+ years</b> of experience, more than the ${esc(expShort(state.results?.prefs?.yoe ?? 0).toLowerCase())} you told us. You can still apply, but expect it to be filtered.</div>`}
-    <div class="jd-actions">
+    <div class="jd-actions${ctx.me ? ' signed' : ''}">
       <a class="btn primary" href="${esc(j.url)}" target="_blank" rel="noopener">Apply on ${esc(j.source === 'Company site' ? 'the company site' : j.source)} ↗</a>
       ${!j.status || j.status === 'saved' ? `<button class="btn" data-act="save" aria-pressed="${j.status === 'saved'}" title="S">${j.status === 'saved' ? 'Saved' : 'Save'}</button>` : ''}
       <button class="btn" data-act="compare" aria-pressed="${!!ctx.comparing}" title="C">${ctx.comparing ? 'In compare' : 'Compare'}</button>
