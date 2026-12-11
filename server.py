@@ -1001,6 +1001,17 @@ def results(request: Request):
     return _results(a, key, p)
 
 
+CHECK_TOP = int(os.environ.get("CHECK_OPEN_TOP", "30"))
+
+
+def _without_closed(rows: list[dict], jobs: dict) -> list[dict]:
+    """Rows in ranked order, less the ones whose board says the posting has closed. Only the top of the list (and the
+    top of what fits the person's experience) is asked about: that's what people open and apply to first."""
+    top = rows[:CHECK_TOP] + [r for r in rows if r.get("exp_ok")][:CHECK_TOP // 2]
+    gone = jobstore.check_open([jobs[r["key"]] for r in top if r["key"] in jobs])
+    return [r for r in rows if r["key"] not in gone] if gone else rows
+
+
 def _results(a: Actor, key: str, p: dict) -> dict:
     row = conn().execute("SELECT created, sources, jobs FROM searches WHERE key=?", (key,)).fetchone()
     if not row:
@@ -1009,6 +1020,8 @@ def _results(a: Actor, key: str, p: dict) -> dict:
     found: dict[str, object] = {}
     saved = [j for j in map(livesearch.unpack, json.loads(row["jobs"] or "[]")) if livesearch.region_ok(j)]
     for j in saved + livesearch.from_pool(jobstore.pool_all(), p):
+        if jobstore.is_closed(j.key):
+            continue
         k = livesearch.dedupe_key(j)
         found[k] = livesearch._better(found[k], j) if k in found else j
     res = a.resume()
@@ -1036,6 +1049,7 @@ def _results(a: Actor, key: str, p: dict) -> dict:
                     "cities": livesearch.city_of(j.location), "status": tracked.get(j.key, "")})
     out.sort(key=lambda r: r["posted"] or "", reverse=True)
     out.sort(key=lambda r: -r["score"])
+    out = _without_closed(out, {j.key: j for j in found.values()})
     sources: dict[str, int] = defaultdict(int)
     for r in out:
         sources[r["source"]] += 1
@@ -1135,6 +1149,10 @@ def ai_resume_start(body: AiResumeIn, request: Request, user=Depends(current_use
     if not res:
         raise HTTPException(400, "Add your resume first")
     j = _job_for(body.job_key, body.jd)
+    if jobstore.check_open([j], budget=6.0):  # before any AI work: a resume for a closed posting is wasted
+        raise HTTPException(410, f"{j.company} has closed this posting on its job board since we last read it, so we "
+                                 "didn't write a resume for it, and it doesn't count toward today's limit. "
+                                 "Pick another match.")
     base = _base_resume(user["id"], res)
     yoe = float(user["yoe"] or 0)
     before = resumeai.score(res["text"], res["skills"], yoe, j)
@@ -1311,7 +1329,10 @@ def matches(user=Depends(current_user)):
 
     t0 = time.perf_counter()
     picked = _roles(user)
-    ranked = _rank_for(user, set(json.loads(r["skills"])), pool)
+    ranked = [s for s in _rank_for(user, set(json.loads(r["skills"])), pool) if not jobstore.is_closed(s.job.key)]
+    fit = [s for s in ranked if fits_experience(s.job, user["yoe"])]
+    gone = jobstore.check_open([s.job for s in ranked[:CHECK_TOP] + fit[:CHECK_TOP // 2]])
+    ranked = [s for s in ranked if s.job.key not in gone] if gone else ranked
     pro = is_pro(user)
     unlocked = _unlocked(ranked, user["yoe"], pro, picked)
     seen = {row["job_key"] for row in db.execute("SELECT job_key FROM seen WHERE user_id=?", (user["id"],))}
@@ -1379,7 +1400,7 @@ def _require_unlocked(user, key: str) -> None:
     r = conn().execute("SELECT skills FROM resumes WHERE user_id=?", (user["id"],)).fetchone()
     if not r or not r["skills"]:
         return
-    ranked = _rank_for(user, set(json.loads(r["skills"])))
+    ranked = [s for s in _rank_for(user, set(json.loads(r["skills"]))) if not jobstore.is_closed(s.job.key)]
     if key in {s.job.key for s in ranked} and key not in _unlocked(ranked, user["yoe"], False, _roles(user)):
         raise HTTPException(402, f"Free accounts see full details for their top {FREE_MATCHES} matches. "
                                  "Pro unlocks every match.")
@@ -1667,7 +1688,7 @@ def job_detail(request: Request, key: str = Query(max_length=300)):
     public, and the search flow shows every result."""
     _rate_limit(f"detail:{request.client.host if request.client else ''}", limit=240, window=600)
     j = _with_description(_job(key))
-    return {"description": (j.description or "")[:30000], "skills": j.extra.get("skills", []),
+    return {"closed": bool(jobstore.check_open([j])), "description": (j.description or "")[:30000], "skills": j.extra.get("skills", []),
             "min_years": j.extra.get("min_years"), "level": j.extra.get("level", ""), "url": j.url, "company": j.company,
             "experience_line": _experience_line(j.description or ""), "partial": bool(j.extra.get("partial")),
             "work": j.extra.get("workplace") or livesearch.workplace(j)}

@@ -1299,7 +1299,7 @@ function jobAboutHTML(j, r) {
   if (r.error) return `<div class="jd-sec"><p class="hint">${esc(r.error)}</p></div>`;
   const lines = String(r.description || '').split(/\n+/).map(x => x.trim()).filter(Boolean);
   const body = lines.length ? lines.map(l => /^[-•*·]\s*/.test(l) ? `<li>${esc(l.replace(/^[-•*·]\s*/, ''))}</li>` : `<p>${esc(l)}</p>`).join('') : '';
-  return `<div class="jd-sec exp-box ${j.exp_ok ? (r.min_years == null ? '' : 'ok') : 'bad'}"><h4>Experience required</h4>
+  return `${r.closed ? `<div class="jd-sec exp-box bad" role="status"><h4>This posting has closed</h4><p>${esc(j.company)} took it off its job board since we last read it, so you can’t apply to it any more. It won’t show in your matches again.</p></div>` : ''}<div class="jd-sec exp-box ${j.exp_ok ? (r.min_years == null ? '' : 'ok') : 'bad'}"><h4>Experience required</h4>
       <p class="exp-big">${esc(j.min_years == null ? 'Not stated in the posting' : j.min_years === 0 ? 'New grads OK' : `${j.min_years}+ years`)}</p>
       ${r.experience_line ? `<blockquote>“${esc(r.experience_line)}”<cite>From the posting</cite></blockquote>` : ''}</div>
     ${visaHTML(j)}

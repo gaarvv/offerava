@@ -19,6 +19,7 @@ import sources
 from sources import Job, fetch_boards, fill_details, linkedin_fill_details, linkedin_search, log
 
 CLOSED_AFTER_HOURS = float(os.environ.get("CLOSED_AFTER_HOURS", "36"))
+WHOLE_LIST = ("Greenhouse", "Lever", "Ashby", "Workable")  # boards whose one answer holds every open posting
 MULTI_LOC = re.compile(r"\d+\s+locations", re.I)  # Workday lists these as "3 Locations" until the detail call
 RECHECK_SECONDS = 60  # other processes (Vercel instances, the cron run) may refresh the shared DB
 _pool: list[Job] | None = None
@@ -28,6 +29,12 @@ _pool_version = ""
 _pool_checked = 0.0
 _pool_lock = threading.Lock()
 _refresh_lock = threading.Lock()
+# Postings a board told us have closed since the last refresh read it (key -> when), shared by every instance through
+# the meta row "closed", and hidden everywhere. A refresh drops them from the table; entries go after CLOSED_KEEP.
+_closed: dict[str, float] = {}
+_open_at: dict[str, float] = {}   # key -> when this process last asked its board (asked again after OPEN_RECHECK)
+OPEN_RECHECK = 1800
+CLOSED_KEEP = 4 * 86400
 
 
 def _row_to_job(r) -> Job:
@@ -60,7 +67,7 @@ def _row_to_job(r) -> Job:
 
 LIVE_TTL = float(os.environ.get("LIVE_JOB_DAYS", "4")) * 86400
 MS_DETAILS_PER_REFRESH = 25
-_EXTRA_KEYS = ("workplace", "salary", "sponsor", "level", "batches", "via", "src_min", "src_max", "partial", "tags", "wp",
+_EXTRA_KEYS = ("workplace", "salary", "sponsor", "level", "batches", "via", "src_min", "src_max", "partial", "tags", "wp", "board",
                "tv")
 _FROM_TEXT = ("level", "batches", "sponsor", "salary", "wp")  # what's read from a posting's text (wp: workplace)
 # The rules that read a posting's text (scorer.level, usfacts, livesearch.workplace) as of this number. A refresh
@@ -169,6 +176,9 @@ def refresh(cfg: dict, linkedin: bool = True, budget: float | None = None) -> di
             fetched = fetch_boards(cfg)
         finally:
             sources.PAGING_DEADLINE[0] = 0.0
+        # Boards that send every open posting in one answer: one of theirs missing from today's answer has closed now,
+        # not CLOSED_AFTER_HOURS from now. A board that failed sent nothing, so its jobs wait for the slow rule.
+        answered = {(j.source, j.company) for j in fetched if j.source in WHOLE_LIST}
         boards = [j for j in fetched if keep_any(j) and (location_ok(j, cfg) or MULTI_LOC.search(j.location))]
         # Counted for the landing page: tech postings in the US that were read and kept out, and why.
         seen_us = [j for j in fetched if location_ok(j, cfg) and title_relevant(j.title)]
@@ -237,6 +247,8 @@ def refresh(cfg: dict, linkedin: bool = True, budget: float | None = None) -> di
                 if len(found) >= 0.6 * prev_count:
                     db.execute(f"DELETE FROM jobs WHERE last_seen < ? AND source NOT IN ({marks})",
                                (now - CLOSED_AFTER_HOURS * 3600, *live))
+                    db.executemany("DELETE FROM jobs WHERE source=? AND company=? AND last_seen < ?",
+                                   [(s, c, now) for s, c in answered])
                 else:
                     log(f"Skipping closed-job cleanup: found {len(found)} vs {prev_count} before")
                 # Live-search finds aren't re-checked by this scrape; they go a few days after anyone last saw them.
@@ -266,15 +278,88 @@ def pool() -> list[Job]:
             _pool_checked = now
             if get_meta("last_refresh", "") != _pool_version:
                 _pool = None
+            else:
+                _closed.update(_load_closed())   # closed by another instance since
+                _drop(set(_closed))
         if _pool is None:
             _pool_version = get_meta("last_refresh", "")
+            _closed.update(_load_closed())
             # US tech jobs only: a board can list a job abroad that was saved before a location rule changed
             _pool_all = [j for j in map(_row_to_job, _pool_rows(_pool_version))
-                         if keep_any(j) and location_ok(j) and region_ok(j)]
+                         if keep_any(j) and location_ok(j) and region_ok(j) and j.key not in _closed]
             _pool = [j for j in _pool_all if keep(j)]
             _index = {j.key: j for j in _pool_all}
             _pool_checked = now
         return _pool
+
+
+def _load_closed() -> dict[str, float]:
+    try:
+        return {k: float(t) for k, t in json.loads(get_meta("closed", "") or "{}").items()}
+    except (ValueError, TypeError, AttributeError):
+        return {}
+
+
+def _drop(keys: set[str]) -> None:
+    """Take these jobs out of the loaded pool (caller holds _pool_lock)."""
+    global _pool, _pool_all
+    if _pool is None or not any(k in _index for k in keys):
+        return
+    _pool = [j for j in _pool if j.key not in keys]
+    _pool_all = [j for j in _pool_all if j.key not in keys]
+    for k in keys:
+        _index.pop(k, None)
+
+
+def is_closed(key: str) -> bool:
+    return key in _closed
+
+
+def mark_closed(keys: set[str]) -> None:
+    """Hide postings whose board says they're gone, here at once and on other instances within RECHECK_SECONDS."""
+    if not keys:
+        return
+    now = time.time()
+    with _pool_lock:
+        shared = {**_load_closed(), **{k: now for k in keys}}
+        shared = {k: t for k, t in shared.items() if now - t < CLOSED_KEEP}
+        set_meta("closed", json.dumps(shared, separators=(",", ":")))
+        _closed.update(shared)
+        _drop(set(keys))
+    with _lock_get:
+        for k in keys:
+            _by_key.pop(k, None)
+    log(f"Closed on their boards: {', '.join(sorted(keys))}")
+
+
+def check_open(jobs: list[Job], budget: float = 4.0) -> set[str]:
+    """Ask the boards whether these jobs are still open, all at once and for at most `budget` seconds. Returns the
+    keys of the ones that have closed (already known or found now) and hides those everywhere. A job its board can't
+    vouch for either way counts as open; each job is asked at most once every OPEN_RECHECK seconds per process."""
+    from concurrent.futures import ThreadPoolExecutor, TimeoutError as Late, as_completed
+    now = time.time()
+    gone = {j.key for j in jobs if j.key in _closed}
+    todo = list({j.key: j for j in jobs if j.key not in gone and now - _open_at.get(j.key, 0) > OPEN_RECHECK}.values())
+    if not todo:
+        return gone
+    found = set()
+    ex = ThreadPoolExecutor(max_workers=min(16, len(todo)))
+    asks = {ex.submit(sources.still_open, j): j for j in todo}
+    try:
+        for f in as_completed(asks, timeout=budget):
+            j = asks[f]
+            if f.result() is False:
+                found.add(j.key)
+            else:
+                _open_at[j.key] = now
+    except Late:  # the slow ones are asked again next time
+        pass
+    finally:
+        ex.shutdown(wait=False, cancel_futures=True)
+    if len(_open_at) > 20000:
+        _open_at.clear()
+    mark_closed(found)
+    return gone | found
 
 
 def _pool_rows(version: str):
@@ -326,6 +411,8 @@ _lock_get = threading.Lock()
 
 def get(key: str) -> Job | None:
     pool()
+    if key in _closed:
+        return None
     if key in _index:
         describe(_index[key])
         return _index[key]

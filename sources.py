@@ -64,6 +64,56 @@ def get(url: str, *, retries: int = 3, as_json: bool = False, timeout: int = 20)
     return None
 
 
+# Is a posting still open? Asked of its board just before we recommend a job or write a resume for it: a board can
+# close a posting hours after our twice-a-day read, and entry-level roles often close that fast. These boards answer
+# 404 for a closed posting; Ashby and Workable are asked for their whole list instead.
+_OPEN_API = {"Greenhouse": "https://boards-api.greenhouse.io/v1/boards/{board}/jobs/{id}",
+             "Lever": "https://api.lever.co/v0/postings/{board}/{id}",
+             "SmartRecruiters": "https://api.smartrecruiters.com/v1/companies/{board}/postings/{id}"}
+_LIST_API = {"Ashby": ("https://api.ashbyhq.com/posting-api/job-board/{board}", "id"),
+             "Workable": ("https://apply.workable.com/api/v1/widget/accounts/{board}", "shortcode")}
+_BOARD_IN_URL = [  # a posting's board and id, read from its address (jobs saved before "board" was kept, live finds)
+    (re.compile(r"greenhouse\.io/([\w-]+)/jobs/(\d+)"), "Greenhouse"),
+    (re.compile(r"greenhouse\.io/embed/job_app\?for=([\w-]+)&token=(\d+)"), "Greenhouse"),
+    (re.compile(r"jobs\.lever\.co/([\w.-]+)/([0-9a-f-]{36})"), "Lever"),
+    (re.compile(r"jobs\.smartrecruiters\.com/([\w-]+)/(\d+)"), "SmartRecruiters"),
+    (re.compile(r"jobs\.ashbyhq\.com/([\w.%-]+)/([0-9a-f-]{36})"), "Ashby"),
+]
+_board_lists: dict[str, tuple[float, set | None]] = {}
+
+
+def _board_of(j) -> tuple[str, str, str] | None:
+    if j.extra.get("board") and (j.source in _OPEN_API or j.source in _LIST_API):
+        return j.source, j.extra["board"], j.id
+    for rx, kind in _BOARD_IN_URL:
+        m = rx.search(j.url or "")
+        if m:
+            return kind, m.group(1), m.group(2)
+    return None
+
+
+def still_open(j) -> bool | None:
+    """True: the board still lists it. False: the board says it's gone. None: can't tell (another kind of board, or
+    no clear answer), which callers treat as open."""
+    b = _board_of(j)
+    if not b:
+        return None
+    kind, board, pid = b
+    try:
+        if kind in _OPEN_API:
+            code = session.get(_OPEN_API[kind].format(board=board, id=pid), timeout=6).status_code
+            return True if code == 200 else False if code in (404, 410) else None
+        url, field_ = _LIST_API[kind]
+        hit = _board_lists.get(f"{kind}:{board}")
+        if not hit or time.time() - hit[0] > 600:
+            r = session.get(url.format(board=board), timeout=8)
+            ids = {str(x.get(field_)) for x in r.json().get("jobs", [])} if r.status_code == 200 else None
+            hit = _board_lists[f"{kind}:{board}"] = (time.time(), ids or None)  # an empty list may be a broken board
+        return None if hit[1] is None else pid in hit[1]
+    except (requests.RequestException, ValueError, AttributeError):
+        return None
+
+
 def html_to_text(s: str) -> str:
     if not s:
         return ""
@@ -155,7 +205,7 @@ def greenhouse(company: str) -> list[Job]:
             company=j.get("company_name") or company,
             location=(j.get("location") or {}).get("name", ""),
             url=j.get("absolute_url", ""), description=html_to_text(j.get("content", "")),
-            posted=(j.get("updated_at") or "")[:10],
+            posted=(j.get("updated_at") or "")[:10], extra={"board": company},
         ))
     return out
 
@@ -175,7 +225,7 @@ def lever(company: str) -> list[Job]:
             source="Lever", id=j["id"], title=j.get("text", ""), company=company.title(),
             location=", ".join(filter(None, locs)), url=j.get("hostedUrl", ""),
             description=desc + " " + j.get("additionalPlain", ""),
-            posted=time.strftime("%Y-%m-%d", time.gmtime(posted / 1000)) if posted else "",
+            posted=time.strftime("%Y-%m-%d", time.gmtime(posted / 1000)) if posted else "", extra={"board": company},
         ))
     return out
 
@@ -194,7 +244,7 @@ def ashby(company: str) -> list[Job]:
             location=" · ".join(filter(None, locs)), url=j.get("jobUrl", ""),
             description=j.get("descriptionPlain") or html_to_text(j.get("descriptionHtml", "")),
             posted=(j.get("publishedAt") or "")[:10],
-            extra={"salary": usfacts.pay(pay) or pay} if "$" in pay else {},
+            extra={"board": company, **({"salary": usfacts.pay(pay) or pay} if "$" in pay else {})},
         ))
     return out
 
@@ -211,7 +261,7 @@ def workable(company: str) -> list[Job]:
             source="Workable", id=j.get("shortcode", ""), title=j.get("title", ""),
             company=data.get("name") or company.title(), location=" · ".join(filter(None, locs)),
             url=j.get("url") or j.get("shortlink", ""), description=html_to_text(j.get("description", "")),
-            posted=(j.get("published_on") or j.get("created_at") or "")[:10],
+            posted=(j.get("published_on") or j.get("created_at") or "")[:10], extra={"board": company},
         ))
     return out
 
@@ -234,7 +284,8 @@ def smartrecruiters(company: str) -> list[Job]:
                 location=where + (" · Remote" if loc.get("remote") else ""),
                 url=f"https://jobs.smartrecruiters.com/{company}/{j.get('id', '')}",
                 posted=(j.get("releasedDate") or "")[:10],
-                extra={"detail": ("smartrecruiters", j.get("ref") or f"{_SR_API.format(company)}/{j.get('id')}")},
+                extra={"board": company,
+                       "detail": ("smartrecruiters", j.get("ref") or f"{_SR_API.format(company)}/{j.get('id')}")},
             ))
         offset += 100
         if len(items) < 100 or offset >= data.get("totalFound", 0):
