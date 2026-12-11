@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 _tmp = tempfile.mkdtemp(prefix="oo-mongo-")
 _HOOK = "whsec_" + base64.b64encode(b"test-webhook-secret-0123456789").decode()
-os.environ.update(DB_PATH=os.path.join(_tmp, "a.db"), DISABLE_SCHEDULER="1", ADMIN_EMAILS="boss@bestfit.test",
+os.environ.update(DB_PATH=os.path.join(_tmp, "a.db"), DISABLE_SCHEDULER="1", ADMIN_EMAILS="boss@offerava.test",
                   DEMO_PAYMENTS="1", DODO_PAYMENTS_WEBHOOK_KEY=_HOOK)
 
 import mongomock  # noqa: E402
@@ -162,7 +162,7 @@ def journey() -> dict:
 
         # the admin
         a = TestClient(server.app)
-        a.post("/api/signup", json={"email": "boss@bestfit.test", "password": "boss-password-1"})
+        a.post("/api/signup", json={"email": "boss@offerava.test", "password": "boss-password-1"})
         out["grant"] = a.post("/api/admin/grant", json={"email": "maya@uni.test", "days": 10, "note": "thanks"}).status_code
         out["coupon"] = a.post("/api/admin/coupons", json={"code": "LAUNCH50", "pct": 50, "max_uses": 3}).status_code
         cp = c.get("/api/coupon?code=launch50&plan=month").json()

@@ -3,7 +3,7 @@
 #   fly secrets set RAZORPAY_KEY_ID=... RAZORPAY_KEY_SECRET=... SITE_URL=https://yourdomain ADMIN_EMAILS=you@gmail.com
 #   fly deploy
 #   fly certs add yourdomain.in     (then add the DNS records it prints)
-app = "bestfit"
+app = "offerava"
 primary_region = "bom"   # Mumbai
 
 [build]

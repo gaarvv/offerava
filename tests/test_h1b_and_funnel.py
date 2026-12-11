@@ -14,7 +14,7 @@ from types import SimpleNamespace
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 _tmp = tempfile.mkdtemp(prefix="oo-test-")
-os.environ.update(DB_PATH=os.path.join(_tmp, "test.db"), DISABLE_SCHEDULER="1", ADMIN_EMAILS="boss@bestfit.test")
+os.environ.update(DB_PATH=os.path.join(_tmp, "test.db"), DISABLE_SCHEDULER="1", ADMIN_EMAILS="boss@offerava.test")
 if os.environ.get("TEST_DB") == "mongo":  # the same tests over the MongoDB layer (sqlmongo.py)
     import mongomock  # noqa: E402
     import db  # noqa: E402
@@ -103,7 +103,7 @@ def test_funnel_counts_people_once_and_credits_first_touch():
         return db.execute("INSERT INTO users(email, name, pw_hash, created) VALUES(?,?,?,?) RETURNING id",
                           (email, "", "x", now - 30)).fetchone()[0]
 
-    maya, boss, qa = user("maya@uni.test"), user("boss@bestfit.test"), user("qa@example.com")
+    maya, boss, qa = user("maya@uni.test"), user("boss@offerava.test"), user("qa@example.com")
     # Maya: arrives from an SEO page, uploads as a guest, searches signed in, interviews, pays
     ev("pageview", "v1", utm="seo / jobs")
     ev("resume_upload", "v1", utm="guest")

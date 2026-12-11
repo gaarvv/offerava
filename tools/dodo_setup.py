@@ -23,7 +23,7 @@ sys.path.insert(0, str(ROOT))
 from payments import PLANS, USD_PLANS  # noqa: E402  (the prices the site shows are the prices made here)
 
 VERCEL = [shutil.which("vercel") or "vercel", "--global-config", str(Path.home() / ".vercel-bestfit"), "--scope", "garv-shrivastavas-projects"]
-DESCRIPTION = "BestFit Pro for {days} days, paid once: up to 25 tailored resumes a day, referral notes and cold emails, " \
+DESCRIPTION = "Offerava Pro for {days} days, paid once: up to 25 tailored resumes a day, referral notes and cold emails, " \
               "and an email when a strong new match posts. Doesn't renew."
 
 
@@ -61,7 +61,7 @@ def main(apply: bool):
     ids = {}
     for plan in USD_PLANS:
         p = PLANS[plan]
-        name = f"BestFit {p['name']}"
+        name = f"Offerava {p['name']}"
         if have.get(name):
             ids[plan] = have[name]
             print(f"  {plan}: {name} exists ({ids[plan]})")

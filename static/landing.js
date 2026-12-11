@@ -57,7 +57,7 @@
   const PRO = ['Up to 25 tailored resumes a day', 'A referral note and cold email with each', 'Email when a strong new match posts', 'Everything in Free'];
 
   const FAQ = [
-    ['Who is BestFit for?', 'International students in the US on F-1, OPT or STEM OPT who want a tech job at a company that sponsors H-1Bs. Anyone can use it, and every filter works for everyone; the sponsorship ones are what we built it around.'],
+    ['Who is Offerava for?', 'International students in the US on F-1, OPT or STEM OPT who want a tech job at a company that sponsors H-1Bs. Anyone can use it, and every filter works for everyone; the sponsorship ones are what we built it around.'],
     ['Does a company’s H-1B record mean it will sponsor me?', 'No. It means USCIS approved new H-1B petitions for that company in that year, so it has done it before. Companies sponsor some roles and not others. Read the posting, ask the recruiter early, and for anything about your own status, talk to your school’s international student office or an immigration attorney. We don’t give immigration advice.'],
     ['Where do the jobs come from?', 'From employers’ own career sites: the job boards companies run on Greenhouse, Lever, Ashby and Workday, plus the career sites of Amazon, Google, Microsoft, Apple and others. We read them every day. Every listing links to the employer’s own posting, and you apply there.'],
     ['What counts as a ghost job, and how do you leave them out?', 'A posting that stays up with no real hiring behind it. We can’t see inside a company, so we leave out what the signs point to: postings older than 90 days, recruiters’ test listings, and copies of the same job. When a job comes down on the employer’s site, it comes down here.'],
@@ -113,7 +113,7 @@
     root.classList.toggle('lx-snap', !reduce && !fine);  // touch screens: the story's chapters snap (CSS)
 
     view.innerHTML = `<div class="lx">
-    <section class="lx-story" data-nav="dark" aria-label="What BestFit does">
+    <section class="lx-story" data-nav="dark" aria-label="What Offerava does">
       <div class="lx-stage"><canvas class="lx-canvas" aria-hidden="true"></canvas><div class="lx-hud" aria-hidden="true"></div>
         <div class="lx-links" role="group" aria-label="Today’s openings in the orbit, each a link to its posting"></div></div>
       <div class="lx-steps">
@@ -187,7 +187,7 @@
           <li><b>Anything it can’t confirm is flagged</b> for you to check before you send it.</li>
         </ul>
       </div>
-      <figure class="lx-page lx-tilt" aria-label="A sample resume typeset by BestFit">
+      <figure class="lx-page lx-tilt" aria-label="A sample resume typeset by Offerava">
         <div class="lx-texclip"><div class="lx-texscale"></div></div>
         <figcaption>A sample resume for a fictional new grad, filled to exactly one page.</figcaption>
       </figure>
@@ -197,8 +197,8 @@
       <div class="lx-head"><h2 data-split>What you get, side by side.</h2>
         <p class="lx-fade">Job apps for new grads mostly charge around $40 a month. Here’s where we’re different.</p></div>
       <div class="lx-table-wrap lx-list"><table class="lx-table">
-        <thead><tr><th scope="col"><span class="sr-only">What</span></th><th scope="col">BestFit</th><th scope="col">Typical job apps</th></tr></thead>
-        <tbody>${COMPARE.map(([k, a, b], i) => `<tr style="--i:${i}"><th scope="row">${esc(k)}</th><td data-label="BestFit">${esc(a)}</td><td data-label="Typical job apps">${esc(b)}</td></tr>`).join('')}</tbody>
+        <thead><tr><th scope="col"><span class="sr-only">What</span></th><th scope="col">Offerava</th><th scope="col">Typical job apps</th></tr></thead>
+        <tbody>${COMPARE.map(([k, a, b], i) => `<tr style="--i:${i}"><th scope="row">${esc(k)}</th><td data-label="Offerava">${esc(a)}</td><td data-label="Typical job apps">${esc(b)}</td></tr>`).join('')}</tbody>
       </table></div>
     </div></section>
 

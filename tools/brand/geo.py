@@ -1,4 +1,4 @@
-"""Geometry for the BestFit mark: a planet with a tilted ring that passes behind it at the top and in front of it at
+"""Geometry for the Offerava mark: a planet with a tilted ring that passes behind it at the top and in front of it at
 the bottom, with clear gaps where the two cross. Built with path booleans (skia-pathops) and written out as plain
 filled paths, so the SVGs import cleanly into Figma, Illustrator or Canva.
 

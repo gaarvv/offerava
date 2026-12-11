@@ -1,4 +1,4 @@
-"""The BestFit wordmark: Unbounded (SIL Open Font Licence, fonts/OFL-Unbounded.txt) shaped with HarfBuzz so the
+"""The Offerava wordmark: Unbounded (SIL Open Font Licence, fonts/OFL-Unbounded.txt) shaped with HarfBuzz so the
 font's own kerning and ff ligature apply, then outlined to a single path."""
 import io
 from pathlib import Path
@@ -22,7 +22,7 @@ def _instance(weight):
     return _cache[weight]
 
 
-def outline(text='BestFit', weight=600, tracking=0, cap=100.0, x0=0.0, y0=0.0):
+def outline(text='Offerava', weight=600, tracking=0, cap=100.0, x0=0.0, y0=0.0):
     """Outlines text with its cap height = cap, cap line at y0 and baseline at y0 + cap.
     tracking is in font units (1/1000 em). Returns dict(d, width, ink=(x0, y0, x1, y1))."""
     ft, data = _instance(weight)

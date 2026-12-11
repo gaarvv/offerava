@@ -27,7 +27,7 @@ import sources  # noqa: E402
 from scorer import keep_any, location_ok  # noqa: E402
 
 http = requests.Session()
-http.headers["User-Agent"] = "Mozilla/5.0 (compatible; BestFit/1.0; +https://bestfitjobs.vercel.app)"
+http.headers["User-Agent"] = "Mozilla/5.0 (compatible; Offerava/1.0; +https://offerava.vercel.app)"
 PORTAL = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 HOST = re.compile(r"https?://([a-z0-9-]+)\.keka\.com/careers", re.I)
 

@@ -1,4 +1,4 @@
-/* BestFit 3D background: a glowing "resume core" with job cards orbiting it.
+/* Offerava 3D background: a glowing "resume core" with job cards orbiting it.
    window.Scene.setMode('landing' | 'app'), window.Scene.setCards([{title, company, score, skills}]) */
 (() => {
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;

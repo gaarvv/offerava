@@ -50,7 +50,7 @@ def send_due() -> dict:
                             "WHERE e.kind='pass_notify'").fetchall():
             if _sent(r["id"], "mail_passes_open", 0):
                 continue
-            if emailer.send(r["email"], "BestFit passes are on sale",
+            if emailer.send(r["email"], "Offerava passes are on sale",
                             f"<p>Hi {_first(r['name'])}, you asked us to tell you when passes go on sale. They are now: "
                             f"{_price('sprint')} for 2 weeks, {_price('month')} for 30 days, or {_price('season')} for "
                             "3 months. Each is a one-time payment, and nothing renews.</p>"
@@ -83,7 +83,7 @@ def send_due() -> dict:
         if _sent(r["id"], "mail_expiring", r["pro_until"] - 4 * DAY):
             continue
         day = _day(r["pro_until"])
-        if emailer.send(r["email"], f"Your BestFit Pro ends on {day}",
+        if emailer.send(r["email"], f"Your Offerava Pro ends on {day}",
                         f"<p>Hi {_first(r['name'])}, your Pro ends on <b>{day}</b>. After that, job alerts stop and "
                         "tailoring goes back to the free limit.</p>"
                         f"<p>Still applying? A Season pass (3 months) is {_price('season')}, and a 2-week Sprint "

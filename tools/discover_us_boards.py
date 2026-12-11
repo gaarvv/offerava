@@ -24,7 +24,7 @@ from scorer import keep_any, location_ok  # noqa: E402
 from sources import Job  # noqa: E402
 
 http = requests.Session()
-http.headers["User-Agent"] = "Mozilla/5.0 (compatible; BestFit/1.0)"
+http.headers["User-Agent"] = "Mozilla/5.0 (compatible; Offerava/1.0)"
 
 # Board names to try: US tech employers, from public companies to well-known startups. A name only has to match on
 # one of the three boards; misses cost one request each.

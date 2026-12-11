@@ -106,11 +106,11 @@ OG_DESC = ("For international students on F-1 and OPT: US tech jobs from employe
 def og_tags(title: str, desc: str, url: str) -> str:
     """Link previews for WhatsApp, LinkedIn, X and Telegram, the channels people share the site in."""
     e = html.escape
-    return (f'<meta property="og:type" content="website"><meta property="og:site_name" content="BestFit">'
+    return (f'<meta property="og:type" content="website"><meta property="og:site_name" content="Offerava">'
             f'<meta property="og:title" content="{e(title)}"><meta property="og:description" content="{e(desc)}">'
             f'<meta property="og:url" content="{e(url)}"><meta property="og:image" content="{SITE_URL}/static/og.png">'
             f'<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">'
-            f'<meta property="og:image:alt" content="BestFit: a new resume for every job">'
+            f'<meta property="og:image:alt" content="Offerava: a new resume for every job">'
             f'<meta property="og:locale" content="en_US"><meta name="twitter:card" content="summary_large_image">')
 
 
@@ -173,9 +173,9 @@ a{color:inherit}
   .seo-table .opt{display:none}.seo-table th,.seo-table td{padding:12px;white-space:normal}}
 """
 # The logo, inline so the page needs no extra request: the planet stays Orbit Blue, the ring and name take the text colour.
-_LOGO_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "brand", "svg", "bestfit-logo.svg")
+_LOGO_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "brand", "svg", "offerava-logo.svg")
 with open(_LOGO_FILE, encoding="utf-8") as _f:
-    LOGO = re.sub(r' width="[^"]*" height="[^"]*" role="img" aria-label="BestFit"><title>BestFit</title>',
+    LOGO = re.sub(r' width="[^"]*" height="[^"]*" role="img" aria-label="Offerava"><title>Offerava</title>',
                   ' aria-hidden="true" focusable="false">', _f.read().strip(), count=1).replace("#0c0d11", "currentColor")
 ICONS = ('<link rel="icon" href="/static/brand/favicon.ico" sizes="32x32">'
          '<link rel="icon" href="/static/brand/favicon.svg" type="image/svg+xml">'
@@ -224,15 +224,15 @@ BAR_LINKS = [("/#how", "How it works"), ("/companies", "Companies"), ("/h1b", "H
 def bar(start: str = "/start", here: str = "") -> str:
     """The site's bar: the wordmark, the links (the one you're on marked), Log in, and the one action."""
     links = "".join(f'<a href="{h}"{" aria-current=page" if h == here else ""}>{t}</a>' for h, t in BAR_LINKS)
-    return (f'<header class="bar"><a class="brand" href="/" aria-label="BestFit home">{LOGO}</a>'
+    return (f'<header class="bar"><a class="brand" href="/" aria-label="Offerava home">{LOGO}</a>'
             f'<nav class="bar-links" aria-label="Site">{links}</nav>'
             f'<div class="bar-end"><a class="bar-login" href="/login">Log in</a>'
             f'<a class="bar-cta" href="{start}"><span class="long">Score my resume</span><span class="short">Score resume</span>{GO}</a></div></header>')
 
 
 def close() -> str:
-    """The page's end: what BestFit is in a line, and where to go next."""
-    return (f'<footer class="close"><p>Every listing links to the employer’s own posting, and you apply there. © {datetime.now(IST).year} BestFit</p>'
+    """The page's end: what Offerava is in a line, and where to go next."""
+    return (f'<footer class="close"><p>Every listing links to the employer’s own posting, and you apply there. © {datetime.now(IST).year} Offerava</p>'
             '<nav aria-label="More"><a href="/companies">Companies</a><a href="/h1b">H-1B data</a>'
             '<a href="/jobs/visa-sponsorship-jobs">Sponsored jobs</a><a href="/legal">Terms and privacy</a></nav></footer>')
 
@@ -303,7 +303,7 @@ def render_page(slug: str | None) -> str:
     canonical = f"{SITE_URL}/jobs/{slug}" if slug else f"{SITE_URL}/jobs"
     main = (f'<h1>{e(h1)}</h1><p class="lead">{e(desc)} <b>{len(jobs)}</b> openings right now.</p>'
             f'<nav class="seo-links" aria-label="Browse jobs">{links}</nav>{note}{CTA}<ul>{rows or EMPTY}</ul>')
-    return _shell(h1 + " · BestFit", desc, canonical, slug or "jobs", main)
+    return _shell(h1 + " · Offerava", desc, canonical, slug or "jobs", main)
 
 
 # ----------------------------------------------------------------------------- "Does X sponsor H-1B?" pages
@@ -358,7 +358,7 @@ def render_h1b_index() -> str:
             f'<div class="seo-tablewrap"><table class="seo-table"><thead><tr><th scope="col">Company</th>'
             f'<th scope="col">New H-1Bs, FY{fy}</th><th scope="col" class="opt">Extensions</th><th scope="col">Entry-level jobs open</th>'
             f'</tr></thead><tbody>{"".join(rows)}</tbody></table></div>')
-    return _shell(h1 + " · BestFit", desc, f"{SITE_URL}/h1b", "h1b", main, here="/h1b")
+    return _shell(h1 + " · Offerava", desc, f"{SITE_URL}/h1b", "h1b", main, here="/h1b")
 
 
 def _n(n: int, noun: str) -> str:
@@ -424,7 +424,7 @@ def render_h1b_company(slug: str) -> str:
             f'<ul>{"".join(_job_row(j, None, False) for j in ok[:40]) or (REFUSED if jobs else EMPTY)}</ul>')
     ld = json.dumps(faq).replace("</", "<\\/")
     head = f'<script type="application/ld+json">{ld}</script>'
-    return _shell(f"{h1} {_n(y0['new'], 'new approval')} in FY{fy} · BestFit", desc, f"{SITE_URL}/h1b/{slug}",
+    return _shell(f"{h1} {_n(y0['new'], 'new approval')} in FY{fy} · Offerava", desc, f"{SITE_URL}/h1b/{slug}",
                   f"h1b-{slug}", main, head, here="/h1b")
 
 

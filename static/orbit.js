@@ -40,7 +40,7 @@
   const same = (a, b) => !!a && !!b && (a.key && b.key ? a.key === b.key
     : a.title === b.title && a.company === b.company && (a.where || '') === (b.where || ''));
 
-  // Postings a scraped feed carries and BestFit leaves out (chapter 2). Clearly labelled as such, and never links.
+  // Postings a scraped feed carries and Offerava leaves out (chapter 2). Clearly labelled as such, and never links.
   const GHOSTS = [
     { title: 'Software Engineer', company: 'Posted 7 months ago', ghost: 'old' },
     { title: 'Software engineer test', company: 'A recruiter’s test listing', ghost: 'test' },

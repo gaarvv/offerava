@@ -23,7 +23,13 @@
     {
       "source": "/((?!api/).*)",
       "has": [{ "type": "host", "value": "offerorbit.vercel.app" }],
-      "destination": "https://bestfitjobs.vercel.app/$1",
+      "destination": "https://offerava.vercel.app/$1",
+      "permanent": true
+    },
+    {
+      "source": "/((?!api/).*)",
+      "has": [{ "type": "host", "value": "bestfitjobs.vercel.app" }],
+      "destination": "https://offerava.vercel.app/$1",
       "permanent": true
     }
   ],

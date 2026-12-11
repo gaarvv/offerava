@@ -29,7 +29,7 @@ const dialog = (html, opts = {}) => {
    out on the right (on phones the list alone). Today's openings come from /api/find for everyone; signed in, your own
    scored jobs come first. */
 const PAGES = [
-  ['/', 'Home', 'What BestFit does, today’s numbers, and the prices.'],
+  ['/', 'Home', 'What Offerava does, today’s numbers, and the prices.'],
   ['/my-jobs', 'My jobs', 'Today’s openings scored against your resume, best fit first.'],
   ['/companies', 'Companies', 'Every company we read, with its open jobs and its H-1B history.'],
   ['/start', 'Score my resume', 'Upload a resume and see every opening scored against it.'],

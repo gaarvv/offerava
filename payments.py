@@ -351,7 +351,7 @@ TEST_KEY_ID = os.environ.get("RAZORPAY_TEST_KEY_ID", "")
 TEST_KEY_SECRET = os.environ.get("RAZORPAY_TEST_KEY_SECRET", "")
 WEBHOOK_SECRET = os.environ.get("RAZORPAY_WEBHOOK_SECRET", "")
 UPI_ID = os.environ.get("UPI_ID", "").strip()
-UPI_NAME = os.environ.get("UPI_NAME", "BestFit").strip()
+UPI_NAME = os.environ.get("UPI_NAME", "Offerava").strip()
 UTR_RX = re.compile(r"^[A-Za-z0-9]{10,30}$")
 # A UPI buyer got Pro the moment they sent their payment reference, for this many days, and the rest of the plan
 # when an admin matched it with the bank statement.
@@ -364,7 +364,7 @@ def _secret_for(key_id: str) -> str:
 
 
 def upi_link(amount: int, ref: str) -> str:
-    q = urlencode({"pa": UPI_ID, "pn": UPI_NAME, "am": f"{amount / 100:.2f}", "cu": "INR", "tn": f"BestFit {ref}"},
+    q = urlencode({"pa": UPI_ID, "pn": UPI_NAME, "am": f"{amount / 100:.2f}", "cu": "INR", "tn": f"Offerava {ref}"},
                   safe="@", quote_via=quote)  # some UPI apps don't decode %40 in the payee address
     return f"upi://pay?{q}"
 

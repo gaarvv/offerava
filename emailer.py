@@ -1,6 +1,6 @@
 """Transactional email via Resend (resend.com, free for 3,000 emails/month).
 
-Env: RESEND_API_KEY, EMAIL_FROM (e.g. "BestFit <hello@bestfitroles.com>", on a domain verified in Resend).
+Env: RESEND_API_KEY, EMAIL_FROM (e.g. "Offerava <hello@offerava.com>", on a domain verified in Resend).
 Without a verified domain Resend only delivers to your own address, so verify one before launch.
 """
 import html
@@ -21,7 +21,7 @@ def send(to: str, subject: str, body_html: str) -> bool:
     try:
         r = requests.post("https://api.resend.com/emails", timeout=20,
                           headers={"Authorization": f"Bearer {os.environ['RESEND_API_KEY']}"},
-                          json={"from": os.environ.get("EMAIL_FROM", "BestFit <onboarding@resend.dev>"),
+                          json={"from": os.environ.get("EMAIL_FROM", "Offerava <onboarding@resend.dev>"),
                                 "to": [to], "subject": subject, "html": _wrap(body_html)})
     except requests.RequestException as e:
         log(f"email to {to} failed: {e!r}")
@@ -33,8 +33,8 @@ def send(to: str, subject: str, body_html: str) -> bool:
 
 def _wrap(inner: str) -> str:
     return f"""<div style="font-family:Inter,Segoe UI,Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;color:#14151f">
-<div style="font-weight:700;font-size:18px;margin-bottom:18px">🛰️ BestFit</div>{inner}
-<p style="color:#6b7080;font-size:12px;margin-top:28px">You're getting this because you have an BestFit account.</p></div>"""
+<div style="font-weight:700;font-size:18px;margin-bottom:18px">🛰️ Offerava</div>{inner}
+<p style="color:#6b7080;font-size:12px;margin-top:28px">You're getting this because you have an Offerava account.</p></div>"""
 
 
 def button(url: str, label: str) -> str:

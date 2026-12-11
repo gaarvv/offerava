@@ -1,4 +1,4 @@
-"""BestFit web app: accounts, resume upload/builder, instant job matching, Razorpay billing.
+"""Offerava web app: accounts, resume upload/builder, instant job matching, Razorpay billing.
 
 Run locally:   uvicorn server:app --reload
 Env vars:      see .env.example
@@ -114,8 +114,8 @@ async def lifespan(_app):
     yield
 
 
-app = FastAPI(title="BestFit", docs_url=None, redoc_url=None, lifespan=lifespan)
-DB_DOWN_MSG = ("BestFit can't reach its database right now, so searching, accounts and saved jobs are paused. "
+app = FastAPI(title="Offerava", docs_url=None, redoc_url=None, lifespan=lifespan)
+DB_DOWN_MSG = ("Offerava can't reach its database right now, so searching, accounts and saved jobs are paused. "
                "Nothing you saved is lost. Please try again a little later.")
 
 
@@ -126,7 +126,7 @@ async def _database_down(request: Request, exc: DatabaseDown):
     if request.url.path.startswith("/api/"):
         return JSONResponse({"detail": DB_DOWN_MSG}, status_code=503, headers=headers)
     return HTMLResponse(f"<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'>"
-                        f"<title>BestFit</title><body style='font:16px/1.6 system-ui;background:#05060a;color:#e8e9ee;"
+                        f"<title>Offerava</title><body style='font:16px/1.6 system-ui;background:#05060a;color:#e8e9ee;"
                         f"max-width:34em;margin:18vh auto;padding:0 24px'><h1 style='font-weight:600'>Back shortly</h1>"
                         f"<p>{html.escape(DB_DOWN_MSG)}</p><p><a style='color:#9cadff' href='/'>Home page</a></p>",
                         status_code=503, headers=headers)
@@ -234,7 +234,7 @@ def _send_verify(user_id: int, email: str) -> bool:
     if not emailer.enabled():
         return False
     t = _new_token(user_id, "verify", 72)
-    return emailer.send(email, "Confirm your email for BestFit",
+    return emailer.send(email, "Confirm your email for Offerava",
                         "<p>Confirm your email so we can send you job alerts and let you reset your password.</p>"
                         + emailer.button(f"{growth.SITE_URL}/verify?t={t}", "Confirm my email")
                         + "<p style='color:#6b7080'>The link works for 3 days.</p>")
@@ -457,7 +457,7 @@ def forgot(body: ForgotIn, request: Request):
     row = conn().execute("SELECT id FROM users WHERE email=?", (email,)).fetchone()
     if row:
         t = _new_token(row["id"], "reset", 1)
-        emailer.send(email, "Reset your BestFit password",
+        emailer.send(email, "Reset your Offerava password",
                      "<p>Someone (hopefully you) asked to reset your password.</p>"
                      + emailer.button(f"{growth.SITE_URL}/reset?t={t}", "Choose a new password")
                      + "<p style='color:#6b7080'>The link works for 1 hour. If you didn't ask, ignore this email.</p>")
@@ -611,7 +611,7 @@ def settings(body: SettingsIn, user=Depends(current_user)):
 
 
 # ----------------------------------------------------------------------------- resume
-BUILDER_FILES = ("LaTeX resume (BestFit)", "Resume Fix", "LaTeX resume (OfferOrbit)")  # made in the builder, not uploaded (the last: saved before the rename)
+BUILDER_FILES = ("LaTeX resume (Offerava)", "Resume Fix", "LaTeX resume (Offerava)", "LaTeX resume (OfferOrbit)")  # made in the builder, not uploaded (the last two: saved before the renames)
 
 
 def _save_resume(user_id: int, filename: str, text: str, builder: str | None = None, parsed: str | None = None) -> list[str]:
@@ -714,7 +714,7 @@ def put_builder(body: BuilderIn, user=Depends(current_user)):
         raise HTTPException(413, "Resume is too large")
     if body.use_for_matching:
         text = body.text.strip() if len(body.text.strip()) >= 50 else _builder_text(body.data)
-        skills = _save_resume(user["id"], "LaTeX resume (BestFit)", text, raw)
+        skills = _save_resume(user["id"], "LaTeX resume (Offerava)", text, raw)
         track("resume_built", user_id=user["id"])
     else:
         conn().execute("""INSERT INTO resumes(user_id, builder, updated) VALUES(?,?,?)
@@ -2632,7 +2632,7 @@ def _versioned(page: str) -> str:
 _INDEX = _versioned((HERE / "static" / "index.html").read_text(encoding="utf-8")
                     .replace("<!--ANALYTICS-->", _analytics_snippet())
                     .replace("<!--OG-->", f'<link rel="canonical" href="{growth.SITE_URL}/">'
-                             + growth.og_tags("BestFit · Tech jobs where H-1Bs get approved, for F-1 and OPT students", growth.OG_DESC,
+                             + growth.og_tags("Offerava · Tech jobs where H-1Bs get approved, for F-1 and OPT students", growth.OG_DESC,
                                               growth.SITE_URL + "/")))
 
 

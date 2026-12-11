@@ -631,7 +631,7 @@
   };
 
   const PREAMBLE = String.raw`%-------------------------
-% Resume in LaTeX, made with BestFit
+% Resume in LaTeX, made with Offerava
 % Format: Jake Gutierrez's resume template, MIT licence (github.com/jakegut/resume)
 % Compiles on Overleaf as is: New Project > Upload, or paste this into main.tex
 %------------------------

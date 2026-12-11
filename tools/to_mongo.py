@@ -1,4 +1,4 @@
-"""Copy BestFit's data into MongoDB, the database the site reads once MONGODB_URI is set on Vercel.
+"""Copy Offerava's data into MongoDB, the database the site reads once MONGODB_URI is set on Vercel.
 
     python tools/to_mongo.py                                   # dry run: what would be copied; nothing is written
     python tools/to_mongo.py --apply                           # copy the live Render Postgres (.env.render)
