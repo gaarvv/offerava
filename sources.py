@@ -64,54 +64,122 @@ def get(url: str, *, retries: int = 3, as_json: bool = False, timeout: int = 20)
     return None
 
 
-# Is a posting still open? Asked of its board just before we recommend a job or write a resume for it: a board can
-# close a posting hours after our twice-a-day read, and entry-level roles often close that fast. These boards answer
-# 404 for a closed posting; Ashby and Workable are asked for their whole list instead.
-_OPEN_API = {"Greenhouse": "https://boards-api.greenhouse.io/v1/boards/{board}/jobs/{id}",
-             "Lever": "https://api.lever.co/v0/postings/{board}/{id}",
-             "SmartRecruiters": "https://api.smartrecruiters.com/v1/companies/{board}/postings/{id}"}
-_LIST_API = {"Ashby": ("https://api.ashbyhq.com/posting-api/job-board/{board}", "id"),
-             "Workable": ("https://apply.workable.com/api/v1/widget/accounts/{board}", "shortcode")}
-_BOARD_IN_URL = [  # a posting's board and id, read from its address (jobs saved before "board" was kept, live finds)
+# Is a posting still open? Asked of the employer's own site before we recommend a job or write a resume for it (a
+# board can close a posting hours after our twice-a-day read, and entry-level roles often close that fast), and by the
+# refresh for each saved posting it didn't find this time. How each platform says "gone", as tested on 2026-12-11:
+#   Greenhouse, Lever, SmartRecruiters, Amazon, Apple, Microsoft: 404 for the posting.
+#   Workday: 404 "not found: Job_Posting_Anchor_ID", or a posting that's no longer posted or open to applications.
+#   Oracle Recruiting Cloud: an empty "items" list.   Google: an empty job record ('ds:0') in the job's page.
+#   Ashby, Workable: missing from the board's list.   IBM, Atlassian, remote boards: no per-posting answer; the
+#   refresh reads their whole list instead (see complete()).
+_BOARD_IN_URL = [  # a posting's platform and the parts its check needs, read from its address
     (re.compile(r"greenhouse\.io/([\w-]+)/jobs/(\d+)"), "Greenhouse"),
     (re.compile(r"greenhouse\.io/embed/job_app\?for=([\w-]+)&token=(\d+)"), "Greenhouse"),
     (re.compile(r"jobs\.lever\.co/([\w.-]+)/([0-9a-f-]{36})"), "Lever"),
     (re.compile(r"jobs\.smartrecruiters\.com/([\w-]+)/(\d+)"), "SmartRecruiters"),
     (re.compile(r"jobs\.ashbyhq\.com/([\w.%-]+)/([0-9a-f-]{36})"), "Ashby"),
+    (re.compile(r"https://([\w-]+)\.(wd\d+)\.myworkdayjobs\.com/(?:[a-z]{2}-[A-Z]{2}/)?([\w-]+)(/job/[^?#]+)"), "Workday"),
+    (re.compile(r"amazon\.jobs/[a-z]{2}(?:-[a-z]{2})?/jobs/(\d+)"), "Amazon"),
+    (re.compile(r"jobs\.apple\.com/[a-z]{2}-[a-z]{2}/details/([\d-]+)"), "Apple"),
+    (re.compile(r"google\.com/about/careers/applications/jobs/results/(\d+)"), "Google"),
+    (re.compile(r"apply\.careers\.microsoft\.com/careers/job/(\d+)"), "Microsoft"),
+    (re.compile(r"https://([^/]+)/hcmUI/CandidateExperience/[a-z]+/sites/([^/]+)/job/(\w+)"), "Oracle HCM"),
 ]
+_BY_BOARD = ("Greenhouse", "Lever", "SmartRecruiters", "Ashby", "Workable")  # checked by the "board" a scraper saved
 _board_lists: dict[str, tuple[float, set | None]] = {}
 
 
-def _board_of(j) -> tuple[str, str, str] | None:
-    if j.extra.get("board") and (j.source in _OPEN_API or j.source in _LIST_API):
-        return j.source, j.extra["board"], j.id
+def _board_of(j) -> tuple[str, tuple] | None:
+    if j.extra.get("board") and j.source in _BY_BOARD:
+        return j.source, (j.extra["board"], j.id)
     for rx, kind in _BOARD_IN_URL:
         m = rx.search(j.url or "")
         if m:
-            return kind, m.group(1), m.group(2)
+            return kind, m.groups()
     return None
 
 
+def _by_code(r) -> bool | None:
+    return True if r.status_code == 200 else False if r.status_code in (404, 410) else None
+
+
+def _in_list(kind: str, url: str, field_: str, pid: str) -> bool | None:
+    hit = _board_lists.get(url)
+    if not hit or time.time() - hit[0] > 600:
+        r = session.get(url, timeout=8)
+        ids = {str(x.get(field_)) for x in r.json().get("jobs", [])} if r.status_code == 200 else None
+        hit = _board_lists[url] = (time.time(), ids or None)  # an empty list may be a broken board: proves nothing
+    return None if hit[1] is None else pid in hit[1]
+
+
+def _workday_open(tenant, wd, site, path) -> bool | None:
+    r = session.get(f"https://{tenant}.{wd}.myworkdayjobs.com/wday/cxs/{tenant}/{site}{path}", timeout=8,
+                    headers={"Accept": "application/json"})
+    if r.status_code != 200:
+        return _by_code(r)
+    info = r.json().get("jobPostingInfo") or {}
+    if not info:
+        return None
+    return not (info.get("posted") is False or info.get("canApply") is False)
+
+
+def _google_open(pid) -> bool | None:
+    r = session.get(f"{_GOOGLE}{pid}", timeout=10)
+    m = re.search(r"AF_initDataCallback\(\{key: 'ds:0'.*?data:(\[.*?\]), sideChannel", r.text if r.status_code == 200 else "", re.S)
+    if not m:
+        return _by_code(r) if r.status_code != 200 else None
+    return True if pid in m.group(1) else False if m.group(1).strip() == "[]" else None
+
+
+def _oracle_open(host, site, pid) -> bool | None:
+    r = session.get(f"https://{host}/hcmRestApi/resources/latest/recruitingCEJobRequisitionDetails?onlyData=true"
+                    f"&finder=ById;Id=%22{pid}%22,siteNumber={site}", timeout=10)
+    return bool(r.json().get("items")) if r.status_code == 200 else _by_code(r)
+
+
+_CHECKS = {
+    "Greenhouse": lambda b, i: _by_code(session.get(f"https://boards-api.greenhouse.io/v1/boards/{b}/jobs/{i}", timeout=6)),
+    "Lever": lambda b, i: _by_code(session.get(f"https://api.lever.co/v0/postings/{b}/{i}", timeout=6)),
+    "SmartRecruiters": lambda b, i: _by_code(session.get(f"https://api.smartrecruiters.com/v1/companies/{b}/postings/{i}", timeout=6)),
+    "Ashby": lambda b, i: _in_list("Ashby", f"https://api.ashbyhq.com/posting-api/job-board/{b}", "id", i),
+    "Workable": lambda b, i: _in_list("Workable", f"https://apply.workable.com/api/v1/widget/accounts/{b}", "shortcode", i),
+    "Workday": _workday_open,
+    "Amazon": lambda i: _by_code(session.get(f"https://www.amazon.jobs/en/jobs/{i}", timeout=8)),
+    "Apple": lambda i: _by_code(session.get(f"https://jobs.apple.com/en-us/details/{i}", timeout=8)),
+    "Google": _google_open,
+    "Microsoft": lambda i: _ms_open(i),
+    "Oracle HCM": _oracle_open,
+}
+
+
 def still_open(j) -> bool | None:
-    """True: the board still lists it. False: the board says it's gone. None: can't tell (another kind of board, or
-    no clear answer), which callers treat as open."""
+    """True: its site still has it. False: its site says it's gone. None: can't tell (a site with no per-posting
+    answer, or no clear answer), which callers treat as open."""
     b = _board_of(j)
     if not b:
         return None
-    kind, board, pid = b
+    kind, parts = b
     try:
-        if kind in _OPEN_API:
-            code = session.get(_OPEN_API[kind].format(board=board, id=pid), timeout=6).status_code
-            return True if code == 200 else False if code in (404, 410) else None
-        url, field_ = _LIST_API[kind]
-        hit = _board_lists.get(f"{kind}:{board}")
-        if not hit or time.time() - hit[0] > 600:
-            r = session.get(url.format(board=board), timeout=8)
-            ids = {str(x.get(field_)) for x in r.json().get("jobs", [])} if r.status_code == 200 else None
-            hit = _board_lists[f"{kind}:{board}"] = (time.time(), ids or None)  # an empty list may be a broken board
-        return None if hit[1] is None else pid in hit[1]
-    except (requests.RequestException, ValueError, AttributeError):
+        return _CHECKS[kind](*parts)
+    except (requests.RequestException, ValueError, AttributeError, TypeError):
         return None
+
+
+# Which boards a refresh read in full: (source, company) pairs. A saved posting missing from a full read has closed;
+# one missing from a partial read (Workday's search, a list cut at its page limit, a board that failed) is asked about
+# with still_open() instead. fetch_boards() fills it.
+COMPLETE: set[tuple[str, str]] = set()
+
+
+class Batch(list):
+    """A fetcher's postings, marked when they're the board's whole list."""
+    complete = False
+
+
+def complete(jobs: list, whole: bool = True) -> "Batch":
+    b = Batch(jobs)
+    b.complete = whole
+    return b
 
 
 def html_to_text(s: str) -> str:
@@ -207,7 +275,7 @@ def greenhouse(company: str) -> list[Job]:
             url=j.get("absolute_url", ""), description=html_to_text(j.get("content", "")),
             posted=(j.get("updated_at") or "")[:10], extra={"board": company},
         ))
-    return out
+    return complete(out, data is not None)
 
 
 def lever(company: str) -> list[Job]:
@@ -227,7 +295,7 @@ def lever(company: str) -> list[Job]:
             description=desc + " " + j.get("additionalPlain", ""),
             posted=time.strftime("%Y-%m-%d", time.gmtime(posted / 1000)) if posted else "", extra={"board": company},
         ))
-    return out
+    return complete(out, data is not None)
 
 
 def ashby(company: str) -> list[Job]:
@@ -246,11 +314,12 @@ def ashby(company: str) -> list[Job]:
             posted=(j.get("publishedAt") or "")[:10],
             extra={"board": company, **({"salary": usfacts.pay(pay) or pay} if "$" in pay else {})},
         ))
-    return out
+    return complete(out, data is not None)
 
 
 def workable(company: str) -> list[Job]:
-    data = get(f"https://apply.workable.com/api/v1/widget/accounts/{company}?details=true", as_json=True) or {}
+    data = get(f"https://apply.workable.com/api/v1/widget/accounts/{company}?details=true", as_json=True)
+    whole, data = data is not None, data or {}
     out = []
     for j in data.get("jobs", []):
         locs = [", ".join(filter(None, [l.get("city"), l.get("country")])) for l in j.get("locations") or []]
@@ -263,7 +332,7 @@ def workable(company: str) -> list[Job]:
             url=j.get("url") or j.get("shortlink", ""), description=html_to_text(j.get("description", "")),
             posted=(j.get("published_on") or j.get("created_at") or "")[:10], extra={"board": company},
         ))
-    return out
+    return complete(out, whole)
 
 
 _SR_API = "https://api.smartrecruiters.com/v1/companies/{}/postings"
@@ -271,7 +340,7 @@ _SR_API = "https://api.smartrecruiters.com/v1/companies/{}/postings"
 
 def smartrecruiters(company: str) -> list[Job]:
     """US postings only (the API filters by country). Descriptions come later from fill_details()."""
-    out, offset = [], 0
+    out, offset, whole = [], 0, False
     while offset < 1000:
         data = get(f"{_SR_API.format(company)}?country=us&limit=100&offset={offset}", as_json=True) or {}
         items = data.get("content", [])
@@ -289,8 +358,9 @@ def smartrecruiters(company: str) -> list[Job]:
             ))
         offset += 100
         if len(items) < 100 or offset >= data.get("totalFound", 0):
+            whole = bool(data)
             break
-    return out
+    return complete(out, whole)
 
 
 _WD_POSTED = re.compile(r"(\d+)\+?\s*days?", re.I)
@@ -308,7 +378,7 @@ def workday(spec: str) -> list[Job]:
     tenant, wd, site, name = (spec.split("|") + [""] * 4)[:4]
     host = f"https://{tenant}.{wd}.myworkdayjobs.com"
     api = f"{host}/wday/cxs/{tenant}/{site}"
-    out, seen = [], set()
+    out, seen, whole = [], set(), True
     for q in WORKDAY_QUERIES:
         offset, total = 0, 1
         while offset < min(total, 100) and not _late():
@@ -316,9 +386,11 @@ def workday(spec: str) -> list[Job]:
                 r = session.post(f"{api}/jobs", timeout=20, headers={"Accept": "application/json"},
                                  json={"appliedFacets": {}, "limit": 20, "offset": offset, "searchText": q})
                 if r.status_code != 200:
+                    whole = False
                     break
                 data = r.json()
             except (requests.RequestException, ValueError):
+                whole = False
                 break
             if offset == 0:
                 total = data.get("total") or 0
@@ -337,7 +409,8 @@ def workday(spec: str) -> list[Job]:
             if not posts:
                 break
             offset += 20
-    return out
+        whole = whole and offset >= total and not _late()  # Workday's search stops at 100 a query
+    return complete(out, whole)
 
 
 WORKDAY_QUERIES = ("software engineer", "new grad", "data analyst", "data scientist")
@@ -406,24 +479,24 @@ def fill_details(jobs: list[Job], deadline: float, workers: int = 12) -> int:
 # ----------------------------------------------------------------------------- Remote boards
 def remotive() -> list[Job]:
     data = get("https://remotive.com/api/remote-jobs?category=software-dev", as_json=True)
-    return [Job(
+    return complete([Job(
         source="Remotive", id=str(j["id"]), title=j.get("title", ""),
         company=j.get("company_name", ""),
         location="Remote - " + (j.get("candidate_required_location") or ""),
         url=j.get("url", ""), description=html_to_text(j.get("description", "")),
         posted=(j.get("publication_date") or "")[:10],
-    ) for j in (data or {}).get("jobs", [])]
+    ) for j in (data or {}).get("jobs", [])], bool((data or {}).get("jobs")))
 
 
 def remoteok() -> list[Job]:
     data = get("https://remoteok.com/api", as_json=True) or []
-    return [Job(
+    return complete([Job(
         source="RemoteOK", id=str(j.get("id")), title=j.get("position", ""),
         company=j.get("company", ""), location="Remote - " + (j.get("location") or "Worldwide"),
         url=j.get("url", ""), description=html_to_text(j.get("description", "")) + " " +
         " ".join(j.get("tags") or []),
         posted=(j.get("date") or "")[:10],
-    ) for j in data if isinstance(j, dict) and j.get("position")]
+    ) for j in data if isinstance(j, dict) and j.get("position")], len(data) > 1)
 
 
 # ----------------------------------------------------------------------------- Big Tech career sites
@@ -434,7 +507,7 @@ _AMAZON_CATS = "".join(f"&category[]={c}" for c in ("software-development", "mac
 
 def amazon(_: str = "") -> list[Job]:
     """amazon.jobs search: the 1,000 newest US tech postings, each with its full description and qualifications."""
-    out = []
+    out, whole = [], False
     for offset in range(0, 1000, 100):
         if _late():
             break
@@ -451,8 +524,9 @@ def amazon(_: str = "") -> list[Job]:
                            location=x.get("normalized_location") or x.get("location", ""), url="https://www.amazon.jobs" + (x.get("job_path") or ""),
                            description=desc, posted=posted))
         if len(jobs) < 100 or offset + 100 >= (d.get("hits") or 0):
+            whole = bool(d)
             break
-    return out
+    return complete(out, whole)
 
 
 _GOOGLE = "https://www.google.com/about/careers/applications/jobs/results/"
@@ -461,7 +535,7 @@ _GOOGLE = "https://www.google.com/about/careers/applications/jobs/results/"
 def google(_: str = "") -> list[Job]:
     """Google's careers search page carries each result's full text in its page data (20 a page). US roles at the
     early-career and intern levels: the ones the product is for."""
-    out = []
+    out, whole = [], False
     for page in range(1, 41):
         if _late():
             break
@@ -483,9 +557,10 @@ def google(_: str = "") -> list[Job]:
                            location=" · ".join(locs), url=f"{_GOOGLE}{x[0]}-{slug}", description=desc,
                            posted=time.strftime("%Y-%m-%d", time.gmtime(ts)) if ts else ""))
         if len(rows) < 20:
+            whole = True
             break
         time.sleep(0.4)
-    return out
+    return complete(out, whole)
 
 
 _MS = "https://apply.careers.microsoft.com"
@@ -511,10 +586,20 @@ def _ms_get(url: str):
     return None
 
 
+def _ms_open(pid: str) -> bool | None:
+    """One posting's page on Microsoft's API (404 once it's gone), in turn with the other calls, without retries."""
+    with _ms_lock:
+        wait = _ms_last[0] + 3.0 - time.time()
+        if wait > 0:
+            time.sleep(wait)
+        _ms_last[0] = time.time()
+    return _by_code(session.get(f"{_MS}/api/pcsx/position_details?position_id={pid}&domain=microsoft.com&hl=en", timeout=10))
+
+
 def microsoft(_: str = "") -> list[Job]:
     """Microsoft's careers search (Eightfold): engineering and data roles in the US. Descriptions come from
     fill_details(), a share every refresh, and when someone opens the job."""
-    seen, out = set(), []
+    seen, out, ends = set(), [], 0
     for q in ("software engineer", "data"):  # most of its US tech roles; each page is a 3-second call
         for start in range(0, 300, 10):
             if _late():
@@ -535,13 +620,14 @@ def microsoft(_: str = "") -> list[Job]:
                     j.extra["workplace"] = x["workLocationOption"]
                 out.append(j)
             if len(pos) < 10:
+                ends += d is not None
                 break
-    return out
+    return complete(out, ends == 2)
 
 
 def apple(_: str = "") -> list[Job]:
     """jobs.apple.com search pages for the US (20 a page); the summary is in the page, the rest on the posting."""
-    out = []
+    out, whole = [], False
     for page in range(1, 31):
         if _late():
             break
@@ -562,21 +648,26 @@ def apple(_: str = "") -> list[Job]:
                            description=x.get("jobSummary", ""), posted=(x.get("postDateInGMT") or "")[:10],
                            extra={"detail": ("apple", f"https://jobs.apple.com/en-us/details/{pid}")}))
         if len(rows) < 20:
+            whole = True
             break
-    return out
+    return complete(out, whole)
 
 
 def ibm(_: str = "") -> list[Job]:
-    """IBM's careers search index, US only. It returns the first lines of each description."""
-    out = []
-    for frm in range(0, 1000, 100):
+    """IBM's careers search index, US only. It returns the first lines of each description. Sorted by id: by score
+    alone, every score ties and the pages overlap, so each read missed a different 3-6% of the list (tested
+    2026-12-11); by id, every read returns all of it, so a posting missing from a full read has closed."""
+    out, total = [], -1
+    for frm in range(0, 5000, 100):
         try:
             r = session.post("https://www-api.ibm.com/search/api/v2", timeout=20, json={
                 "appId": "careers", "scopes": ["careers2"], "size": 100, "from": frm, "lang": "zz", "localeSelector": {}, "p": 1,
                 "query": {"bool": {"must": [], "filter": [{"term": {"field_keyword_05": "United States"}}]}},
-                "sort": [{"_score": "desc"}],
+                "sort": [{"_id": "asc"}],
                 "_source": ["title", "url", "description", "field_keyword_17", "field_keyword_18", "field_keyword_19"]})
-            hits = (r.json().get("hits") or {}).get("hits") or [] if r.status_code == 200 else []
+            found = (r.json().get("hits") or {}) if r.status_code == 200 else {}
+            hits = found.get("hits") or []
+            total = (found.get("total") or {}).get("value", total) if frm == 0 else total
         except (requests.RequestException, ValueError):
             break
         for h in hits:
@@ -590,14 +681,15 @@ def ibm(_: str = "") -> list[Job]:
             out.append(j)
         if len(hits) < 100:
             break
-    return out
+    return complete(out, total > 0 and len({j.id for j in out}) == total)
 
 
 def atlassian(_: str = "") -> list[Job]:
     """Atlassian publishes every opening in one list; keep the ones open in the US."""
     import region
     out = []
-    for x in get("https://www.atlassian.com/endpoint/careers/listings", as_json=True, timeout=40) or []:
+    data = get("https://www.atlassian.com/endpoint/careers/listings", as_json=True, timeout=40)
+    for x in data or []:
         us = [re.sub(r"\s+", " ", l).strip() for l in x.get("locations") or [] if region.in_us(l)]
         if not us:
             continue
@@ -607,14 +699,14 @@ def atlassian(_: str = "") -> list[Job]:
                        f"https://www.atlassian.com/company/careers/details/{x.get('id')}", description=desc,
                        posted=((x.get("portalJobPost") or {}).get("updatedDate") or "")[:10],
                        extra={"workplace": "remote"} if all(l.lower().startswith("remote") for l in us) else {}))
-    return out
+    return complete(out, bool(data))
 
 
 def oracle_hcm(spec: str) -> list[Job]:
     """Oracle Recruiting Cloud sites (Oracle, JPMorgan Chase, ...). spec = "host|siteNumber|locationId or location|Name"."""
     host, site, where, name = (spec.split("|") + [""] * 4)[:4]
     loc = f"locationId={where}" if where.isdigit() else f"location={quote_plus(where or 'United States')}"
-    out = []
+    out, whole = [], False
     for offset in range(0, 600, 100):
         if _late():
             break
@@ -631,8 +723,9 @@ def oracle_hcm(spec: str) -> list[Job]:
                            extra={"detail": ("oracle", f"https://{host}/hcmRestApi/resources/latest/recruitingCEJobRequisitionDetails"
                                              f"?expand=all&onlyData=true&finder=ById;Id=%22{x.get('Id')}%22,siteNumber={site}")}))
         if len(rows) < 100 or offset + 100 >= (items.get("TotalJobsCount") or 0):
+            whole = bool(d)
             break
-    return out
+    return complete(out, whole)
 
 
 def html_to_text_lines(s: str) -> str:
@@ -668,7 +761,7 @@ def keka(spec: str) -> list[Job]:
             posted=(j.get("publishedOn") or "")[:10],
             extra={"src_min": int(m.group(1))} if m else {},
         ))
-    return out
+    return complete(out, isinstance(data, list) and bool(data))
 
 
 CAREER_SITES = {"amazon": amazon, "google": google, "microsoft": microsoft, "apple": apple, "ibm": ibm,
@@ -708,8 +801,11 @@ def fetch_boards(cfg: dict) -> list[Job]:
         if name:
             for j in res:
                 j.company = name
-        log(f"  {fn.__name__:<15} {(arg or '')[:40]:<40} {len(res):>4} jobs")
+        if getattr(res, "complete", False):
+            COMPLETE.update((j.source, j.company) for j in res)
+        log(f"  {fn.__name__:<15} {(arg or '')[:40]:<40} {len(res):>4} jobs{'' if getattr(res, 'complete', False) else ' (partial)'}")
         return res
 
+    COMPLETE.clear()
     with ThreadPoolExecutor(max_workers=24) as ex:  # waiting on the network, not the CPU
         return [j for batch in ex.map(run, tasks) for j in batch]

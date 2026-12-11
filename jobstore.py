@@ -19,7 +19,7 @@ import sources
 from sources import Job, fetch_boards, fill_details, linkedin_fill_details, linkedin_search, log
 
 CLOSED_AFTER_HOURS = float(os.environ.get("CLOSED_AFTER_HOURS", "36"))
-WHOLE_LIST = ("Greenhouse", "Lever", "Ashby", "Workable")  # boards whose one answer holds every open posting
+ASK_MISSING_SECONDS = float(os.environ.get("ASK_MISSING_SECONDS", "420"))  # a refresh's time to ask about missing postings
 MULTI_LOC = re.compile(r"\d+\s+locations", re.I)  # Workday lists these as "3 Locations" until the detail call
 RECHECK_SECONDS = 60  # other processes (Vercel instances, the cron run) may refresh the shared DB
 _pool: list[Job] | None = None
@@ -176,9 +176,9 @@ def refresh(cfg: dict, linkedin: bool = True, budget: float | None = None) -> di
             fetched = fetch_boards(cfg)
         finally:
             sources.PAGING_DEADLINE[0] = 0.0
-        # Boards that send every open posting in one answer: one of theirs missing from today's answer has closed now,
-        # not CLOSED_AFTER_HOURS from now. A board that failed sent nothing, so its jobs wait for the slow rule.
-        answered = {(j.source, j.company) for j in fetched if j.source in WHOLE_LIST}
+        # Boards read in full this time (sources.COMPLETE): a saved posting of theirs that's missing has closed, now,
+        # not CLOSED_AFTER_HOURS from now. The rest are asked about one by one after the save (_ask_missing).
+        answered = set(sources.COMPLETE)
         boards = [j for j in fetched if keep_any(j) and (location_ok(j, cfg) or MULTI_LOC.search(j.location))]
         # Counted for the landing page: tech postings in the US that were read and kept out, and why.
         seen_us = [j for j in fetched if location_ok(j, cfg) and title_relevant(j.title)]
@@ -259,13 +259,31 @@ def refresh(cfg: dict, linkedin: bool = True, budget: float | None = None) -> di
                 raise
             global _pool
             _pool = None  # force reload on next read
+        asked, closed = _ask_missing(db, now, deadline)
         _save_snapshot(str(now))  # first, so an instance that sees this refresh finds its copy
         set_meta("last_refresh", str(now))
-        stats = {"jobs": len(found), "new_descriptions": filled, "seconds": round(time.time() - t0, 1)}
+        stats = {"jobs": len(found), "new_descriptions": filled, "asked": asked, "closed": closed,
+                 "seconds": round(time.time() - t0, 1)}
         log(f"Refresh done: {stats}")
         return stats
     finally:
         _refresh_lock.release()
+
+
+def _ask_missing(db, now: float, deadline: float) -> tuple[int, int]:
+    """Saved postings this refresh didn't find (a partial read such as Workday's search, a board that failed, a
+    live-search find): ask each one's own site, and drop the ones it says are gone. Microsoft's go last: its API takes
+    one call every 3 seconds."""
+    budget = min(ASK_MISSING_SECONDS, deadline - time.time())
+    if budget < 15:
+        log("No time left to ask about postings this refresh didn't find")
+        return 0, 0
+    missing = [_row_to_job(r) for r in db.execute(_SLIM + " WHERE last_seen < ?", (now,)).fetchall()]
+    askable = sorted((j for j in missing if sources._board_of(j)), key=lambda j: j.source == "Microsoft")
+    gone = check_open(askable, budget=budget, workers=24) if askable else set()
+    db.executemany("DELETE FROM jobs WHERE key=?", [(k,) for k in gone])
+    log(f"Missing this time: {len(missing)}; asked their sites about {len(askable)}; {len(gone)} closed, dropped")
+    return len(askable), len(gone)
 
 
 def pool() -> list[Job]:
@@ -332,7 +350,7 @@ def mark_closed(keys: set[str]) -> None:
     log(f"Closed on their boards: {', '.join(sorted(keys))}")
 
 
-def check_open(jobs: list[Job], budget: float = 4.0) -> set[str]:
+def check_open(jobs: list[Job], budget: float = 4.0, workers: int = 16) -> set[str]:
     """Ask the boards whether these jobs are still open, all at once and for at most `budget` seconds. Returns the
     keys of the ones that have closed (already known or found now) and hides those everywhere. A job its board can't
     vouch for either way counts as open; each job is asked at most once every OPEN_RECHECK seconds per process."""
@@ -343,7 +361,7 @@ def check_open(jobs: list[Job], budget: float = 4.0) -> set[str]:
     if not todo:
         return gone
     found = set()
-    ex = ThreadPoolExecutor(max_workers=min(16, len(todo)))
+    ex = ThreadPoolExecutor(max_workers=min(workers, len(todo)))
     asks = {ex.submit(sources.still_open, j): j for j in todo}
     try:
         for f in as_completed(asks, timeout=budget):

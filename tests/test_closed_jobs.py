@@ -60,14 +60,23 @@ def fake_boards(asked, answers):
     return get
 
 
-def refresh_with(jobs):
-    real = jobstore.fetch_boards, jobstore.fill_details
+def refresh_with(jobs, whole=None, site=lambda j: None):
+    """A refresh whose boards send these postings. whole: the (source, company) boards read in full (default: every
+    Greenhouse board that sent something, as its one answer holds every open posting). site: what a posting's own
+    site says when the refresh asks about one it didn't find (default: no answer)."""
+    real = jobstore.fetch_boards, jobstore.fill_details, sources.still_open
+
+    def fetch(cfg):
+        sources.COMPLETE.clear()
+        sources.COMPLETE.update(whole if whole is not None else {(j.source, j.company) for j in jobs if j.source == "Greenhouse"})
+        return [Job(**{**j.__dict__, "extra": dict(j.extra)}) for j in jobs]
     try:
         jobstore.fill_details = lambda need, deadline: 0
-        jobstore.fetch_boards = lambda cfg: [Job(**{**j.__dict__, "extra": dict(j.extra)}) for j in jobs]
-        jobstore.refresh(CFG, linkedin=False, budget=60)
+        jobstore.fetch_boards = fetch
+        sources.still_open = site
+        return jobstore.refresh(CFG, linkedin=False, budget=60)
     finally:
-        jobstore.fetch_boards, jobstore.fill_details = real
+        jobstore.fetch_boards, jobstore.fill_details, sources.still_open = real
 
 
 def fresh_db():
@@ -223,6 +232,96 @@ def test_a_posting_missing_from_a_board_that_answered_goes_at_the_next_refresh()
     left = {r["key"] for r in server.conn().execute("SELECT key FROM jobs")}
     assert "Greenhouse:57" not in left
     assert {"Workday:w1", "Greenhouse:60", "Greenhouse:56"} <= left
+
+
+def test_a_posting_missing_from_a_partial_read_is_asked_about_and_dropped_only_if_gone():
+    """Workday's search stops at 100 a query, so a posting it didn't return this time may still be open: its own site
+    is asked. Gone: dropped now. Open, or no answer: kept (the 36-hour rule still applies)."""
+    fresh_db()
+    wd = lambda i: Job("Workday", f"acme:SWE_JR{i}", f"Software Engineer {i}", "Acme", "New York, NY",
+                       f"https://acme.wd5.myworkdayjobs.com/en-US/Careers/job/NYC/SWE_JR{i}", TEXT, TODAY)
+    keep = [gh(i) for i in range(70, 76)]
+    refresh_with(keep + [wd(1), wd(2), wd(3)], whole=set())
+    said = {"Workday:acme:SWE_JR1": False, "Workday:acme:SWE_JR2": True}
+    stats = refresh_with(keep, whole=set(), site=lambda j: said.get(j.key))
+    left = {r["key"] for r in server.conn().execute("SELECT key FROM jobs")}
+    assert "Workday:acme:SWE_JR1" not in left
+    assert {"Workday:acme:SWE_JR2", "Workday:acme:SWE_JR3"} <= left
+    assert stats["asked"] == 3 and stats["closed"] == 1, stats
+
+
+def test_every_platform_with_a_per_posting_answer_is_read_right():
+    """The answers each platform gave on 2026-12-11 for an open posting and for one that's gone."""
+    wd_url = "https://acme.wd5.myworkdayjobs.com/en-US/Careers/job/NYC/SWE_JR1"
+    google = lambda data: f"<script>AF_initDataCallback({{key: 'ds:0', hash: '1', data:{data}, sideChannel: {{}}}});</script>"
+    cases = [  # (job, answer, expected)
+        (Job("Workday", "acme:SWE_JR1", "SWE", "Acme", "NYC", wd_url), Answer(404, {}), False),
+        (Job("Workday", "acme:SWE_JR1", "SWE", "Acme", "NYC", wd_url), Answer(200, {"jobPostingInfo": {"posted": True, "canApply": True}}), True),
+        (Job("Workday", "acme:SWE_JR1", "SWE", "Acme", "NYC", wd_url), Answer(200, {"jobPostingInfo": {"posted": True, "canApply": False}}), False),
+        (Job("Workday", "acme:SWE_JR1", "SWE", "Acme", "NYC", wd_url), Answer(429, {}), None),
+        (Job("Amazon", "10625210", "SDE", "Amazon", "Seattle", "https://www.amazon.jobs/en/jobs/10625210/sde-ii"), Answer(404), False),
+        (Job("Amazon", "10625210", "SDE", "Amazon", "Seattle", "https://www.amazon.jobs/en/jobs/10625210/sde-ii"), Answer(200), True),
+        (Job("Apple", "200699187", "SWE", "Apple", "Cupertino", "https://jobs.apple.com/en-us/details/200699187/swe"), Answer(404), False),
+        (Job("Microsoft", "1970393557054310", "SWE", "Microsoft", "Redmond", "https://apply.careers.microsoft.com/careers/job/1970393557054310"), Answer(404), False),
+        (Job("Google", "75046531895304902", "SWE", "Google", "NYC", "https://www.google.com/about/careers/applications/jobs/results/75046531895304902-swe"),
+         type("A", (), {"status_code": 200, "text": google('[["75046531895304902","SWE"]]')})(), True),
+        (Job("Google", "75046531895304902", "SWE", "Google", "NYC", "https://www.google.com/about/careers/applications/jobs/results/75046531895304902-swe"),
+         type("A", (), {"status_code": 200, "text": google("[]")})(), False),
+        (Job("Oracle HCM", "CX_45001:351338", "SWE", "Oracle", "Austin", "https://eeho.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_45001/job/351338"),
+         Answer(200, {"items": []}), False),
+        (Job("Oracle HCM", "CX_45001:351338", "SWE", "Oracle", "Austin", "https://eeho.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_45001/job/351338"),
+         Answer(200, {"items": [{"Id": "351338"}]}), True),
+        (Job("IBM", "147062", "SWE", "IBM", "NYC", "https://careers.ibm.com/careers/JobDetail?jobId=147062"), Answer(404), None),
+    ]
+    real, asked = sources.session.get, []
+    sources._ms_last[0] = 0.0
+    try:
+        for job, answer, expected in cases:
+            sources.session.get = lambda url, timeout=None, headers=None, a=answer: asked.append(url) or a
+            assert sources.still_open(job) is expected, (job.key, job.url, expected)
+    finally:
+        sources.session.get = real
+    assert "https://acme.wd5.myworkdayjobs.com/wday/cxs/acme/Careers/job/NYC/SWE_JR1" in asked
+    assert any("finder=ById;Id=%22351338%22,siteNumber=CX_45001" in u for u in asked)
+    assert not any("ibm.com" in u for u in asked), "IBM has no per-posting answer: it isn't asked"
+
+
+def test_only_boards_read_in_full_are_marked_complete():
+    real = dict(sources.BOARDS)
+    try:
+        sources.BOARDS["greenhouse_companies"] = lambda slug: sources.complete([Job("Greenhouse", "1", "SWE", "x", "NYC", "u")])
+        sources.BOARDS["lever_companies"] = lambda slug: sources.complete([Job("Lever", "2", "SWE", "y", "NYC", "u")], False)
+        sources.BOARDS["workday_sites"] = lambda spec: [Job("Workday", "3", "SWE", "z", "NYC", "u")]
+        sources.fetch_boards({"greenhouse_companies": ["acme|Acme"], "lever_companies": ["bee|Bee"], "workday_sites": ["t|wd1|s|Tco"]})
+    finally:
+        sources.BOARDS.clear()
+        sources.BOARDS.update(real)
+    assert sources.COMPLETE == {("Greenhouse", "Acme")}, sources.COMPLETE
+
+
+def test_ibm_counts_as_read_in_full_only_when_every_posting_came_back():
+    def ibm_with(pages, total):
+        calls = iter(pages)
+
+        class R:
+            status_code = 200
+
+            def __init__(self, ids):
+                self.ids = ids
+
+            def json(self):
+                return {"hits": {"total": {"value": total}, "hits": [
+                    {"_id": i, "_source": {"title": "SWE", "url": f"https://careers.ibm.com/careers/JobDetail?jobId={i}"}} for i in self.ids]}}
+        real = sources.session.post
+        try:
+            sources.session.post = lambda url, timeout=None, json=None: R(next(calls))
+            return sources.ibm()
+        finally:
+            sources.session.post = real
+    full = ibm_with([range(100), range(100, 150)], 150)
+    assert full.complete and len(full) == 150
+    overlapping = ibm_with([range(100), range(50, 100)], 150)  # the pages overlapped: some postings never came back
+    assert not overlapping.complete
 
 
 def test_the_scrapers_keep_the_board_each_posting_came_from():
