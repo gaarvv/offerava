@@ -58,6 +58,8 @@
     "fetch_descriptions_for_top": 120
   },
   "greenhouse_companies": [
+    "thealleninstitute|Ai2",
+    "arcinstitute|Arc Institute",
     "spacex|SpaceX",
     "databricks|Databricks",
     "rocketlab|Rocket Lab Corporation",
@@ -305,6 +307,13 @@
     "Continental|Continental"
   ],
   "workday_sites": [
+    "cmu|wd115|CMU|Carnegie Mellon University",
+    "cmu|wd115|SEI|CMU Software Engineering Institute",
+    "umd|wd1|UMCP|University of Maryland",
+    "wustl|wd1|External|WashU",
+    "hhmi|wd1|External|HHMI",
+    "massgeneralbrigham|wd1|MGBExternal|Mass General Brigham",
+    "msk|wd108|MSKCC_Careers_Primary|Memorial Sloan Kettering",
     "nvidia|wd5|NVIDIAExternalCareerSite|NVIDIA",
     "salesforce|wd12|External_Career_Site|Salesforce",
     "adobe|wd5|external_experienced|Adobe",
@@ -376,7 +385,8 @@
     "ibm",
     "atlassian",
     "oracle|eeho.fa.us2.oraclecloud.com|CX_45001|United States|Oracle",
-    "oracle|jpmc.fa.oraclecloud.com|CX_1001|United States|JPMorgan Chase"
+    "oracle|jpmc.fa.oraclecloud.com|CX_1001|United States|JPMorgan Chase",
+    "oracle|ecsr.fa.us2.oraclecloud.com|CX_1|United States|Vanderbilt University|search"
   ],
   "keka_companies": []
 }

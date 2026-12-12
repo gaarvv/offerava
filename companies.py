@@ -66,10 +66,14 @@ CATEGORY = {
     **{n: "Semiconductors" for n in ("Intel", "AMD", "Qualcomm", "Texas Instruments", "Micron", "KLA", "Analog Devices",
                                      "NXP", "Cadence", "Marvell", "Broadcom", "Applied Materials")},
 }
-CATEGORIES = ["Big Tech", "AI", "Fintech", "Finance", "Space & mobility", "Tech", "Semiconductors", "Consulting"]
+CATEGORIES = ["Big Tech", "AI", "Fintech", "Finance", "Space & mobility", "Tech", "Semiconductors", "Consulting",
+              "Universities & research"]
 
 
 def category(name: str, kind: str = "") -> str:
+    import capexempt  # it imports this module for key()
+    if capexempt.record(name):
+        return "Universities & research"
     if name in CATEGORY:
         return CATEGORY[name]
     return {"Tracked live": "Tech", "": "Tech"}.get(kind, kind)
@@ -156,6 +160,11 @@ DOMAINS = {
     "Astronomer": "astronomer.io", "Starburst": "starburst.io", "Hex": "hex.tech", "Factory": "factory.ai", "Livekit": "livekit.io",
     "Epic Games": "epicgames.com", "Headway": "headway.co", "Pinterest": "pinterest.com", "Instacart": "instacart.com",
     "Fin": "fin.ai",
+    # universities and research institutes (capexempt.py)
+    "Carnegie Mellon University": "cmu.edu", "CMU Software Engineering Institute": "sei.cmu.edu",
+    "University of Maryland": "umd.edu", "WashU": "washu.edu", "Vanderbilt University": "vanderbilt.edu", "HHMI": "hhmi.org",
+    "Mass General Brigham": "massgeneralbrigham.org", "Memorial Sloan Kettering": "mskcc.org",
+    "Arc Institute": "arcinstitute.org", "Ai2": "allenai.org",
 }
 
 

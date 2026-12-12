@@ -703,28 +703,33 @@ def atlassian(_: str = "") -> list[Job]:
 
 
 def oracle_hcm(spec: str) -> list[Job]:
-    """Oracle Recruiting Cloud sites (Oracle, JPMorgan Chase, ...). spec = "host|siteNumber|locationId or location|Name"."""
-    host, site, where, name = (spec.split("|") + [""] * 4)[:4]
+    """Oracle Recruiting Cloud sites (Oracle, JPMorgan Chase, ...). spec = "host|siteNumber|locationId or location|Name"
+    with an optional "|search": a site whose postings are mostly not tech (a university, a hospital) is asked for the
+    Workday search words instead of read whole, so its nurses and accountants don't fill the pool."""
+    host, site, where, name, mode = (spec.split("|") + [""] * 5)[:5]
     loc = f"locationId={where}" if where.isdigit() else f"location={quote_plus(where or 'United States')}"
-    out, whole = [], False
-    for offset in range(0, 600, 100):
-        if _late():
-            break
-        d = get(f"https://{host}/hcmRestApi/resources/latest/recruitingCEJobRequisitions?onlyData=true"
-                f"&expand=requisitionList.secondaryLocations&finder=findReqs;siteNumber={site},limit=100,offset={offset},"
-                f"{loc},sortBy=POSTING_DATES_DESC", as_json=True) or {}
-        items = (d.get("items") or [{}])[0]
-        rows = items.get("requisitionList") or []
-        for x in rows:
-            where_ = " · ".join(filter(None, [x.get("PrimaryLocation")] + [s.get("Name") for s in x.get("secondaryLocations") or []]))
-            out.append(Job(source="Oracle HCM", id=f"{site}:{x.get('Id')}", title=x.get("Title", ""), company=name or host.split(".")[0].title(),
-                           location=where_ or x.get("PrimaryLocationCountry", ""), posted=(x.get("PostedDate") or "")[:10],
-                           url=f"https://{host}/hcmUI/CandidateExperience/en/sites/{site}/job/{x.get('Id')}",
-                           extra={"detail": ("oracle", f"https://{host}/hcmRestApi/resources/latest/recruitingCEJobRequisitionDetails"
-                                             f"?expand=all&onlyData=true&finder=ById;Id=%22{x.get('Id')}%22,siteNumber={site}")}))
-        if len(rows) < 100 or offset + 100 >= (items.get("TotalJobsCount") or 0):
-            whole = bool(d)
-            break
+    out, whole, seen = [], False, set()
+    searches = [f"keyword={quote_plus(q)}," for q in WORKDAY_QUERIES] if mode == "search" else [""]
+    for kw in searches:
+        for offset in range(0, 600, 100):
+            if _late():
+                break
+            d = get(f"https://{host}/hcmRestApi/resources/latest/recruitingCEJobRequisitions?onlyData=true"
+                    f"&expand=requisitionList.secondaryLocations&finder=findReqs;siteNumber={site},{kw}limit=100,offset={offset},"
+                    f"{loc},sortBy=POSTING_DATES_DESC", as_json=True) or {}
+            items = (d.get("items") or [{}])[0]
+            rows = [x for x in items.get("requisitionList") or [] if x.get("Id") not in seen]
+            seen.update(x.get("Id") for x in rows)
+            for x in rows:
+                where_ = " · ".join(filter(None, [x.get("PrimaryLocation")] + [s.get("Name") for s in x.get("secondaryLocations") or []]))
+                out.append(Job(source="Oracle HCM", id=f"{site}:{x.get('Id')}", title=x.get("Title", ""), company=name or host.split(".")[0].title(),
+                               location=where_ or x.get("PrimaryLocationCountry", ""), posted=(x.get("PostedDate") or "")[:10],
+                               url=f"https://{host}/hcmUI/CandidateExperience/en/sites/{site}/job/{x.get('Id')}",
+                               extra={"detail": ("oracle", f"https://{host}/hcmRestApi/resources/latest/recruitingCEJobRequisitionDetails"
+                                                 f"?expand=all&onlyData=true&finder=ById;Id=%22{x.get('Id')}%22,siteNumber={site}")}))
+            if len(items.get("requisitionList") or []) < 100 or offset + 100 >= (items.get("TotalJobsCount") or 0):
+                whole = bool(d) and not kw   # a keyword search never reads the whole site
+                break
     return complete(out, whole)
 
 

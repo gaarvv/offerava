@@ -142,6 +142,12 @@ def norm(name: str) -> str:
 
 def site_companies() -> list[str]:
     names = {n for n, _, _ in companies.DIRECTORY}
+    # every board in config.json, so a board added since the last local scrape is matched too
+    cfg = json.loads((ROOT / "config.json").read_text(encoding="utf-8"))
+    for k in ("greenhouse_companies", "lever_companies", "ashby_companies", "workable_companies", "smartrecruiters_companies"):
+        names |= {e.partition("|")[2] or e.partition("|")[0] for e in cfg.get(k, [])}
+    names |= {e.split("|")[3] for e in cfg.get("workday_sites", []) if e.count("|") >= 3}
+    names |= {e.split("|")[4] for e in cfg.get("career_sites", []) if e.startswith("oracle|") and e.count("|") >= 4}
     db = ROOT / "data" / "us.db"
     if db.exists():
         names |= {r[0] for r in sqlite3.connect(db).execute("select distinct company from jobs") if r[0]}

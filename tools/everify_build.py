@@ -68,6 +68,14 @@ ALIASES: dict[str, list[str]] = {
     "Citi": ["=CITIGROUP"], "Visa": ["!VISA INC"], "Point72 ": ["POINT72"], "Astranis": ["ASTRANIS SPACE TECHNOLOGIES"],
     "Eightsleep": ["=EIGHT SLEEP"], "Cognition": ["COGNITION AI"], "Tonal": ["TONAL SYSTEMS"],
     "Montecarlodata": ["MONTE CARLO DATA"], "Highnote": ["HIGHNOTE PLATFORM"], "Observe.AI": ["OBSERVE AI"],
+    "PwC": ["PRICEWATERHOUSECOOPERS"],
+    # universities and research institutes (capexempt.py): the full name, never a short form anyone can file under
+    "HHMI": ["HOWARD HUGHES MEDICAL INSTITUTE"], "WashU": ["WASHINGTON UNIVERSITY IN ST LOUIS"],
+    "University of Maryland": ["UNIVERSITY OF MARYLAND COLLEGE PARK"], "Ai2": ["ALLEN INSTITUTE FOR ARTIFICIAL INTELLIGENCE"],
+    "Memorial Sloan Kettering": ["MEMORIAL SLOAN KETTERING CANCER CENTER"],
+    "CMU Software Engineering Institute": ["=CARNEGIE MELLON UNIVERSITY"],
+    # namesakes only: Linear Labs is a motor maker; RAILWAY and GRAB TECHNOLOGY entries can't be tied to the companies
+    "Linear": [], "Railway": [], "Grab": [],
     # namesakes only, or no entry we can tie to the company: Column (the bank is Column N.A.), IMC (the trading firm),
     # Brex (BREX CORP and BREX LLC aren't Brex Inc.), Hopper, Warp
     "Column": [], "IMC": [], "Brex": [], "Hopper": [], "Warp": [],

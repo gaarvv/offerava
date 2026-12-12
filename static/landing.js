@@ -64,6 +64,7 @@
     ['How is the score worked out?', 'It’s how well your resume reads to that one posting, out of 100: the skills it asks for that your resume shows (55), its job title on your resume (15), the experience it asks for against yours (20), and the basics every resume needs (10). Every job shows its parts.'],
     ['How do you know whether a job sponsors visas?', 'From the posting’s own words. “We are unable to sponsor” means no; “visa sponsorship is available” means yes; export-control and clearance language means citizenship or a green card is required. Most postings say nothing, so beside the posting’s words we show the company’s own record: how many new H-1B petitions USCIS approved for it in fiscal {FY}, the latest full year USCIS has published, from its public Employer Data Hub. That is history, labelled as history, never a promise for one job.'],
     ['I’m on STEM OPT. Can I tell which employers use E-Verify?', 'Yes. A STEM OPT extension is only allowed at an employer enrolled in E-Verify, so every company we track is checked against USCIS’s public E-Verify Employer Search, and one switch shows only the enrolled ones. A company can enroll some offices and not others, so ask the employer for its E-Verify company ID before you fill in your Form I-983. If we found no enrollment, it may be enrolled under another legal name.'],
+    ['Is there a way around the H-1B lottery?', 'Sometimes. Universities, nonprofits affiliated with them (such as teaching hospitals) and nonprofit research institutes can usually file an H-1B outside the yearly cap, so without the lottery and at any time of year. We check these employers by hand, mark their jobs Cap-exempt, and one switch shows only those. How a role is filed is the employer’s call, so ask early. A cap-exempt H-1B doesn’t carry over: moving to a regular company later goes through the lottery.'],
     ['What will the AI change on my resume, and what won’t it touch?', 'It rewords your points in the posting’s language where they’re true, puts the most relevant work first and fits it to one page. It never changes your employers, titles, dates or school, never adds a skill you don’t show, and never invents a number. Anything it can’t confirm is flagged for you.'],
     ['Does anything renew?', 'No. Every pass is a one-time payment for a fixed number of days. When it ends you’re back on Free, and there’s nothing to cancel.'],
     ['Is my resume shared with anyone?', 'No. It’s used to score jobs for you and, when you ask, to write a version for a job. It’s never sold or shown to employers.'],
@@ -151,7 +152,7 @@
     <section class="lx-sec lx-fine" data-nav="light" data-stop><div class="lx-wrap lx-split">
       <div class="lx-copy">
         <h2 data-split>We read the fine print, so the filters work.</h2>
-        <p class="lx-fade">Visa sponsorship, years of experience, pay and work style come from each posting’s own words. Most postings say nothing about visas, so beside them you see how many new H-1Bs USCIS approved for the company${cfg?.h1b_fy ? ` in fiscal ${cfg.h1b_fy}` : ''}. That’s its history, not a promise for one job. On STEM OPT? One switch shows only employers enrolled in E-Verify.</p>
+        <p class="lx-fade">Visa sponsorship, years of experience, pay and work style come from each posting’s own words. Most postings say nothing about visas, so beside them you see how many new H-1Bs USCIS approved for the company${cfg?.h1b_fy ? ` in fiscal ${cfg.h1b_fy}` : ''}. That’s its history, not a promise for one job. On STEM OPT? One switch shows only employers enrolled in E-Verify. Another shows universities and research institutes, which can usually file an H-1B without the lottery.</p>
         <p class="lx-proof lx-fade" data-live="sponsors" hidden></p>
         <p class="lx-proof lx-fade" data-live="pay" hidden></p>
       </div>
@@ -435,7 +436,7 @@
 
   function planCard(p, free, esc, i = 0) {
     const isFree = p.id === 'free';
-    const items = isFree ? ['Every job and every score', 'Filters for years, sponsorship, E-Verify and pay', `${free} tailored resume${free === 1 ? '' : 's'} a day`, 'Resume builder and job tracker'] : PRO;
+    const items = isFree ? ['Every job and every score', 'Visa filters: H-1B record, E-Verify, cap-exempt', `${free} tailored resume${free === 1 ? '' : 's'} a day`, 'Resume builder and job tracker'] : PRO;
     return `<div class="lx-plan${p.hot ? ' hot' : ''}" style="--i:${i}">
       ${p.hot ? `<span class="lx-plan-tag">${esc(p.hot)}</span>` : ''}
       <h3>${esc(p.name)}</h3>

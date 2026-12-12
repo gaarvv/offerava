@@ -57,6 +57,13 @@ DATA = {
 "name": "Affirm",
 "since": "2013-06-25"
 },
+"ai2": {
+"legal_names": [
+"The Allen Institute for Artificial Intelligence"
+],
+"name": "Ai2",
+"since": "2023-07-27"
+},
 "airbnb": {
 "legal_names": [
 "Airbnb, Inc. and its subsidiaries and affiliates"
@@ -155,6 +162,13 @@ DATA = {
 "name": "Applied Materials",
 "since": "2014-02-25"
 },
+"arc institute": {
+"legal_names": [
+"Arc Research Institute"
+],
+"name": "Arc Institute",
+"since": "2022-08-28"
+},
 "asana": {
 "legal_names": [
 "Asana, Inc."
@@ -204,6 +218,20 @@ DATA = {
 ],
 "name": "Attentive",
 "since": "2020-01-28"
+},
+"autodesk": {
+"legal_names": [
+"Autodesk, Inc."
+],
+"name": "Autodesk",
+"since": "2008-10-20"
+},
+"baker hughes": {
+"legal_names": [
+"BAKER HUGHES HOLDINGS LLC"
+],
+"name": "Baker Hughes",
+"since": "2026-05-19"
 },
 "bandwidth": {
 "legal_names": [
@@ -326,6 +354,13 @@ DATA = {
 "name": "Broadcom",
 "since": "2019-07-18"
 },
+"broadridge": {
+"legal_names": [
+"Broadridge Financial Solutions, Inc."
+],
+"name": "Broadridge",
+"since": "2013-07-09"
+},
 "buoyant": {
 "legal_names": [
 "Buoyant Inc",
@@ -358,6 +393,13 @@ DATA = {
 ],
 "name": "Capital One",
 "since": "2014-10-27"
+},
+"carnegie mellon university": {
+"legal_names": [
+"Carnegie Mellon University"
+],
+"name": "Carnegie Mellon University",
+"since": "2010-06-09"
 },
 "carta": {
 "legal_names": [
@@ -443,6 +485,13 @@ DATA = {
 ],
 "name": "Clover Health",
 "since": "2015-01-12"
+},
+"cmu software engineering institute": {
+"legal_names": [
+"Carnegie Mellon University"
+],
+"name": "CMU Software Engineering Institute",
+"since": "2010-06-09"
 },
 "cockroach labs": {
 "legal_names": [
@@ -839,6 +888,14 @@ DATA = {
 "name": "Hex",
 "since": "2023-06-16"
 },
+"hhmi": {
+"legal_names": [
+"Howard Hughes Medical Institute",
+"Howard Hughes Medical Institute- WEST Region"
+],
+"name": "HHMI",
+"since": "2015-03-16"
+},
 "highnote": {
 "legal_names": [
 "Highnote Platform Inc"
@@ -852,6 +909,13 @@ DATA = {
 ],
 "name": "HighRadius",
 "since": "2014-06-05"
+},
+"hightouch": {
+"legal_names": [
+"Carry Technologies, Inc"
+],
+"name": "Hightouch",
+"since": "2025-07-29"
 },
 "homelight": {
 "legal_names": [
@@ -999,6 +1063,13 @@ DATA = {
 "name": "Livekit",
 "since": "2026-05-27"
 },
+"llamaindex": {
+"legal_names": [
+"LlamaIndex Inc."
+],
+"name": "Llamaindex",
+"since": "2025-03-25"
+},
 "lowe s": {
 "legal_names": [
 "Lowes Companies, Inc."
@@ -1026,6 +1097,27 @@ DATA = {
 ],
 "name": "Marvell",
 "since": "2023-08-09"
+},
+"mass general brigham": {
+"legal_names": [
+"Mass General Brigham"
+],
+"name": "Mass General Brigham",
+"since": "2015-06-04"
+},
+"mastercard": {
+"legal_names": [
+"Mastercard"
+],
+"name": "Mastercard",
+"since": "2018-07-06"
+},
+"memorial sloan kettering": {
+"legal_names": [
+"Memorial Sloan Kettering Cancer Center"
+],
+"name": "Memorial Sloan Kettering",
+"since": "2014-12-18"
 },
 "mercury": {
 "legal_names": [
@@ -1232,6 +1324,13 @@ DATA = {
 "name": "NVIDIA",
 "since": "2009-03-06"
 },
+"nxp": {
+"legal_names": [
+"NXP USA, Inc."
+],
+"name": "NXP",
+"since": "2009-09-15"
+},
 "observe ai": {
 "legal_names": [
 "Observe AI Inc"
@@ -1397,6 +1496,13 @@ DATA = {
 ],
 "name": "PTC",
 "since": "2008-02-14"
+},
+"pwc": {
+"legal_names": [
+"PricewaterhouseCoopers IT Services US LLC"
+],
+"name": "PwC",
+"since": "2022-08-04"
 },
 "qualcomm": {
 "legal_names": [
@@ -1806,6 +1912,15 @@ DATA = {
 "name": "Treasury Prime",
 "since": "2023-09-21"
 },
+"trimble": {
+"legal_names": [
+"Trimble",
+"Trimble Company Inc",
+"Trimble Inc."
+],
+"name": "Trimble",
+"since": "2008-02-29"
+},
 "twilio": {
 "legal_names": [
 "Twilio Inc"
@@ -1836,6 +1951,14 @@ DATA = {
 "name": "UiPath",
 "since": "2021-02-10"
 },
+"university of maryland": {
+"legal_names": [
+"University of Maryland College Park",
+"University of Maryland, College Park"
+],
+"name": "University of Maryland",
+"since": "2015-06-16"
+},
 "upgrade": {
 "legal_names": [
 "Upgrade"
@@ -1849,6 +1972,14 @@ DATA = {
 ],
 "name": "\u014cURA",
 "since": "2023-08-01"
+},
+"vanderbilt university": {
+"legal_names": [
+"The Vanderbilt University",
+"Vanderbilt University"
+],
+"name": "Vanderbilt University",
+"since": "2019-12-19"
 },
 "veeva": {
 "legal_names": [
@@ -1901,6 +2032,21 @@ DATA = {
 "name": "Warner Bros. Discovery",
 "since": "2009-11-02"
 },
+"washu": {
+"legal_names": [
+"Washington University in St. Louis (Danforth)",
+"Washington University in St. Louis (WUSM)"
+],
+"name": "WashU",
+"since": "2008-12-31"
+},
+"wealthfront": {
+"legal_names": [
+"Wealthfront Corporation"
+],
+"name": "Wealthfront",
+"since": "2026-10-06"
+},
 "webflow": {
 "legal_names": [
 "Webflow, Inc."
@@ -1952,6 +2098,14 @@ DATA = {
 ],
 "name": "Yugabyte",
 "since": "2016-07-06"
+},
+"zeta": {
+"legal_names": [
+"Zeta Global",
+"Zeta Global Corp"
+],
+"name": "Zeta",
+"since": "2017-10-19"
 },
 "zilliz": {
 "legal_names": [
