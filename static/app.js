@@ -288,7 +288,7 @@ const FAQ = cfg => {
 const aiLimits = () => ({ free: state.config?.limits?.free_ai ?? 1, pro: state.config?.limits?.pro_ai ?? 25 });
 const aiResumes = n => `${n} AI resume${n === 1 ? '' : 's'}`;
 const PLAN_FEATURES = () => [`Up to ${aiLimits().pro} tailored resumes a day`, 'A referral note and cold email with each', 'Email when a strong new match posts', 'Everything in Free'];
-const FREE_FEATURES = () => ['Every job and every score', 'Filters for years, sponsorship and pay', `${aiResumes(aiLimits().free)} a day`, 'Resume builder and job tracker'];
+const FREE_FEATURES = () => ['Every job and every score', 'Filters for years, sponsorship, E-Verify and pay', `${aiResumes(aiLimits().free)} a day`, 'Resume builder and job tracker'];
 // One source for every Free vs Pro comparison on the site: [feature, free, pro].
 const COMPARE = () => [
   ['Job search: job sites and company career pages, filtered to your titles, places and experience', '✓', '✓'],
@@ -779,6 +779,10 @@ const refuses = j => j.sponsor === 'no' || j.sponsor === 'citizen';
 const H1B_SRC = 'https://www.uscis.gov/tools/reports-and-studies/h-1b-employer-data-hub';
 const h1bShort = h => `${fmtN(h.new)} new H-1B${h.new === 1 ? '' : 's'} in FY${h.fy}`;
 const h1bTitle = (h, co) => `USCIS approved ${fmtN(h.new)} new H-1B petition${h.new === 1 ? '' : 's'} for ${co} in fiscal ${h.fy}, plus ${fmtN(h.cont)} extension${h.cont === 1 ? '' : 's'} and transfers. The company’s history, not a promise for this job.`;
+// E-Verify (everify.py): a STEM OPT extension is only allowed at an enrolled employer. A record means the company has an
+// open account under a name we match; no record is "not found", never "not enrolled".
+const EV_SRC = 'https://www.e-verify.gov/e-verify-employer-search';
+const EV_TIP = 'Only companies enrolled in E-Verify. A STEM OPT extension is only allowed at an E-Verify employer.';
 const h1bTag = j => j.h1b?.new > 0 && !refuses(j) ? `<span class="tagx" title="${esc(h1bTitle(j.h1b, j.company))}">${h1bShort(j.h1b)}</span>` : '';
 const TYPE_OPTS = [['full-time', 'Full-time'], ['internship', 'Internship'], ['contract', 'Contract'], ['part-time', 'Part-time']];
 const TYPE_SHORT = Object.fromEntries(TYPE_OPTS);
@@ -808,10 +812,10 @@ async function renderJobs(q) {
   // other filters. They live in the URL (so a link, a refresh or Back gives the same list) and the last ones used are
   // remembered for next time.
   const LISTS = ['exp', 'type', 'work', 'city', 'sponsor', 'company', 'source'];
-  const F0 = { date: '', exp: [], type: [], work: [], city: [], sponsor: [], company: [], source: [], match: '', salary: false, fits: true, saved: false, sort: 'relevant' };
-  const inUrl = q && [...LISTS, 'date', 'match', 'salary', 'fits', 'saved', 'sort'].some(k => q.has(k));
+  const F0 = { date: '', exp: [], type: [], work: [], city: [], sponsor: [], company: [], source: [], match: '', salary: false, everify: false, fits: true, saved: false, sort: 'relevant' };
+  const inUrl = q && [...LISTS, 'date', 'match', 'salary', 'everify', 'fits', 'saved', 'sort'].some(k => q.has(k));
   const F = inUrl ? { ...F0, ...Object.fromEntries([...LISTS.map(k => [k, (q.get(k) || '').split(',').filter(Boolean).map(decodeURIComponent)]),
-                      ['date', q.get('date') || ''], ['match', q.get('match') || ''], ['salary', q.get('salary') === '1'],
+                      ['date', q.get('date') || ''], ['match', q.get('match') || ''], ['salary', q.get('salary') === '1'], ['everify', q.get('everify') === '1'],
                       ['fits', q.get('fits') !== '0'], ['saved', q.get('saved') === '1'], ['sort', q.get('sort') || 'relevant']]) }
     : { ...F0, ...store.get('oo.jobf2', {}), saved: false };
   // Saved jobs: in the account's tracker, or (signed out) in this browser until they sign up, when they move across.
@@ -845,6 +849,7 @@ async function renderJobs(q) {
         ${PILLS.map(([k, label]) => `<button type="button" class="fpill" data-pop="${k}" aria-expanded="false" aria-controls="fpop">${label}${chev}</button>`).join('')}
         <button type="button" class="fpill ftoggle" data-t="fits" aria-pressed="${F.fits}" title="Hide jobs whose posting asks for more experience than you have">Fits my experience</button>
         <button type="button" class="fpill ftoggle" data-t="salary" aria-pressed="${F.salary}">Shows salary</button>
+        <button type="button" class="fpill ftoggle" data-t="everify" aria-pressed="${F.everify}" title="${EV_TIP}">E-Verify (STEM OPT)</button>
         <button type="button" class="fpill ftoggle" data-t="saved" aria-pressed="${F.saved}" id="savedPill">Saved</button>
         <button type="button" class="linkish fclear" id="fclear">Clear all</button>
       </div>
@@ -874,13 +879,14 @@ async function renderJobs(q) {
   let list = [], sel = q?.get('job') || null, tab = q?.get('tab') || 'score', pop = null;
   const jd = {}, ai = {}, busy = new Set();  // busy: jobs whose resume is being polished in this tab right now
   // remembered between searches: the filters that mean the same in any search (a company or a city may not be there)
-  const keep = () => store.set('oo.jobf2', Object.fromEntries(['date', 'exp', 'type', 'work', 'sponsor', 'match', 'salary', 'fits', 'sort'].map(k => [k, F[k]])));
+  const keep = () => store.set('oo.jobf2', Object.fromEntries(['date', 'exp', 'type', 'work', 'sponsor', 'match', 'salary', 'everify', 'fits', 'sort'].map(k => [k, F[k]])));
   const syncUrl = () => {
     const u = new URLSearchParams();
     for (const k of LISTS) if (F[k].length) u.set(k, F[k].map(encodeURIComponent).join(','));
     if (F.date) u.set('date', F.date);
     if (F.match) u.set('match', F.match);
     if (F.salary) u.set('salary', '1');
+    if (F.everify) u.set('everify', '1');
     if (!F.fits) u.set('fits', '0');
     if (F.saved) u.set('saved', '1');
     if (F.sort !== 'relevant') u.set('sort', F.sort);
@@ -901,6 +907,7 @@ async function renderJobs(q) {
     source: j => !F.source.length || F.source.includes(j.source),
     match: j => F.match !== 'exact' || !j.related,
     salary: j => !F.salary || !!j.salary,
+    everify: j => !F.everify || !!j.everify,
     fits: j => !F.fits || j.exp_ok,
     saved: j => !F.saved || !!j.status,
     q: j => !qq() || [j.title, j.company, j.location, ...j.matched, ...j.missing].join(' ').toLowerCase().includes(qq()),
@@ -924,7 +931,7 @@ async function renderJobs(q) {
     $$('[data-t]').forEach(b => b.setAttribute('aria-pressed', F[b.dataset.t]));
     const nSaved = d.jobs.filter(j => j.status).length;
     $('#savedPill').textContent = nSaved ? `Saved · ${fmtN(nSaved)}` : 'Saved';
-    $('#fclear').hidden = !(LISTS.some(k => F[k].length) || F.date || F.match || F.salary || F.saved || qq());
+    $('#fclear').hidden = !(LISTS.some(k => F[k].length) || F.date || F.match || F.salary || F.everify || F.saved || qq());
   }
   function fillPop() {  // the open panel's options and counts; redrawn in place so focus stays where it is
     const [k, label, kind, opts] = PILLS.find(x => x[0] === pop);
@@ -1130,6 +1137,7 @@ async function renderJobs(q) {
           ${row('Experience asked', jobs.map(j => `<span class="${j.exp_ok ? '' : 'cmp-warn'}">${esc(yrs(j))}</span>`))}
           ${row('Pay', jobs.map(j => j.salary ? esc(lpa(j.salary)) : '<span class="hint">Not stated</span>'))}
           ${row('Visa sponsorship', jobs.map(j => esc(SPONSOR_SHORT[j.sponsor] || 'Not stated')))}
+          ${row('E-Verify (STEM OPT)', jobs.map(j => j.everify ? 'Enrolled' : '<span class="hint">Not found</span>'))}
           ${row('New H-1Bs (USCIS)', jobs.map(j => j.h1b ? `<span title="${esc(h1bTitle(j.h1b, j.company))}">${fmtN(j.h1b.new)}<small> in FY${j.h1b.fy}</small></span>` : '<span class="hint">No record found</span>'))}
           ${row('Where', jobs.map(j => `${esc(j.location || '')}<br><small>${esc(WORK_SHORT[j.work] || 'On-site')}</small>`))}
           ${row('Posted', jobs.map(j => j.posted ? ago(j.posted) : j.seen ? `Found ${ago(j.seen)}` : '<span class="hint">No date</span>'))}
@@ -1291,7 +1299,10 @@ function visaHTML(j) {
   const past = !h ? `We found no USCIS H-1B record for ${esc(j.company)}. That can mean it files under another legal name, not that it never sponsors.`
     : `USCIS approved <b>${fmtN(h.new)}</b> new H-1B petition${h.new === 1 ? '' : 's'} for ${esc(j.company)} in fiscal ${h.fy}${h.prev_new != null ? ` (${fmtN(h.prev_new)} the year before)` : ''}, and ${fmtN(h.cont)} extension${h.cont === 1 ? '' : 's'} and transfers.`;
   return `<div class="jd-sec"><h4>Visa sponsorship</h4><p>${says}</p><p>${past}</p>
-    <p class="hint">Past approvals are the company’s history, not a promise for this job. <a class="linkish" href="${H1B_SRC}" target="_blank" rel="noopener">USCIS H-1B Employer Data Hub ↗</a></p></div>`;
+    <p class="hint">Past approvals are the company’s history, not a promise for this job. <a class="linkish" href="${H1B_SRC}" target="_blank" rel="noopener">USCIS H-1B Employer Data Hub ↗</a></p></div>
+    <div class="jd-sec"><h4>E-Verify, for STEM OPT</h4><p>${j.everify ? `${esc(j.company)} is enrolled in E-Verify, so this job can count toward a STEM OPT extension.`
+      : `We found no E-Verify enrollment for ${esc(j.company)}. It may be enrolled under another legal name: ask before counting on a STEM OPT extension here.`}</p>
+    <p class="hint">Enrollment can cover only some of a company’s offices. Ask the employer for its E-Verify company ID, which goes on your Form I-983. <a class="linkish" href="${EV_SRC}" target="_blank" rel="noopener">E-Verify Employer Search ↗</a></p></div>`;
 }
 
 function jobAboutHTML(j, r) {
@@ -2096,7 +2107,7 @@ async function renderCompanies(qs) {
       return `<article class="co-card ${c.tracked && c.jobs ? '' : 'quiet'}">
         <div class="tc-top">${logoHTML(c.name, true, c.domain)}<div style="min-width:0"><h3>${esc(c.name)}</h3><span class="co-kind">${esc(c.category)}</span></div></div>
         <p class="co-line">${jobsLine}</p>
-        ${c.h1b?.new > 0 ? `<p class="co-line co-h1b" title="${esc(h1bTitle(c.h1b, c.name))}">${h1bShort(c.h1b)} <span class="hint">· USCIS</span></p>` : ''}
+        ${c.h1b?.new > 0 || c.everify ? `<p class="co-line co-h1b">${c.h1b?.new > 0 ? `<span title="${esc(h1bTitle(c.h1b, c.name))}">${h1bShort(c.h1b)}</span>` : ''}${c.h1b?.new > 0 && c.everify ? ' · ' : ''}${c.everify ? `<span title="${esc(EV_TIP.replace('Only companies', 'Enrolled'))}">E-Verify</span>` : ''} <span class="hint">· USCIS</span></p>` : ''}
         <div class="tc-foot">${c.tracked && c.jobs ? `<button class="btn sm" data-co="${esc(c.name)}">See ${fmtN(c.jobs)} ${c.jobs === 1 ? 'job' : 'jobs'}</button>` : ''}
           ${c.careers ? `<a class="btn sm ${c.tracked && c.jobs ? 'ghost' : ''}" href="${esc(c.careers)}" target="_blank" rel="noopener">Careers site ↗</a>` : ''}</div>
       </article>`;
@@ -2171,6 +2182,7 @@ async function openCompany(name, loc) {
     $('#modalCard').innerHTML = `<button class="icon-btn x" data-close aria-label="Close">✕</button>
       <h2>${esc(name)} <small class="hint">· ${r.jobs.length} open ${loc === 'Remote' ? 'remote' : `in ${esc(loc || 'the US')}`}</small></h2>
       ${r.h1b ? `<p class="co-h1b-full">H-1B approvals (USCIS): ${r.h1b.years.map(y => `<b>${fmtN(y.new)}</b> new, ${fmtN(y.continuing)} extensions in FY${y.fy}`).join(' · ')}. Past filings, not a promise. <a class="linkish" href="${H1B_SRC}" target="_blank" rel="noopener">Source ↗</a></p>` : ''}
+      ${r.everify ? `<p class="co-h1b-full">Enrolled in E-Verify, so its jobs can count toward a STEM OPT extension. <a class="linkish" href="${EV_SRC}" target="_blank" rel="noopener">Source ↗</a></p>` : ''}
       ${yoe != null ? `<label class="switch inline"><input type="checkbox" id="coFits" ${fitsOnly ? 'checked' : ''}><span></span><div>Only jobs that fit my experience (${yoe} yrs) · ${r.jobs.filter(ok).length}</div></label>`
         : '<p class="hint">Sign in and add your resume to see your fit score for each job.</p>'}
       <div class="co-jobs">${rows.map(j => `<div class="co-job">

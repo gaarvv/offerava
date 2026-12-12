@@ -38,6 +38,7 @@ import ai
 import alerts
 import ats
 import companies
+import everify
 import h1b
 import emailer
 import fulfil
@@ -1041,7 +1042,7 @@ def _results(a: Actor, key: str, p: dict) -> dict:
                     "seen": "" if j.posted or not j.extra.get("first_seen")
                     else time.strftime("%Y-%m-%d", time.gmtime(j.extra["first_seen"])),
                     "work": j.extra.get("workplace") or livesearch.workplace(j), "salary": j.extra.get("salary", ""), "sponsor": j.extra.get("sponsor", ""),
-                    "h1b": h1b.for_job(j), "min_years": j.extra.get("min_years"), "level": j.extra.get("level", ""),
+                    "h1b": h1b.for_job(j), "everify": everify.for_job(j), "min_years": j.extra.get("min_years"), "level": j.extra.get("level", ""),
                     "exp_ok": livesearch.exp_ok(j, yoe), "partial": bool(j.extra.get("partial")),
                     "related": livesearch.title_match(j.title, p["titles"]) == "related", "type": livesearch.job_type(j),
                     "score": s["score"], "parts": s["parts"], "matched": s["matched"], "missing": s["missing"],
@@ -1585,7 +1586,8 @@ def company_search(request: Request, q: str = Query("", max_length=80), loc: str
             continue
         n = counts.get(k, {"all": 0, "here": 0, "fresher": 0})
         row = {**c, "category": companies.category(c["name"], c.get("kind", "")), "jobs": n["here"], "jobs_all": n["all"],
-               "fresher_jobs": n["fresher"], "domain": _domain_of(c["name"]), "h1b": h1b.record(c["name"])}
+               "fresher_jobs": n["fresher"], "domain": _domain_of(c["name"]), "h1b": h1b.record(c["name"]),
+               "everify": everify.record(c["name"])}
         cats[row["category"]] += 1
         if cat and row["category"] != cat:
             continue
@@ -1616,6 +1618,7 @@ def company_jobs(request: Request, name: str = Query(max_length=80), loc: str = 
     jobs.sort(key=lambda j: j.posted or "", reverse=True)       # newest first...
     jobs.sort(key=lambda j: -(scores.get(j.key) or 0))           # ...within best fit for this person, when signed in
     return {"name": name, "loc": loc, "yoe": user["yoe"] if user else None, "h1b": h1b.full(name),
+            "everify": everify.record(name),
             "jobs": [{
         "key": j.key, "title": j.title, "location": j.location, "posted": (j.posted or "")[:10], "url": j.url,
         "min_years": j.extra.get("min_years"), "level": j.extra.get("level", ""), "score": scores.get(j.key),
