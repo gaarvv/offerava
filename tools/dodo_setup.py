@@ -87,9 +87,10 @@ def main(apply: bool):
     if len(ids) != len(USD_PLANS):
         sys.exit("Not every pass has a product; nothing set on Vercel.")
     for name, value in values.items():
-        subprocess.run(VERCEL + ["env", "rm", name, "production", "--yes"], cwd=ROOT, capture_output=True)
-        done = subprocess.run(VERCEL + ["env", "add", name, "production", "--sensitive"], cwd=ROOT, input=value,
-                              text=True, capture_output=True)
+        # one overwrite in place: removing first and then adding could leave a variable missing if the add failed.
+        # The value goes in on stdin, never on the command line.
+        done = subprocess.run(VERCEL + ["env", "add", name, "--environment", "production", "--sensitive", "--force"],
+                              cwd=ROOT, input=value, text=True, capture_output=True)
         print(f"  Vercel {name}: {'set' if done.returncode == 0 else 'FAILED ' + done.stderr.strip()[-200:]}")
     print("\nNow redeploy (git push, or: vercel --prod) and buy the Sprint pass once to check it end to end.")
 
