@@ -390,6 +390,10 @@ body{overflow-x:clip}  /* hidden made body a scroll box, so nothing inside it co
 .jobs-page .app-head .sub{font-size:14px;max-width:80ch}
 .jobs-page #upState:empty{display:none}
 .fbar-wrap{position:sticky;top:var(--top);z-index:20;background:var(--bg);margin:0 0 12px;padding:10px 0}
+/* While a filter is open, the phones' tab bar steps aside. The open filter (a bottom sheet up to 600px, a dropdown
+   above that) lives inside the page's own layer (.view, z-index 1), under the fixed tab bar (60), which covered the
+   sheet's Reset and "Show N jobs". */
+body:has(#fpop:not([hidden])) .tabbar{visibility:hidden}
 .fbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .jl-head .fsearch{flex:1 1 auto;min-width:0;height:36px;padding:0 14px;font-size:14px;border-radius:999px}
 .fpill{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 14px;border-radius:999px;cursor:pointer;
