@@ -118,6 +118,26 @@ ALIASES = {
     "Workday": ["WORKDAY"],
     "Snowflake": ["SNOWFLAKE"],
     "Databricks": ["DATABRICKS"],
+    # universities and research institutes (cap-exempt, capexempt.py), checked against the FY2025-26 hub (2026-12-14)
+    "Carnegie Mellon University": ["=CARNEGIE MELLON UNIVERSITY"],
+    # the SEI's staff are CMU employees, but many of its roles need a US clearance: CMU's record would mislead there
+    "CMU Software Engineering Institute": [],
+    "University of Maryland": ["=UNIVERSITY OF MARYLAND", "UNIVERSITY OF MARYLAND COLLEGE PARK"],  # not its medical system
+    "WashU": ["WASHINGTON UNIVERSITY IN ST LOUIS"],   # not George Washington, Western Washington, ...
+    "HHMI": ["HOWARD HUGHES MEDICAL INSTITUTE"],      # not HOWARD HUGHES MANAGEMENT (real estate)
+    # the system and its two founding hospitals, all hiring through the one careers site
+    "Mass General Brigham": ["MASS GENERAL BRIGHAM", "BRIGHAM AND WOMENS HOSPITAL", "MASSACHUSETTS GENERAL HOSPITAL"],
+    "Memorial Sloan Kettering": ["MEMORIAL SLOAN KETTERING"],
+    "Vanderbilt University": ["=VANDERBILT UNIVERSITY"],   # Vanderbilt University Medical Center is its own employer
+    "Ai2": ["ALLEN INSTITUTE FOR ARTIFICIAL"],         # the plain ALLEN INSTITUTE is the other Allen research nonprofit
+    "Arc Institute": ["ARC RESEARCH INSTITUTE"],       # files as ARC RESEARCH INSTITUTE DBA ARC INSTITUTE
+    # boards added to config.json since the last build (checked 2026-12-14): LINEAR LABS is an electric-motor maker, not
+    # Linear (linear.app); GRAB TECHNOLOGY can't be tied to Grab; the site's Zeta is the banking-software company
+    # (jobs.lever.co/zeta), and ZETA GLOBAL is the marketing one
+    "Linear": [], "Grab": [], "Zeta": [],
+    # PwC US files under its member firms; PWC US GROUP alone was a tenth of it
+    "PwC": ["PRICEWATERHOUSECOOPERS", "PWC ADVISORY SERVICES", "PWC US", "PWC PRODUCT SALES"],
+    "Baker Hughes": ["BAKER HUGHES"],                  # BAKER HUGHES COMPANY, OILFIELD OPERATIONS, HOLDINGS
 }
 # legal names that share a prefix with a company but are a different business
 EXCLUDE = {"TARGET": {"TARGET MEDIA", "TARGET HOSPITALITY", "TARGET LOGISTICS"}, "APPLE": {"APPLE LEISURE",

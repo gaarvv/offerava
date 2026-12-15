@@ -272,9 +272,49 @@ DATA = {
 }
 }
 },
+"ai2": {
+"legal_names": [
+"ALLEN INSTITUTE FOR ARTIFICIAL INTELLIGENCE",
+"ALLEN INSTITUTE FOR ARTIFICIAL"
+],
+"name": "Ai2",
+"years": {
+"2022": {
+"continuing": 0,
+"continuing_denied": 0,
+"new": 0,
+"new_denied": 0
+},
+"2023": {
+"continuing": 0,
+"continuing_denied": 0,
+"new": 12,
+"new_denied": 0
+},
+"2024": {
+"continuing": 4,
+"continuing_denied": 0,
+"new": 5,
+"new_denied": 0
+},
+"2025": {
+"continuing": 6,
+"continuing_denied": 0,
+"new": 6,
+"new_denied": 0
+},
+"2026": {
+"continuing": 2,
+"continuing_denied": 0,
+"new": 4,
+"new_denied": 0
+}
+}
+},
 "airbnb": {
 "legal_names": [
-"AIRBNB"
+"AIRBNB",
+"AIRBNB PAYMENTS"
 ],
 "name": "Airbnb",
 "years": {
@@ -303,10 +343,10 @@ DATA = {
 "new_denied": 0
 },
 "2026": {
-"continuing": 10,
-"continuing_denied": 0,
-"new": 2,
-"new_denied": 0
+"continuing": 134,
+"continuing_denied": 3,
+"new": 25,
+"new_denied": 1
 }
 }
 },
@@ -424,7 +464,7 @@ DATA = {
 "2026": {
 "continuing": 10859,
 "continuing_denied": 113,
-"new": 6024,
+"new": 6025,
 "new_denied": 76
 }
 }
@@ -772,6 +812,44 @@ DATA = {
 }
 }
 },
+"arc institute": {
+"legal_names": [
+"ARC RESEARCH INSTITUTE"
+],
+"name": "Arc Institute",
+"years": {
+"2022": {
+"continuing": 0,
+"continuing_denied": 0,
+"new": 0,
+"new_denied": 0
+},
+"2023": {
+"continuing": 0,
+"continuing_denied": 0,
+"new": 0,
+"new_denied": 0
+},
+"2024": {
+"continuing": 1,
+"continuing_denied": 0,
+"new": 7,
+"new_denied": 0
+},
+"2025": {
+"continuing": 10,
+"continuing_denied": 0,
+"new": 10,
+"new_denied": 0
+},
+"2026": {
+"continuing": 9,
+"continuing_denied": 0,
+"new": 7,
+"new_denied": 0
+}
+}
+},
 "asana": {
 "legal_names": [
 "ASANA"
@@ -963,6 +1041,84 @@ DATA = {
 }
 }
 },
+"autodesk": {
+"legal_names": [
+"AUTODESK"
+],
+"name": "Autodesk",
+"years": {
+"2022": {
+"continuing": 204,
+"continuing_denied": 1,
+"new": 31,
+"new_denied": 1
+},
+"2023": {
+"continuing": 202,
+"continuing_denied": 1,
+"new": 39,
+"new_denied": 0
+},
+"2024": {
+"continuing": 164,
+"continuing_denied": 0,
+"new": 52,
+"new_denied": 0
+},
+"2025": {
+"continuing": 166,
+"continuing_denied": 4,
+"new": 50,
+"new_denied": 0
+},
+"2026": {
+"continuing": 156,
+"continuing_denied": 2,
+"new": 67,
+"new_denied": 5
+}
+}
+},
+"baker hughes": {
+"legal_names": [
+"BAKER HUGHES",
+"BAKER HUGHES OILFIELD OPERATIONS",
+"BAKER HUGHES HOLDINGS"
+],
+"name": "Baker Hughes",
+"years": {
+"2022": {
+"continuing": 15,
+"continuing_denied": 2,
+"new": 2,
+"new_denied": 1
+},
+"2023": {
+"continuing": 7,
+"continuing_denied": 0,
+"new": 3,
+"new_denied": 1
+},
+"2024": {
+"continuing": 8,
+"continuing_denied": 0,
+"new": 3,
+"new_denied": 1
+},
+"2025": {
+"continuing": 8,
+"continuing_denied": 0,
+"new": 3,
+"new_denied": 0
+},
+"2026": {
+"continuing": 3,
+"continuing_denied": 0,
+"new": 3,
+"new_denied": 0
+}
+}
+},
 "bandwidth": {
 "legal_names": [
 "BANDWIDTH"
@@ -1151,9 +1307,9 @@ DATA = {
 "new_denied": 0
 },
 "2026": {
-"continuing": 314,
+"continuing": 316,
 "continuing_denied": 12,
-"new": 122,
+"new": 123,
 "new_denied": 3
 }
 }
@@ -1512,6 +1668,44 @@ DATA = {
 }
 }
 },
+"broadridge": {
+"legal_names": [
+"BROADRIDGE FINANCIAL SOLUTIONS"
+],
+"name": "Broadridge",
+"years": {
+"2022": {
+"continuing": 129,
+"continuing_denied": 0,
+"new": 8,
+"new_denied": 0
+},
+"2023": {
+"continuing": 69,
+"continuing_denied": 0,
+"new": 4,
+"new_denied": 0
+},
+"2024": {
+"continuing": 99,
+"continuing_denied": 0,
+"new": 5,
+"new_denied": 0
+},
+"2025": {
+"continuing": 106,
+"continuing_denied": 0,
+"new": 9,
+"new_denied": 0
+},
+"2026": {
+"continuing": 54,
+"continuing_denied": 0,
+"new": 5,
+"new_denied": 0
+}
+}
+},
 "cadence": {
 "legal_names": [
 "CADENCE DESIGN SYSTEMS"
@@ -1624,6 +1818,44 @@ DATA = {
 "continuing_denied": 8,
 "new": 418,
 "new_denied": 4
+}
+}
+},
+"carnegie mellon university": {
+"legal_names": [
+"CARNEGIE MELLON UNIVERSITY"
+],
+"name": "Carnegie Mellon University",
+"years": {
+"2022": {
+"continuing": 50,
+"continuing_denied": 1,
+"new": 66,
+"new_denied": 1
+},
+"2023": {
+"continuing": 57,
+"continuing_denied": 2,
+"new": 60,
+"new_denied": 1
+},
+"2024": {
+"continuing": 47,
+"continuing_denied": 1,
+"new": 57,
+"new_denied": 0
+},
+"2025": {
+"continuing": 51,
+"continuing_denied": 1,
+"new": 45,
+"new_denied": 2
+},
+"2026": {
+"continuing": 70,
+"continuing_denied": 0,
+"new": 28,
+"new_denied": 0
 }
 }
 },
@@ -1934,7 +2166,7 @@ DATA = {
 "new_denied": 1
 },
 "2026": {
-"continuing": 1169,
+"continuing": 1170,
 "continuing_denied": 11,
 "new": 345,
 "new_denied": 3
@@ -2663,10 +2895,10 @@ DATA = {
 "new_denied": 3
 },
 "2026": {
-"continuing": 2052,
-"continuing_denied": 32,
-"new": 663,
-"new_denied": 11
+"continuing": 2126,
+"continuing_denied": 33,
+"new": 678,
+"new_denied": 12
 }
 }
 },
@@ -3700,7 +3932,7 @@ DATA = {
 "new_denied": 6
 },
 "2026": {
-"continuing": 3965,
+"continuing": 3966,
 "continuing_denied": 49,
 "new": 2201,
 "new_denied": 37
@@ -3935,6 +4167,46 @@ DATA = {
 }
 }
 },
+"hhmi": {
+"legal_names": [
+"HOWARD HUGHES MEDICAL INSTITUTE HHMI",
+"HOWARD HUGHES MEDICAL INSTITUTE HH",
+"HOWARD HUGHES MEDICAL INSTITUTE"
+],
+"name": "HHMI",
+"years": {
+"2022": {
+"continuing": 67,
+"continuing_denied": 1,
+"new": 72,
+"new_denied": 0
+},
+"2023": {
+"continuing": 46,
+"continuing_denied": 2,
+"new": 89,
+"new_denied": 0
+},
+"2024": {
+"continuing": 55,
+"continuing_denied": 1,
+"new": 65,
+"new_denied": 0
+},
+"2025": {
+"continuing": 68,
+"continuing_denied": 0,
+"new": 48,
+"new_denied": 0
+},
+"2026": {
+"continuing": 63,
+"continuing_denied": 0,
+"new": 45,
+"new_denied": 1
+}
+}
+},
 "highradius": {
 "legal_names": [
 "HIGHRADIUS"
@@ -4042,9 +4314,9 @@ DATA = {
 "new_denied": 0
 },
 "2026": {
-"continuing": 0,
-"continuing_denied": 0,
-"new": 0,
+"continuing": 3,
+"continuing_denied": 1,
+"new": 2,
 "new_denied": 0
 }
 }
@@ -4438,8 +4710,8 @@ DATA = {
 },
 "jpmorgan chase": {
 "legal_names": [
-"JPMORGAN CHASE",
-"JPMORGAN CHASE AND"
+"JPMORGAN CHASE AND",
+"JPMORGAN CHASE"
 ],
 "name": "JPMorgan Chase",
 "years": {
@@ -4468,10 +4740,10 @@ DATA = {
 "new_denied": 2
 },
 "2026": {
-"continuing": 99,
-"continuing_denied": 2,
-"new": 59,
-"new_denied": 0
+"continuing": 2320,
+"continuing_denied": 24,
+"new": 460,
+"new_denied": 7
 }
 }
 },
@@ -4544,7 +4816,7 @@ DATA = {
 "new_denied": 0
 },
 "2026": {
-"continuing": 0,
+"continuing": 1,
 "continuing_denied": 0,
 "new": 0,
 "new_denied": 0
@@ -4817,6 +5089,44 @@ DATA = {
 }
 }
 },
+"llamaindex": {
+"legal_names": [
+"LLAMAINDEX"
+],
+"name": "Llamaindex",
+"years": {
+"2022": {
+"continuing": 0,
+"continuing_denied": 0,
+"new": 0,
+"new_denied": 0
+},
+"2023": {
+"continuing": 0,
+"continuing_denied": 0,
+"new": 0,
+"new_denied": 0
+},
+"2024": {
+"continuing": 0,
+"continuing_denied": 0,
+"new": 0,
+"new_denied": 0
+},
+"2025": {
+"continuing": 3,
+"continuing_denied": 0,
+"new": 0,
+"new_denied": 0
+},
+"2026": {
+"continuing": 2,
+"continuing_denied": 0,
+"new": 1,
+"new_denied": 0
+}
+}
+},
 "lowe s": {
 "legal_names": [
 "LOWES COMPANIES",
@@ -4970,6 +5280,92 @@ DATA = {
 }
 }
 },
+"mass general brigham": {
+"legal_names": [
+"BRIGHAM AND WOMENS HOSPITAL",
+"MASS GENERAL BRIGHAM",
+"MASSACHUSETTS GENERAL HOSPITAL MGPO",
+"MASSACHUSETTS GENERAL HOSPITAL MGP",
+"MASS GENERAL BRIGHAM HEALTH PLAN",
+"MASS GENERAL BRIGHAM MEDICAL GROUP NORTHERN MASSACHUSETTS"
+],
+"name": "Mass General Brigham",
+"years": {
+"2022": {
+"continuing": 85,
+"continuing_denied": 0,
+"new": 32,
+"new_denied": 0
+},
+"2023": {
+"continuing": 77,
+"continuing_denied": 3,
+"new": 47,
+"new_denied": 1
+},
+"2024": {
+"continuing": 123,
+"continuing_denied": 0,
+"new": 128,
+"new_denied": 0
+},
+"2025": {
+"continuing": 153,
+"continuing_denied": 1,
+"new": 158,
+"new_denied": 0
+},
+"2026": {
+"continuing": 162,
+"continuing_denied": 1,
+"new": 96,
+"new_denied": 1
+}
+}
+},
+"mastercard": {
+"legal_names": [
+"MASTERCARD INTERNATIONAL",
+"MASTERCARD TECHNOLOGIES",
+"MASTERCARD MOBILE TRANSACTIONS SOLUTIONS",
+"MASTERCARD TRANSACTION SERVICES US",
+"MASTERCARD TRANSACTION SVCS US",
+"MASTERCARD MOBILE TRANSACTIONS SOL"
+],
+"name": "Mastercard",
+"years": {
+"2022": {
+"continuing": 475,
+"continuing_denied": 1,
+"new": 45,
+"new_denied": 1
+},
+"2023": {
+"continuing": 442,
+"continuing_denied": 3,
+"new": 28,
+"new_denied": 0
+},
+"2024": {
+"continuing": 389,
+"continuing_denied": 4,
+"new": 58,
+"new_denied": 1
+},
+"2025": {
+"continuing": 565,
+"continuing_denied": 3,
+"new": 54,
+"new_denied": 0
+},
+"2026": {
+"continuing": 318,
+"continuing_denied": 2,
+"new": 42,
+"new_denied": 1
+}
+}
+},
 "materialize": {
 "legal_names": [
 "MATERIALIZE"
@@ -5005,6 +5401,46 @@ DATA = {
 "continuing_denied": 1,
 "new": 0,
 "new_denied": 0
+}
+}
+},
+"memorial sloan kettering": {
+"legal_names": [
+"MEMORIAL SLOAN KETTERING CANCER CENTER",
+"MEMORIAL SLOAN KETTERING CANCER CE",
+"MEMORIAL SLOAN KETTERING CANCER CTR"
+],
+"name": "Memorial Sloan Kettering",
+"years": {
+"2022": {
+"continuing": 134,
+"continuing_denied": 4,
+"new": 145,
+"new_denied": 2
+},
+"2023": {
+"continuing": 132,
+"continuing_denied": 8,
+"new": 136,
+"new_denied": 3
+},
+"2024": {
+"continuing": 142,
+"continuing_denied": 5,
+"new": 98,
+"new_denied": 1
+},
+"2025": {
+"continuing": 129,
+"continuing_denied": 2,
+"new": 99,
+"new_denied": 3
+},
+"2026": {
+"continuing": 115,
+"continuing_denied": 4,
+"new": 67,
+"new_denied": 6
 }
 }
 },
@@ -5157,7 +5593,7 @@ DATA = {
 "new_denied": 6
 },
 "2026": {
-"continuing": 3285,
+"continuing": 3286,
 "continuing_denied": 135,
 "new": 542,
 "new_denied": 27
@@ -5932,6 +6368,44 @@ DATA = {
 }
 }
 },
+"nxp": {
+"legal_names": [
+"NXP USA"
+],
+"name": "NXP",
+"years": {
+"2022": {
+"continuing": 130,
+"continuing_denied": 0,
+"new": 49,
+"new_denied": 0
+},
+"2023": {
+"continuing": 97,
+"continuing_denied": 1,
+"new": 51,
+"new_denied": 0
+},
+"2024": {
+"continuing": 87,
+"continuing_denied": 1,
+"new": 52,
+"new_denied": 0
+},
+"2025": {
+"continuing": 104,
+"continuing_denied": 2,
+"new": 66,
+"new_denied": 0
+},
+"2026": {
+"continuing": 63,
+"continuing_denied": 1,
+"new": 21,
+"new_denied": 2
+}
+}
+},
 "observe ai": {
 "legal_names": [
 "OBSERVEAI"
@@ -6079,7 +6553,7 @@ DATA = {
 "new_denied": 4
 },
 "2026": {
-"continuing": 1848,
+"continuing": 1849,
 "continuing_denied": 17,
 "new": 451,
 "new_denied": 17
@@ -6771,6 +7245,49 @@ DATA = {
 }
 }
 },
+"pwc": {
+"legal_names": [
+"PWC ADVISORY SERVICES",
+"PRICEWATERHOUSECOOPERS",
+"PWC US TAX",
+"PWC US CONSULTING",
+"PWC US GROUP",
+"PWC US BUSINESS ADVISORY"
+],
+"name": "PwC",
+"years": {
+"2022": {
+"continuing": 1486,
+"continuing_denied": 13,
+"new": 342,
+"new_denied": 6
+},
+"2023": {
+"continuing": 1012,
+"continuing_denied": 8,
+"new": 198,
+"new_denied": 3
+},
+"2024": {
+"continuing": 961,
+"continuing_denied": 3,
+"new": 263,
+"new_denied": 1
+},
+"2025": {
+"continuing": 1155,
+"continuing_denied": 7,
+"new": 179,
+"new_denied": 1
+},
+"2026": {
+"continuing": 874,
+"continuing_denied": 5,
+"new": 366,
+"new_denied": 11
+}
+}
+},
 "qualcomm": {
 "legal_names": [
 "QUALCOMM TECHNOLOGIES",
@@ -7109,7 +7626,7 @@ DATA = {
 "new_denied": 0
 },
 "2026": {
-"continuing": 0,
+"continuing": 2,
 "continuing_denied": 1,
 "new": 0,
 "new_denied": 0
@@ -7644,7 +8161,7 @@ DATA = {
 "new_denied": 5
 },
 "2026": {
-"continuing": 515,
+"continuing": 516,
 "continuing_denied": 20,
 "new": 143,
 "new_denied": 3
@@ -7961,6 +8478,7 @@ DATA = {
 "legal_names": [
 "SOCIAL FINANCE",
 "SOFI BANK N A",
+"SOFI BANK NATIONAL ASSOCIATION",
 "SOFI BANK"
 ],
 "name": "SoFi",
@@ -7990,9 +8508,9 @@ DATA = {
 "new_denied": 0
 },
 "2026": {
-"continuing": 171,
-"continuing_denied": 3,
-"new": 29,
+"continuing": 175,
+"continuing_denied": 4,
+"new": 30,
 "new_denied": 1
 }
 }
@@ -8641,9 +9159,9 @@ DATA = {
 "new_denied": 0
 },
 "2026": {
-"continuing": 0,
+"continuing": 7,
 "continuing_denied": 0,
-"new": 0,
+"new": 3,
 "new_denied": 0
 }
 }
@@ -8679,9 +9197,9 @@ DATA = {
 "new_denied": 0
 },
 "2026": {
-"continuing": 3,
-"continuing_denied": 0,
-"new": 1,
+"continuing": 28,
+"continuing_denied": 1,
+"new": 9,
 "new_denied": 0
 }
 }
@@ -8717,10 +9235,10 @@ DATA = {
 "new_denied": 0
 },
 "2026": {
-"continuing": 0,
+"continuing": 20,
 "continuing_denied": 0,
-"new": 2,
-"new_denied": 0
+"new": 29,
+"new_denied": 2
 }
 }
 },
@@ -8800,6 +9318,44 @@ DATA = {
 }
 }
 },
+"trimble": {
+"legal_names": [
+"TRIMBLE"
+],
+"name": "Trimble",
+"years": {
+"2022": {
+"continuing": 37,
+"continuing_denied": 1,
+"new": 18,
+"new_denied": 0
+},
+"2023": {
+"continuing": 31,
+"continuing_denied": 1,
+"new": 7,
+"new_denied": 0
+},
+"2024": {
+"continuing": 35,
+"continuing_denied": 0,
+"new": 15,
+"new_denied": 0
+},
+"2025": {
+"continuing": 30,
+"continuing_denied": 0,
+"new": 22,
+"new_denied": 0
+},
+"2026": {
+"continuing": 28,
+"continuing_denied": 1,
+"new": 17,
+"new_denied": 0
+}
+}
+},
 "twilio": {
 "legal_names": [
 "TWILIO"
@@ -8831,9 +9387,9 @@ DATA = {
 "new_denied": 1
 },
 "2026": {
-"continuing": 1,
-"continuing_denied": 0,
-"new": 0,
+"continuing": 81,
+"continuing_denied": 6,
+"new": 16,
 "new_denied": 0
 }
 }
@@ -8946,10 +9502,10 @@ DATA = {
 "new_denied": 1
 },
 "2026": {
-"continuing": 6,
-"continuing_denied": 0,
-"new": 9,
-"new_denied": 0
+"continuing": 556,
+"continuing_denied": 5,
+"new": 218,
+"new_denied": 5
 }
 }
 },
@@ -8984,10 +9540,48 @@ DATA = {
 "new_denied": 0
 },
 "2026": {
-"continuing": 0,
+"continuing": 32,
 "continuing_denied": 0,
-"new": 0,
+"new": 6,
 "new_denied": 0
+}
+}
+},
+"university of maryland": {
+"legal_names": [
+"UNIVERSITY OF MARYLAND"
+],
+"name": "University of Maryland",
+"years": {
+"2022": {
+"continuing": 149,
+"continuing_denied": 8,
+"new": 148,
+"new_denied": 1
+},
+"2023": {
+"continuing": 116,
+"continuing_denied": 6,
+"new": 194,
+"new_denied": 2
+},
+"2024": {
+"continuing": 142,
+"continuing_denied": 2,
+"new": 155,
+"new_denied": 2
+},
+"2025": {
+"continuing": 174,
+"continuing_denied": 5,
+"new": 147,
+"new_denied": 0
+},
+"2026": {
+"continuing": 180,
+"continuing_denied": 2,
+"new": 106,
+"new_denied": 2
 }
 }
 },
@@ -9067,6 +9661,44 @@ DATA = {
 }
 }
 },
+"vanderbilt university": {
+"legal_names": [
+"VANDERBILT UNIVERSITY"
+],
+"name": "Vanderbilt University",
+"years": {
+"2022": {
+"continuing": 25,
+"continuing_denied": 4,
+"new": 30,
+"new_denied": 0
+},
+"2023": {
+"continuing": 43,
+"continuing_denied": 3,
+"new": 43,
+"new_denied": 2
+},
+"2024": {
+"continuing": 22,
+"continuing_denied": 0,
+"new": 58,
+"new_denied": 1
+},
+"2025": {
+"continuing": 31,
+"continuing_denied": 1,
+"new": 47,
+"new_denied": 0
+},
+"2026": {
+"continuing": 51,
+"continuing_denied": 1,
+"new": 34,
+"new_denied": 0
+}
+}
+},
 "veeva": {
 "legal_names": [
 "VEEVA SYSTEMS"
@@ -9098,9 +9730,9 @@ DATA = {
 "new_denied": 0
 },
 "2026": {
-"continuing": 0,
+"continuing": 40,
 "continuing_denied": 0,
-"new": 0,
+"new": 28,
 "new_denied": 0
 }
 }
@@ -9136,9 +9768,9 @@ DATA = {
 "new_denied": 0
 },
 "2026": {
-"continuing": 0,
+"continuing": 9,
 "continuing_denied": 0,
-"new": 0,
+"new": 1,
 "new_denied": 0
 }
 }
@@ -9299,6 +9931,44 @@ DATA = {
 }
 }
 },
+"washu": {
+"legal_names": [
+"WASHINGTON UNIVERSITY IN ST LOUIS"
+],
+"name": "WashU",
+"years": {
+"2022": {
+"continuing": 116,
+"continuing_denied": 5,
+"new": 135,
+"new_denied": 2
+},
+"2023": {
+"continuing": 123,
+"continuing_denied": 2,
+"new": 150,
+"new_denied": 2
+},
+"2024": {
+"continuing": 149,
+"continuing_denied": 3,
+"new": 181,
+"new_denied": 0
+},
+"2025": {
+"continuing": 198,
+"continuing_denied": 4,
+"new": 197,
+"new_denied": 3
+},
+"2026": {
+"continuing": 193,
+"continuing_denied": 7,
+"new": 152,
+"new_denied": 7
+}
+}
+},
 "waymo": {
 "legal_names": [
 "WAYMO"
@@ -9330,9 +10000,47 @@ DATA = {
 "new_denied": 0
 },
 "2026": {
+"continuing": 196,
+"continuing_denied": 2,
+"new": 75,
+"new_denied": 0
+}
+}
+},
+"wealthfront": {
+"legal_names": [
+"WEALTHFRONT"
+],
+"name": "Wealthfront",
+"years": {
+"2022": {
+"continuing": 9,
+"continuing_denied": 0,
+"new": 4,
+"new_denied": 0
+},
+"2023": {
+"continuing": 5,
+"continuing_denied": 0,
+"new": 2,
+"new_denied": 0
+},
+"2024": {
+"continuing": 13,
+"continuing_denied": 1,
+"new": 3,
+"new_denied": 0
+},
+"2025": {
 "continuing": 6,
 "continuing_denied": 0,
-"new": 1,
+"new": 0,
+"new_denied": 0
+},
+"2026": {
+"continuing": 8,
+"continuing_denied": 0,
+"new": 2,
 "new_denied": 0
 }
 }
@@ -9406,9 +10114,9 @@ DATA = {
 "new_denied": 0
 },
 "2026": {
-"continuing": 1,
-"continuing_denied": 0,
-"new": 0,
+"continuing": 18,
+"continuing_denied": 2,
+"new": 10,
 "new_denied": 0
 }
 }
@@ -9482,10 +10190,10 @@ DATA = {
 "new_denied": 0
 },
 "2026": {
-"continuing": 17,
+"continuing": 210,
 "continuing_denied": 0,
-"new": 4,
-"new_denied": 0
+"new": 43,
+"new_denied": 2
 }
 }
 },
@@ -9520,7 +10228,7 @@ DATA = {
 "new_denied": 0
 },
 "2026": {
-"continuing": 0,
+"continuing": 1,
 "continuing_denied": 0,
 "new": 0,
 "new_denied": 0
@@ -9558,9 +10266,9 @@ DATA = {
 "new_denied": 0
 },
 "2026": {
-"continuing": 0,
-"continuing_denied": 0,
-"new": 0,
+"continuing": 7,
+"continuing_denied": 1,
+"new": 1,
 "new_denied": 0
 }
 }
@@ -9710,7 +10418,7 @@ DATA = {
 "new_denied": 0
 },
 "2026": {
-"continuing": 40,
+"continuing": 41,
 "continuing_denied": 1,
 "new": 13,
 "new_denied": 1
@@ -9786,10 +10494,10 @@ DATA = {
 "new_denied": 0
 },
 "2026": {
-"continuing": 0,
-"continuing_denied": 0,
-"new": 0,
-"new_denied": 0
+"continuing": 125,
+"continuing_denied": 2,
+"new": 17,
+"new_denied": 1
 }
 }
 }

@@ -402,7 +402,7 @@ body{overflow-x:clip}  /* hidden made body a scroll box, so nothing inside it co
 .fpill:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 .fclear{font-size:14px;margin-left:2px;white-space:nowrap}
 .fclear[hidden]{display:none}
-.fpop{position:absolute;top:calc(100% - 4px);left:0;z-index:30;width:300px;max-width:calc(100vw - 32px);box-sizing:border-box;padding:8px;
+.fpop{position:absolute;top:calc(100% - 4px);left:0;z-index:30;width:340px;max-width:calc(100vw - 32px);box-sizing:border-box;padding:8px;
   border-radius:14px;background:var(--surface);box-shadow:0 2px 6px rgba(20,20,18,.08),0 18px 44px -14px rgba(20,20,18,.3)}
 .fpop-find{width:100%;box-sizing:border-box;margin:2px 0 6px;height:36px;font-size:14px}
 .fpop-list{display:grid;max-height:min(320px,50vh);overflow:auto;overscroll-behavior:contain}
