@@ -2,15 +2,24 @@
 
 Live at **https://offerava.vercel.app**. Pushing to `main` deploys to Vercel automatically.
 
-**The `us-launch` branch is the US version** (the live site on `main` is still the India one). For US new grads and
-early-career tech: Offerava reads US employers' own career pages every day (about 300 Greenhouse, Lever, Ashby and
-Workday boards plus the Amazon, Google, Microsoft, Apple, IBM, Atlassian and Oracle career sites), leaves out postings
-older than 90 days and recruiters' test listings, scores every opening against your resume out of 100 with the parts
-shown, reads each posting's own words for years of experience, visa sponsorship (`usfacts.py`) and pay, and writes a
-one-page LaTeX resume for the job you pick without inventing anything. US geography lives in `region.py`.
-AI resumes need a free account (1 a day, reset at midnight US Eastern); a paid pass raises that to 25.
-Payments are not wired for the US yet: the landing page shows the proposed passes ($12 / 2 weeks, $19 / 30 days,
-$39 / 3 months, none of them renewing) and its buttons lead to sign-up.
+Offerava finds US tech jobs for international students on F-1 visas and OPT. It reads employers' own career pages
+every day: about 290 Greenhouse, Lever, Ashby, Workday, SmartRecruiters and Workable boards, plus the career sites of
+Amazon, Google, Microsoft, Apple, IBM, Atlassian, Oracle, JPMorgan Chase and Vanderbilt University.
+
+- **Match:** every opening gets a score out of 100 against your resume, with the parts of the score shown.
+- **Visa facts:** each company's H-1B approval history and E-Verify status from USCIS data, a filter for employers that
+  can usually file outside the H-1B lottery, and what the posting itself says about sponsorship and pay.
+- **AI resume:** a one-page resume written for the job you pick, checked in three further passes, including one against
+  invented facts.
+- **Fresh listings:** postings older than 90 days and recruiters' test listings are left out, and a posting is checked
+  with the job board before a resume is written for it.
+
+AI resumes need a free account (1 a day by default, reset at midnight US Eastern). A paid pass raises that to 25: $12 for
+2 weeks, $19 for 30 days or $39 for 3 months, as one-time payments that never renew. Checkout runs on Dodo Payments and
+opens once its keys are set (see "Payments" below).
+
+Offerava began as a site for jobs in India and moved to the US in November 2026. The Razorpay and UPI code is kept only
+to finish orders made before then, and the Indian job sites are off unless `ENABLE_INDIA_SITES=1`.
 
 ## Run locally
 
@@ -26,27 +35,31 @@ Find more employers' boards with `python tools/discover_us_boards.py --write` (a
 
 **Refreshing in production.** A full US refresh takes longer than a Vercel function may run (300 s), so the daily
 refresh runs in GitHub Actions (`.github/workflows/refresh.yml`, 05:00 and 17:00 US Eastern) and writes straight to
-the database. Add the repository secret `DATABASE_URL` (the same Postgres URL as on Vercel); without it, the workflow
-falls back to calling the site's own `/api/cron/refresh`, which only gets through what fits in 300 seconds.
+the database. Add the repository secret `MONGODB_URI` or `DATABASE_URL`, whichever the site uses on Vercel; without
+either, the workflow falls back to calling the site's own `/api/cron/refresh`, which only gets through what fits in 300 seconds.
 
 ## How it works
 
 | Piece | File |
 |---|---|
-| Scrapers (Greenhouse, Lever, Ashby, Workday, SmartRecruiters, Workable, remote boards, optional LinkedIn) and the Big Tech career sites in `config.json` → `career_sites` (Amazon, Google, Microsoft, Apple, IBM, Atlassian, Oracle-hosted sites such as Oracle and JPMorgan Chase) | `sources.py` |
-| Job pool: scrape → analyze once → SQLite → in-memory | `jobstore.py`, `db.py` |
+| Scrapers (Greenhouse, Lever, Ashby, Workday, SmartRecruiters, Workable, remote boards, optional LinkedIn) and the Big Tech career sites in `config.json` → `career_sites` (Amazon, Google, Microsoft, Apple, IBM, Atlassian, and Oracle-hosted sites such as Oracle, JPMorgan Chase and Vanderbilt) | `sources.py` |
+| Job pool: scrape → analyze once → database → in-memory | `jobstore.py`, `db.py` |
+| Storage: SQLite locally, MongoDB or Postgres when hosted (the same SQL runs on all three) | `db.py`, `sqlmongo.py` |
+| US geography: which locations count, and metro areas | `region.py` |
+| Sponsorship and pay, read from the posting's own words | `usfacts.py` |
+| Company records: H-1B approvals, E-Verify, cap-exempt employers | `h1b.py`, `everify.py`, `capexempt.py` |
 | Scoring 0–100 (skills, title, seniority, recency) | `scorer.py`, `skills.py` |
 | Web API: auth, resume upload/builder, matches, billing | `server.py` |
 | Roles a user can pick at onboarding (title patterns, live counts); their picks drive title fit | `roles.py` |
 | LaTeX resume: fields → Jake's-Resume `.tex`, an in-browser TeX interpreter that typesets it live (CMU Serif, A4), and `TeX.fit()`, which tunes spacing so a resume fills exactly one page | `static/latex.js`, `static/latex.css` |
-| Razorpay orders, signature verification, webhook | `payments.py` |
-| Live search: LinkedIn (when `ENABLE_LINKEDIN=1`), Hirist, Instahyre, Internshala, JSearch, Adzuna; title, place, work-type and experience filters | `livesearch.py` |
+| Dodo Payments checkout, payment lookup and signed webhook (and Razorpay/UPI, for old orders only) | `payments.py` |
+| Optional extra sources at search time: JSearch and Adzuna (with keys), LinkedIn (`ENABLE_LINKEDIN=1`), Indian job sites (`ENABLE_INDIA_SITES=1`); title, place, work-type and experience filters | `livesearch.py` |
 | Reading a resume, the resume-vs-job score and its honest ceiling, the four-pass AI writer and the rules that keep it truthful | `resumeai.py` |
 | The search flow: visitors (`gid` cookie, merged into the account at sign-in), `/api/profile`, `/api/search`, `/api/results`, `/api/ai-resume` | `server.py` |
 | Per-job ATS check + rule-based tailoring drafts (older endpoints) | `ats.py` |
 | AI tailoring + referral/cold-email drafts (Claude, optional) | `ai.py` |
 | Email (reset, verification) + Pro job alerts via Resend | `emailer.py`, `alerts.py` |
-| Resume Fix delivery kit (shortlist, rewrite, referrals) | `fulfil.py` |
+| Resume Fix delivery kit (retired; finishes old India orders) | `fulfil.py` |
 | Abandoned-checkout, Pro-expiring and win-back emails | `lifecycle.py` |
 | Vercel entrypoint, daily cron, 2nd refresh via GitHub Actions | `api/index.py`, `vercel.json`, `.github/workflows/refresh.yml` |
 | Frontend (no build step) + three.js scene | `static/` |
@@ -54,17 +67,26 @@ falls back to calling the site's own `/api/cron/refresh`, which only gets throug
 
 Matching runs against the cached pool, so a user's matches come back in milliseconds.
 
+## Tests
+
+```
+pip install pytest httpx mongomock
+for t in tests/test_*.py; do python "$t" || break; done
+```
+
+Run each file on its own like this: some of them share state and fail when pytest runs them all in one process.
+
 ## Deploy (cheapest first)
 
 | Option | Cost | Notes |
 |---|---|---|
-| **Vercel Hobby + Render Postgres** (live: offerava.vercel.app) | Render: free for 30 days, then the paid plan | `vercel.json` + `api/index.py`; `DATABASE_URL` switches storage to Postgres; Vercel Cron refreshes jobs daily at 9:30 IST (Hobby allows one cron run a day) |
+| **Vercel Hobby + a hosted database** (live: offerava.vercel.app) | Vercel: free; the database depends on the host | `vercel.json` + `api/index.py`; set `MONGODB_URI` (MongoDB Atlas) or `DATABASE_URL` (Postgres); if both are set, MongoDB is used. Vercel Cron also refreshes jobs daily at 04:00 UTC (Hobby allows one cron run a day) |
 | **Oracle Cloud Always Free** (ARM VM) | ₹0 | 2 OCPU / 12 GB free since mid-2026; needs a card at signup; free ARM capacity can be "out of stock" in a region, retry or pick another |
-| **Fly.io**, Mumbai | ~$2–4/mo | `fly.toml` included, 512 MB machine + 1 GB volume |
+| **Fly.io** | ~$2–4/mo | `fly.toml` included (its region is still Mumbai; change `primary_region` for US users), 512 MB machine + 1 GB volume |
 | Hetzner / DigitalOcean VPS | ~$4–6/mo | same Docker setup as Oracle |
 
 **Any VPS (Oracle free / Hetzner / DO):** install Docker, clone the repo, `cp .env.example .env`
-and fill it in (set `DOMAIN`, `SITE_URL`, `ADMIN_EMAILS`, Razorpay keys; delete `DEMO_PAYMENTS`),
+and fill it in (set `DOMAIN`, `SITE_URL`, `ADMIN_EMAILS`, Dodo Payments keys; delete `DEMO_PAYMENTS`),
 point your domain's A record at the server IP, then:
 
 ```
@@ -76,11 +98,14 @@ cloud firewall (Oracle: VCN security list *and* the VM's iptables).
 
 **Fly.io:** see the commands at the top of `fly.toml`.
 
-**Domain:** a `.in` costs ~₹500–800/yr. Use Cloudflare for DNS (free); turn on Cloudflare Web
+**Domain:** use Cloudflare for DNS (free); turn on Cloudflare Web
 Analytics there and put the token in `CF_ANALYTICS_TOKEN`.
 
-After deploying: Razorpay → Webhooks → `https://YOUR-DOMAIN/api/billing/webhook` (events
-`payment.captured`, `order.paid`), fill in `static/legal.html`, and submit `/sitemap.xml` in
+**Payments:** put your Dodo Payments keys in `.env.dodo`, then run `python tools/dodo_setup.py` to see what would change
+and add `--apply` to create the three passes and set the Vercel variables. The webhook address is
+`https://YOUR-DOMAIN/api/billing/dodo-webhook`.
+
+After deploying: fill in `static/legal.html`, and submit `/sitemap.xml` in
 Google Search Console. See `GROWTH.md` for getting your first users.
 
 ## Notes
