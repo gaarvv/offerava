@@ -48,7 +48,8 @@ def main():
         job(stacked, PNG / f'offerava-logo-stacked{suf}.png', 1200, 1200 * aspect(stacked))
 
     og = (HERE / 'og.html').read_text()
-    og = og.replace('{{FONT_URL}}', (ROOT / 'static' / 'fonts' / 'geist-latin.woff2').as_uri())
+    og = og.replace('{{FONT_URL}}', (ROOT / 'static' / 'fonts' / 'mona-sans-latin.woff2').as_uri())
+    og = og.replace('{{STAMP_JS}}', (ROOT / 'static' / 'stamp.js').read_text())
     og = og.replace('{{LOGO}}', (SVG / 'offerava-logo.svg').read_text().strip())
     (tmp / 'og.html').write_text(og)
     job(tmp / 'og.html', PNG / 'og-image.png', 1200, 630, transparent=False)

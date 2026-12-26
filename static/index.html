@@ -5,37 +5,21 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Offerava · Tech jobs where H-1Bs get approved, for F-1 and OPT students</title>
 <meta name="description" content="For international students on F-1 and OPT: US tech jobs from employers' own career pages, each with the company's USCIS H-1B record. Postings that won't sponsor are marked, and you get a resume written for the job you pick.">
-<meta name="theme-color" content="#05060a">
-<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#ffffff">
+<meta name="color-scheme" content="light">
 <!--OG-->
 <link rel="icon" href="/static/brand/favicon.ico" sizes="32x32">
 <link rel="icon" href="/static/brand/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/static/brand/png/apple-touch-icon.png">
 <!-- The first screen needs nothing from another host: fonts, styles and scripts all come from this origin. -->
-<link rel="preload" href="/static/fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="/static/fonts/instrument-serif-latin.woff2" as="font" type="font/woff2" crossorigin>
-<style>
-/* Geist, Inter and Instrument Serif (SIL Open Font Licence), self-hosted: Latin, and Latin Extended for accents.
-   Instrument Serif sets the headlines and the big numbers; Geist sets everything else. */
-@font-face{font-family:Geist;font-style:normal;font-weight:400 700;font-display:swap;src:url("/static/fonts/geist-latin-ext.woff2") format("woff2");unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF}
-@font-face{font-family:Geist;font-style:normal;font-weight:400 700;font-display:swap;src:url("/static/fonts/geist-latin.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
-@font-face{font-family:Inter;font-style:normal;font-weight:400 600;font-display:swap;src:url("/static/fonts/inter-latin-ext.woff2") format("woff2");unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF}
-@font-face{font-family:Inter;font-style:normal;font-weight:400 600;font-display:swap;src:url("/static/fonts/inter-latin.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
-@font-face{font-family:"Instrument Serif";font-style:normal;font-weight:400;font-display:swap;src:url("/static/fonts/instrument-serif-latin-ext.woff2") format("woff2");unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF}
-@font-face{font-family:"Instrument Serif";font-style:normal;font-weight:400;font-display:swap;src:url("/static/fonts/instrument-serif-latin.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
-html,body{background:#05060a;color:#eef0f6}
-</style>
-<link rel="stylesheet" href="/static/app.css">
-<link rel="stylesheet" href="/static/ux.css">
-<link rel="stylesheet" href="/static/theme.css">
+<link rel="preload" href="/static/fonts/mona-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/static/base.css">
+<link rel="stylesheet" href="/static/ui.css">
 <link rel="stylesheet" href="/static/latex.css">
-<link rel="stylesheet" href="/static/flow.css">
-<link rel="stylesheet" href="/static/site.css">
 <script>
-/* Libraries only some pages use, fetched when a page asks for them (OO.load('three')). */
+/* Libraries only some pages use, fetched when a page asks for them (OO.load('confetti')). */
 window.OO = {
-  lazy: { three: "/static/vendor/three-r128.min.js",
-          sortable: "https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js",
+  lazy: { sortable: "https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js",
           confetti: "https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.4/dist/confetti.browser.min.js" },
   loading: {},
   load(k) {
@@ -78,8 +62,6 @@ document.addEventListener('click', e => {
   const get = p => fetch(p, { credentials: 'same-origin' }).then(r => r.ok ? r.json() : Promise.reject(r)).catch(() => undefined);
   const h = OO.here(), landing = location.pathname === '/';
   OO.pre.me = get('/api/me');
-  // (three.js isn't preloaded: it would share the line with the page's own scripts. landing.js asks for it once the
-  // words are up.)
   if (landing) OO.pre.sample = get('/api/sample');
   if (h.startsWith('/my-jobs')) OO.pre.results = get('/api/results');
   if (h.startsWith('/companies')) OO.pre.companies = get('/api/companies' + (h.split('?')[1] ? '?' + h.split('?')[1] : ''));
@@ -92,10 +74,9 @@ document.addEventListener('click', e => {
 <script defer src="/_vercel/insights/script.js"></script>
 </head>
 <body>
-<canvas id="stars" aria-hidden="true"></canvas>
 <div class="route-bar" id="routeBar" aria-hidden="true"></div>
-<!-- The logo, drawn once: the planet is Orbit Blue, the ring and name take the text colour. -->
-<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><symbol id="oo-logo" viewBox="0 0 1014.02 150"><path d="M192.63 50.07C177.32 59.87 153.71 72.57 126.63 85.2C99.55 97.82 74.66 107.75 57.31 113.18C50.68 102 46.87 88.94 46.87 75C46.87 33.58 80.45 0 121.87 0C154.56 0 182.36 20.91 192.63 50.07ZM191.96 101.77C181.18 129.97 153.86 150 121.87 150C113.28 150 105.02 148.55 97.33 145.89C113.07 141.31 129.6 135.12 146.28 127.34C162.96 119.56 178.33 110.88 191.96 101.77Z" fill="#3b5bff"/><path d="M242.19 18.9 242.19 18.9C252.86 41.8 207.66 85.48 141.21 116.46C74.76 147.45 12.24 154 1.56 131.1L11.88 126.29L1.56 131.1C-4.82 117.42 8.75 96.32 34.87 74.95L34.87 75C34.87 82.97 35.95 90.69 37.95 98.02C25.77 108.1 19.62 116.58 21.95 121.59C27.38 133.23 76.52 121.8 131.7 96.07C186.88 70.34 227.22 40.04 221.79 28.41L231.99 23.65L221.79 28.41C219.46 23.39 209 22.66 193.44 25.51C189 19.1 183.72 13.32 177.76 8.32C210.93 2.05 235.81 5.22 242.19 18.9ZM1.56 131.1 1.56 131.1Z" fill="currentColor"/><path d="M350.55 127.13Q332.95 127.13 319.68 120.6Q306.42 114.07 299.08 102.33Q291.75 90.6 291.75 75Q291.75 59.4 299.08 47.67Q306.42 35.93 319.68 29.4Q332.95 22.87 350.55 22.87Q368.15 22.87 381.42 29.4Q394.68 35.93 402.08 47.67Q409.48 59.4 409.48 75Q409.48 90.6 402.08 102.33Q394.68 114.07 381.42 120.6Q368.15 127.13 350.55 127.13ZM350.55 104.6Q360.95 104.6 368.42 101.07Q375.88 97.53 379.95 90.87Q384.02 84.2 384.02 75Q384.02 65.8 379.95 59.13Q375.88 52.47 368.42 48.93Q360.95 45.4 350.55 45.4Q340.28 45.4 332.82 48.93Q325.35 52.47 321.22 59.13Q317.08 65.8 317.08 75Q317.08 84.2 321.22 90.87Q325.35 97.53 332.82 101.07Q340.28 104.6 350.55 104.6ZM471.48 38.73Q463.35 38.73 459.68 41.8Q456.02 44.87 456.02 51.8V125H431.22V54.2Q431.22 43.53 435.42 35.93Q439.62 28.33 447.88 24.27Q456.15 20.2 468.68 20.2Q473.75 20.2 477.95 21.07Q482.15 21.93 486.15 23.4V41.8Q482.82 40.33 479.22 39.53Q475.62 38.73 471.48 38.73ZM415.62 73.53V55H485.22V73.53ZM535.75 38.73Q527.62 38.73 523.88 41.8Q520.15 44.87 520.15 51.8V125H495.48V54.2Q495.48 43.53 499.68 35.93Q503.88 28.33 512.15 24.27Q520.42 20.2 532.82 20.2Q538.02 20.2 542.15 21.07Q546.28 21.93 550.42 23.4V41.8Q546.95 40.33 543.42 39.53Q539.88 38.73 535.75 38.73ZM479.75 73.53V55H549.48V73.53ZM598.42 127.13Q584.82 127.13 574.08 122.07Q563.35 117 557.22 107.93Q551.08 98.87 551.08 86.73Q551.08 74.87 556.95 65.93Q562.82 57 573.15 51.93Q583.48 46.87 596.55 46.87Q609.88 46.87 619.48 52.73Q629.08 58.6 634.28 69.27Q639.48 79.93 639.48 94.33H570.95V78.73H625.88L616.95 84.33Q616.55 78.07 613.95 73.73Q611.35 69.4 607.08 67.07Q602.82 64.73 596.95 64.73Q590.55 64.73 585.88 67.27Q581.22 69.8 578.62 74.33Q576.02 78.87 576.02 84.87Q576.02 92.47 579.42 97.8Q582.82 103.13 589.28 105.93Q595.75 108.73 605.08 108.73Q613.62 108.73 622.15 106.4Q630.68 104.07 637.48 99.8V115.93Q629.75 121.27 619.82 124.2Q609.88 127.13 598.42 127.13ZM646.02 49H671.08L675.62 76.33V125H650.82V74.33ZM711.88 47.93V69.27Q708.28 68.47 704.75 68.07Q701.22 67.67 698.28 67.67Q691.88 67.67 686.75 70.27Q681.62 72.87 678.62 78.47Q675.62 84.07 675.62 93L670.68 86.87Q671.62 78.73 673.75 71.53Q675.88 64.33 679.62 58.8Q683.35 53.27 688.88 50.07Q694.42 46.87 702.28 46.87Q704.55 46.87 707.08 47.13Q709.62 47.4 711.88 47.93ZM786.82 125 783.48 97.4 787.08 87 783.48 76.73 786.82 49H812.55L807.88 87L812.55 125ZM792.95 87Q790.95 99.13 785.35 108.13Q779.75 117.13 771.22 122.13Q762.68 127.13 752.02 127.13Q740.82 127.13 732.35 122.07Q723.88 117 719.08 108Q714.28 99 714.28 87Q714.28 75 719.08 66Q723.88 57 732.35 51.93Q740.82 46.87 752.02 46.87Q762.68 46.87 771.22 51.87Q779.75 56.87 785.42 65.8Q791.08 74.73 792.95 87ZM739.35 87Q739.35 93.13 741.88 97.87Q744.42 102.6 748.88 105.33Q753.35 108.07 759.22 108.07Q765.08 108.07 770.35 105.33Q775.62 102.6 779.62 97.87Q783.62 93.13 785.62 87Q783.62 80.87 779.62 76.13Q775.62 71.4 770.35 68.67Q765.08 65.93 759.22 65.93Q753.35 65.93 748.88 68.67Q744.42 71.4 741.88 76.13Q739.35 80.87 739.35 87ZM871.62 113.4 862.95 113.27 890.42 49H916.82L880.95 125H852.82L816.95 49H844.28ZM988.28 125 984.95 97.4 988.55 87 984.95 76.73 988.28 49H1014.02L1009.35 87L1014.02 125ZM994.42 87Q992.42 99.13 986.82 108.13Q981.22 117.13 972.68 122.13Q964.15 127.13 953.48 127.13Q942.28 127.13 933.82 122.07Q925.35 117 920.55 108Q915.75 99 915.75 87Q915.75 75 920.55 66Q925.35 57 933.82 51.93Q942.28 46.87 953.48 46.87Q964.15 46.87 972.68 51.87Q981.22 56.87 986.88 65.8Q992.55 74.73 994.42 87ZM940.82 87Q940.82 93.13 943.35 97.87Q945.88 102.6 950.35 105.33Q954.82 108.07 960.68 108.07Q966.55 108.07 971.82 105.33Q977.08 102.6 981.08 97.87Q985.08 93.13 987.08 87Q985.08 80.87 981.08 76.13Q977.08 71.4 971.82 68.67Q966.55 65.93 960.68 65.93Q954.82 65.93 950.35 68.67Q945.88 71.4 943.35 76.13Q940.82 80.87 940.82 87Z" fill="currentColor"/></symbol></svg>
+<!-- The logo, drawn once: the planet is Orbit Blue (--planet where the ground is blue), the ring and name take the text colour. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><symbol id="oo-logo" viewBox="0 0 1014.02 150"><path d="M192.63 50.07C177.32 59.87 153.71 72.57 126.63 85.2C99.55 97.82 74.66 107.75 57.31 113.18C50.68 102 46.87 88.94 46.87 75C46.87 33.58 80.45 0 121.87 0C154.56 0 182.36 20.91 192.63 50.07ZM191.96 101.77C181.18 129.97 153.86 150 121.87 150C113.28 150 105.02 148.55 97.33 145.89C113.07 141.31 129.6 135.12 146.28 127.34C162.96 119.56 178.33 110.88 191.96 101.77Z" fill="var(--planet,#3b5bff)"/><path d="M242.19 18.9 242.19 18.9C252.86 41.8 207.66 85.48 141.21 116.46C74.76 147.45 12.24 154 1.56 131.1L11.88 126.29L1.56 131.1C-4.82 117.42 8.75 96.32 34.87 74.95L34.87 75C34.87 82.97 35.95 90.69 37.95 98.02C25.77 108.1 19.62 116.58 21.95 121.59C27.38 133.23 76.52 121.8 131.7 96.07C186.88 70.34 227.22 40.04 221.79 28.41L231.99 23.65L221.79 28.41C219.46 23.39 209 22.66 193.44 25.51C189 19.1 183.72 13.32 177.76 8.32C210.93 2.05 235.81 5.22 242.19 18.9ZM1.56 131.1 1.56 131.1Z" fill="currentColor"/><path d="M350.55 127.13Q332.95 127.13 319.68 120.6Q306.42 114.07 299.08 102.33Q291.75 90.6 291.75 75Q291.75 59.4 299.08 47.67Q306.42 35.93 319.68 29.4Q332.95 22.87 350.55 22.87Q368.15 22.87 381.42 29.4Q394.68 35.93 402.08 47.67Q409.48 59.4 409.48 75Q409.48 90.6 402.08 102.33Q394.68 114.07 381.42 120.6Q368.15 127.13 350.55 127.13ZM350.55 104.6Q360.95 104.6 368.42 101.07Q375.88 97.53 379.95 90.87Q384.02 84.2 384.02 75Q384.02 65.8 379.95 59.13Q375.88 52.47 368.42 48.93Q360.95 45.4 350.55 45.4Q340.28 45.4 332.82 48.93Q325.35 52.47 321.22 59.13Q317.08 65.8 317.08 75Q317.08 84.2 321.22 90.87Q325.35 97.53 332.82 101.07Q340.28 104.6 350.55 104.6ZM471.48 38.73Q463.35 38.73 459.68 41.8Q456.02 44.87 456.02 51.8V125H431.22V54.2Q431.22 43.53 435.42 35.93Q439.62 28.33 447.88 24.27Q456.15 20.2 468.68 20.2Q473.75 20.2 477.95 21.07Q482.15 21.93 486.15 23.4V41.8Q482.82 40.33 479.22 39.53Q475.62 38.73 471.48 38.73ZM415.62 73.53V55H485.22V73.53ZM535.75 38.73Q527.62 38.73 523.88 41.8Q520.15 44.87 520.15 51.8V125H495.48V54.2Q495.48 43.53 499.68 35.93Q503.88 28.33 512.15 24.27Q520.42 20.2 532.82 20.2Q538.02 20.2 542.15 21.07Q546.28 21.93 550.42 23.4V41.8Q546.95 40.33 543.42 39.53Q539.88 38.73 535.75 38.73ZM479.75 73.53V55H549.48V73.53ZM598.42 127.13Q584.82 127.13 574.08 122.07Q563.35 117 557.22 107.93Q551.08 98.87 551.08 86.73Q551.08 74.87 556.95 65.93Q562.82 57 573.15 51.93Q583.48 46.87 596.55 46.87Q609.88 46.87 619.48 52.73Q629.08 58.6 634.28 69.27Q639.48 79.93 639.48 94.33H570.95V78.73H625.88L616.95 84.33Q616.55 78.07 613.95 73.73Q611.35 69.4 607.08 67.07Q602.82 64.73 596.95 64.73Q590.55 64.73 585.88 67.27Q581.22 69.8 578.62 74.33Q576.02 78.87 576.02 84.87Q576.02 92.47 579.42 97.8Q582.82 103.13 589.28 105.93Q595.75 108.73 605.08 108.73Q613.62 108.73 622.15 106.4Q630.68 104.07 637.48 99.8V115.93Q629.75 121.27 619.82 124.2Q609.88 127.13 598.42 127.13ZM646.02 49H671.08L675.62 76.33V125H650.82V74.33ZM711.88 47.93V69.27Q708.28 68.47 704.75 68.07Q701.22 67.67 698.28 67.67Q691.88 67.67 686.75 70.27Q681.62 72.87 678.62 78.47Q675.62 84.07 675.62 93L670.68 86.87Q671.62 78.73 673.75 71.53Q675.88 64.33 679.62 58.8Q683.35 53.27 688.88 50.07Q694.42 46.87 702.28 46.87Q704.55 46.87 707.08 47.13Q709.62 47.4 711.88 47.93ZM786.82 125 783.48 97.4 787.08 87 783.48 76.73 786.82 49H812.55L807.88 87L812.55 125ZM792.95 87Q790.95 99.13 785.35 108.13Q779.75 117.13 771.22 122.13Q762.68 127.13 752.02 127.13Q740.82 127.13 732.35 122.07Q723.88 117 719.08 108Q714.28 99 714.28 87Q714.28 75 719.08 66Q723.88 57 732.35 51.93Q740.82 46.87 752.02 46.87Q762.68 46.87 771.22 51.87Q779.75 56.87 785.42 65.8Q791.08 74.73 792.95 87ZM739.35 87Q739.35 93.13 741.88 97.87Q744.42 102.6 748.88 105.33Q753.35 108.07 759.22 108.07Q765.08 108.07 770.35 105.33Q775.62 102.6 779.62 97.87Q783.62 93.13 785.62 87Q783.62 80.87 779.62 76.13Q775.62 71.4 770.35 68.67Q765.08 65.93 759.22 65.93Q753.35 65.93 748.88 68.67Q744.42 71.4 741.88 76.13Q739.35 80.87 739.35 87ZM871.62 113.4 862.95 113.27 890.42 49H916.82L880.95 125H852.82L816.95 49H844.28ZM988.28 125 984.95 97.4 988.55 87 984.95 76.73 988.28 49H1014.02L1009.35 87L1014.02 125ZM994.42 87Q992.42 99.13 986.82 108.13Q981.22 117.13 972.68 122.13Q964.15 127.13 953.48 127.13Q942.28 127.13 933.82 122.07Q925.35 117 920.55 108Q915.75 99 915.75 87Q915.75 75 920.55 66Q925.35 57 933.82 51.93Q942.28 46.87 953.48 46.87Q964.15 46.87 972.68 51.87Q981.22 56.87 986.88 65.8Q992.55 74.73 994.42 87ZM940.82 87Q940.82 93.13 943.35 97.87Q945.88 102.6 950.35 105.33Q954.82 108.07 960.68 108.07Q966.55 108.07 971.82 105.33Q977.08 102.6 981.08 97.87Q985.08 93.13 987.08 87Q985.08 80.87 981.08 76.13Q977.08 71.4 971.82 68.67Q966.55 65.93 960.68 65.93Q954.82 65.93 950.35 68.67Q945.88 71.4 943.35 76.13Q940.82 80.87 940.82 87Z" fill="currentColor"/></symbol></svg>
 <a class="skip" href="#view">Skip to content</a>
 
 <header class="nav" id="nav">
@@ -128,18 +109,13 @@ document.addEventListener('click', e => {
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script>window.Scene={ok:false,mode:null,setMode(m){this.mode=m}}/* stars.js takes over and reads the mode */</script>
 <script>document.getElementById("sfYear").textContent=new Date().getFullYear()</script>
 <!--BOOT-->
-<!-- Deferred, all from this origin: they download alongside the stylesheets and run in order once the page is
-     parsed. The page draws its words first; the stars start the frame after (stars.js), and three.js (the landing's
-     orbit) loads only on the landing page. -->
+<!-- Deferred, all from this origin: they download alongside the stylesheets and run in order once the page is parsed. -->
 <script src="/static/latex.js" defer></script>
-<script src="/static/orbit.js" defer></script>
+<script src="/static/stamp.js" defer></script>
 <script src="/static/landing.js" defer></script>
-<script src="/static/glide.js" defer></script>
 <script src="/static/app.js" defer></script>
 <script src="/static/ux.js" defer></script>
-<script src="/static/stars.js" defer></script>
 </body>
 </html>

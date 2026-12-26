@@ -1,24 +1,21 @@
 <!doctype html><meta charset="utf-8"><style>
-/* The 1200 x 630 link preview. render.py fills in the font's URL and the logo, then screenshots it. */
-@font-face{font-family:Geist;font-weight:100 900;src:url("{{FONT_URL}}") format("woff2")}
+/* The 1200 x 630 link preview. render.py fills in the font's URL, the logo and stamp.js, then screenshots it. The stamps
+   carry their fiscal year, so the image stays true after USCIS publishes a new one. */
+@font-face{font-family:"Mona Sans";font-weight:200 900;font-stretch:75% 125%;src:url("{{FONT_URL}}") format("woff2")}
 html,body{margin:0;width:1200px;height:630px;overflow:hidden}
-body{background:#f4f3ef;color:#0c0d11;font-family:Geist,sans-serif;-webkit-font-smoothing:antialiased;position:relative}
-.logo{position:absolute;left:72px;top:58px;height:40px} .logo svg{height:40px;width:auto;display:block}
-h1{position:absolute;left:72px;top:156px;margin:0;width:660px;font-size:74px;line-height:1;font-weight:700;letter-spacing:-.035em}
-p{position:absolute;left:72px;top:398px;margin:0;width:540px;font-size:26px;line-height:1.42;color:#3c3d44;letter-spacing:-.005em}
-.card{position:absolute;left:698px;top:146px;width:430px;height:340px;box-sizing:border-box;background:#fff;border-radius:26px;padding:34px}
-.t{font-size:25px;font-weight:600;letter-spacing:-.01em}
-.m{font-size:18px;color:#6c6e76;margin-top:8px}
-.nums{display:flex;align-items:flex-end;gap:22px;margin-top:26px}
-.n b{display:block;font-size:92px;line-height:.9;font-weight:700;letter-spacing:-.04em}
-.n span{display:block;font-size:17px;color:#585a63;margin-top:12px}
-.arrow{font-size:44px;color:#585a63;margin-bottom:42px}
-.chips{display:flex;gap:8px;margin-top:22px}
-.chips i{font-style:normal;font-size:16px;font-weight:500;background:#e3f4e9;color:#11633a;padding:7px 13px;border-radius:999px}
+body{position:relative;background:#ffc6d5;color:#10163a;font-family:"Mona Sans",sans-serif;-webkit-font-smoothing:antialiased}
+.logo{position:absolute;left:64px;top:54px} .logo svg{display:block;height:36px;width:auto}
+h1{position:absolute;left:60px;top:134px;margin:0;font-size:92px;line-height:.95;font-weight:800;font-stretch:125%;letter-spacing:-.04em;white-space:nowrap}
+p{position:absolute;left:64px;top:452px;margin:0;width:560px;font-size:27px;line-height:1.35;font-weight:500}
+.stamp{position:absolute;color:var(--ink-c);height:auto}
 </style>
 <div class="logo">{{LOGO}}</div>
-<h1>On OPT? Apply where H-1Bs get approved.</h1>
-<p>US tech jobs with each company’s H-1B record, ranked against your resume.</p>
-<div class="card"><div class="t">Software Engineer, New Grad</div><div class="m">Fintech · New York · Hybrid</div>
-<div class="nums"><div class="n"><b style="color:#985700">58</b><span>Your resume</span></div><div class="arrow">→</div><div class="n"><b style="color:#12703f">86</b><span>Rewritten</span></div></div>
-<div class="chips"><i>React</i><i>TypeScript</i><i>$125K–$155K</i></div></div>
+<h1>On OPT?<br>Apply where H-1Bs<br>get approved.</h1>
+<p>US tech jobs, each with its company’s <span style="white-space:nowrap">H-1B</span> record and a score against your resume.</p>
+<div id="s"></div>
+<script>{{STAMP_JS}}</script>
+<script>
+const put = (name, n, w, x, y, r) => { const d = document.createElement('div'); d.innerHTML = Stamp.svg({ name, h1b: { fy: 2026, new: n } });
+  const s = d.firstChild; s.style.cssText += `;width:${w}px;left:${x}px;top:${y}px;transform:rotate(${r}deg)`; document.getElementById('s').append(s); };
+put('Google', 2201, 300, 850, 52, 6); put('Amazon', 6025, 212, 716, 392, -8); put('Meta', 887, 240, 920, 332, 7);
+</script>
