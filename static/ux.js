@@ -1,4 +1,4 @@
-/* UX layer: command palette, skill roadmap, drag-and-drop tracker, weekly goal, motion. Talks to app.js only through the DOM. */
+/* UX layer: command palette, skill roadmap, drag-and-drop tracker, weekly goal. Talks to app.js only through the DOM. */
 (() => {
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -6,7 +6,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const view = $('#view');
 const toast = m => { const t = $('#toast'); t.textContent = m; t.classList.add('show'); setTimeout(() => t.classList.remove('show'), 2800); };
-const celebrate = () => { if (!reduce) window.OO?.load('confetti').then(() => confetti({ particleCount: 140, spread: 80, origin: { y: .7 }, colors: ['#3b5bff', '#9cadff', '#62d597', '#f0b45c'] })).catch(() => {}); };
+const celebrate = () => { if (!reduce) window.OO?.load('confetti').then(() => confetti({ particleCount: 140, spread: 80, origin: { y: .7 }, colors: ['#3b5bff', '#10163a', '#ffc6d5', '#0b6e46', '#ffe05c'] })).catch(() => {}); };
 // A native modal <dialog>: focus stays inside while it's open and goes back where it was when it closes; Esc closes it,
 // and so does a click outside when opts.light is set. d.dismiss() closes it with its exit animation.
 const dialog = (html, opts = {}) => {
@@ -100,7 +100,7 @@ async function openPalette() {
         : 'Its jobs are on its own careers site, which has no public feed we can read.';
       return `<div class="cmdk-pv-co">${logo(c.name, c.domain, true)}<span>${esc(c.category || '')}</span></div>
         <h3 class="cmdk-pv-t">${esc(c.name)}</h3><p class="cmdk-pv-d">${line}</p>
-        ${c.h1b?.new > 0 ? `<p class="cmdk-pv-note">USCIS approved <b>${fmtN(c.h1b.new)}</b> new H-1B petition${c.h1b.new === 1 ? '' : 's'} for ${esc(c.name)} in fiscal ${c.h1b.fy}: its history, not a promise.</p>` : ''}
+        ${c.h1b?.new > 0 && window.Stamp ? `${Stamp.svg(c)}<p class="cmdk-pv-note">From USCIS’s own data: its history, not a promise.</p>` : ''}
         ${go(c.tracked && c.jobs ? 'to see its jobs' : 'to open it in Companies')}`;
     }
     const j = it.j, url = /^https?:\/\//.test(j.url || '') ? j.url : '';
@@ -137,10 +137,10 @@ async function openPalette() {
       .map(([href, t, dd]) => ({ kind: 'page', href, t, d: dd, g: 'Pages' }));
     const words = q.split(/\s+/).filter(Boolean);
     const myJobs = q.length < 2 ? [] : mine.filter(j => { const h = `${j.title} ${j.company} ${j.location}`.toLowerCase(); return words.every(w => h.includes(w)); }).slice(0, 5)
-      .map(j => ({ kind: 'mine', href: `/my-jobs?job=${encodeURIComponent(j.key)}`, t: j.title, s: `${j.company} · ${j.score}`, logo: logo(j.company, j.domain), j, g: 'Your jobs' }));
+      .map(j => ({ kind: 'mine', href: `/my-jobs?job=${encodeURIComponent(j.key)}`, t: j.title, s: `${j.company}, score ${j.score}`, logo: logo(j.company, j.domain), j, g: 'Your jobs' }));
     const mineKeys = new Set(myJobs.map(x => x.j.key));
     const open = found.filter(j => !mineKeys.has(j.key))
-      .map(j => ({ kind: 'job', href: coHref(j.company), t: j.title, s: `${j.company}${j.where ? ' · ' + j.where : ''}`, logo: logo(j.company, j.domain), j, g: 'Open today' }));
+      .map(j => ({ kind: 'job', href: coHref(j.company), t: j.title, s: `${j.company}${j.where ? ', ' + j.where : ''}`, logo: logo(j.company, j.domain), j, g: 'Open today' }));
     const cs = cos.map(c => ({
       kind: 'company', href: c.tracked && c.jobs ? coHref(c.name) : `/companies?q=${encodeURIComponent(c.name)}`, t: c.name, c, g: 'Companies', logo: logo(c.name, c.domain),
       s: c.tracked ? (c.jobs ? `${fmtN(c.jobs)} open ${c.jobs === 1 ? 'job' : 'jobs'}` : 'No openings right now') : 'Careers site' }));
@@ -204,7 +204,7 @@ view.addEventListener('click', e => {
       <a href="https://roadmap.sh/search?q=${q(skill)}" target="_blank" rel="noopener">roadmap.sh path <span>↗</span></a>
       <a href="https://github.com/search?q=${q(skill + ' project beginner')}&type=repositories" target="_blank" rel="noopener">Starter projects on GitHub <span>↗</span></a>
     </div>
-    <p class="lead" style="font-size:13px">Tip: build one small project, then add it under Projects in the resume builder so ATS picks up “${esc(skill)}”.</p>
+    <p class="lead" style="margin-top:18px">Tip: build one small project, then add it under Projects in the resume builder so ATS picks up “${esc(skill)}”.</p>
     <button type="button" class="btn primary" id="roadGo">Show the ${n} jobs</button></div>`, { light: true, label: `Learn ${skill}` });
   $('#roadGo', d).onclick = () => d.dismiss();
 });
@@ -246,21 +246,6 @@ function enhanceBoard() {
   }))).catch(() => {});
 }
 
-/* ------------------------------------------------ motion on rendered content */
-const seen = new WeakSet();
-function motion() {
-  if (reduce || !Element.prototype.animate) return;
-  const rise = (els, y, step) => els.forEach((el, i) => { seen.add(el); el.animate([{ opacity: 0, transform: `translateY(${y}px)` }, { opacity: 1, transform: 'none' }],
-    { duration: 380, delay: i * step, easing: 'cubic-bezier(.2,.7,.2,1)', fill: 'backwards' }); });
-  rise($$('#rows .jrow').slice(0, 14).filter(r => !seen.has(r)), 10, 28);
-  rise($$('.tcard, .kpi, .co-card').filter(c => !seen.has(c)).slice(0, 18), 14, 36);
-}
-/* the job strip needs its cards twice so the loop has no seam */
-function loopJobs() {
-  const c = $('#carousel'); if (!c || c.dataset.loop || !c.children.length) return;
-  c.dataset.loop = 1; c.innerHTML += c.innerHTML;
-  $$('.cell', c).slice(c.children.length / 2).forEach(el => el.setAttribute('aria-hidden', 'true'));
-}
 let tick;
-new MutationObserver(() => { clearTimeout(tick); tick = setTimeout(() => { enhanceBoard(); loopJobs(); motion(); }, 30); }).observe(view, { childList: true, subtree: true });
+new MutationObserver(() => { clearTimeout(tick); tick = setTimeout(() => { enhanceBoard(); }, 30); }).observe(view, { childList: true, subtree: true });
 })();
