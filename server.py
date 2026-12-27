@@ -42,6 +42,7 @@ import companies
 import everify
 import h1b
 import emailer
+import employers
 import fulfil
 import growth
 import jobstore
@@ -1008,12 +1009,29 @@ def results(request: Request):
 CHECK_TOP = int(os.environ.get("CHECK_OPEN_TOP", "30"))
 
 
-def _without_closed(rows: list[dict], jobs: dict) -> list[dict]:
-    """Rows in ranked order, less the ones whose board says the posting has closed. Only the top of the list (and the
-    top of what fits the person's experience) is asked about: that's what people open and apply to first."""
+MAX_ROWS = 2000   # how many matches My jobs is sent: all of them, short of a search for "Engineer"
+
+
+def _to_check(rows: list[dict]) -> list[str]:
+    """Which of these rows, in ranked order, are worth asking their boards about: the top of the list, and the top of
+    what fits the person's experience. That's what people open and apply to first."""
     top = rows[:CHECK_TOP] + [r for r in rows if r.get("exp_ok")][:CHECK_TOP // 2]
-    gone = jobstore.check_open([jobs[r["key"]] for r in top if r["key"] in jobs])
-    return [r for r in rows if r["key"] not in gone] if gone else rows
+    return list(dict.fromkeys(r["key"] for r in top))
+
+
+class ClosedIn(BaseModel):
+    keys: list[str] = Field(max_length=60)
+
+
+@app.post("/api/results/closed")
+def results_closed(body: ClosedIn, request: Request):
+    """Which of these postings their boards say have closed. My jobs asks once it's on screen: the boards take seconds to
+    answer, and the list used to wait for them behind an empty page."""
+    _rate_limit(f"closed:{request.client.host if request.client else ''}", limit=60, window=600)
+    keys = list(dict.fromkeys(k[:300] for k in body.keys))
+    known = {k for k in keys if jobstore.is_closed(k)}
+    jobs = [j for k in keys if k not in known and (j := jobstore.peek(k) or jobstore.get(k))]
+    return {"closed": sorted(known | jobstore.check_open(jobs))}
 
 
 def _results(a: Actor, key: str, p: dict) -> dict:
@@ -1054,12 +1072,11 @@ def _results(a: Actor, key: str, p: dict) -> dict:
                     "cities": livesearch.city_of(j.location), "status": tracked.get(j.key, "")})
     out.sort(key=lambda r: r["posted"] or "", reverse=True)
     out.sort(key=lambda r: -r["score"])
-    out = _without_closed(out, {j.key: j for j in found.values()})
     sources: dict[str, int] = defaultdict(int)
     for r in out:
         sources[r["source"]] += 1
     return {"prefs": p, "key": key, "created": row["created"], "status": json.loads(row["sources"] or "{}"),
-            "jobs": out[:400], "total": len(out), "fits": sum(1 for r in out if r["exp_ok"]),
+            "jobs": out[:MAX_ROWS], "total": len(out), "check": _to_check(out), "fits": sum(1 for r in out if r["exp_ok"]),
             "by_source": dict(sorted(sources.items(), key=lambda kv: -kv[1])),
             "resume": {"filename": res["filename"], "skills": len(skills)}, "ai": _ai_usage(a.user),
             "ms": round((time.perf_counter() - t0) * 1000)}
@@ -1574,36 +1591,59 @@ def _company_counts(loc: str):
     return out
 
 
+def _named_first(q: str, name: str) -> int:
+    """How well a company's name answers what was typed: it exactly, it to begin with, or somewhere in it."""
+    k = companies.key(name)
+    return 0 if k == q else 1 if k.startswith(q) else 2
+
+
 @app.get("/api/companies")
 def company_search(request: Request, q: str = Query("", max_length=80), loc: str = Query("", max_length=40),
-                   cat: str = Query("", max_length=40)):
-    """Every company we track live (with its open jobs in a place) plus top employers we can't read, by category."""
-    _rate_limit(f"companies:{request.client.host if request.client else ''}", limit=120, window=60)
+                   cat: str = Query("", max_length=40), industry: str = Query("", max_length=60),
+                   hiring: bool = False, offset: int = Query(0, ge=0, le=200000), limit: int = Query(60, ge=1, le=120)):
+    """Every company we know of, a page at a time: the ones whose job boards we read, with their open jobs in a place;
+    top employers we can't read; then every other US employer with an H-1B approval on USCIS's books (employers.py)."""
+    _rate_limit(f"companies:{request.client.host if request.client else ''}", limit=240, window=60)
     d = companies.directory(CFG)
     counts, places, names = _company_counts(loc)
     for k, name in names.items():
         d.setdefault(k, {"name": name, "careers": "", "kind": "Tracked live", "tracked": True})
     qk = companies.key(q)
+    also = employers.brands(q) if qk else set()  # typed as a legal name: "amazon development center" is Amazon
     rows, cats = [], defaultdict(int)
     for k, c in d.items():
-        if qk and qk not in k and not any(w.startswith(qk) for w in k.split()):
+        if qk and qk not in k and not any(w.startswith(qk) for w in k.split()) and k not in also:
             continue
         n = counts.get(k, {"all": 0, "here": 0, "fresher": 0})
-        row = {**c, "category": companies.category(c["name"], c.get("kind", "")), "jobs": n["here"], "jobs_all": n["all"],
-               "fresher_jobs": n["fresher"], "domain": _domain_of(c["name"]), "h1b": h1b.record(c["name"]),
-               "everify": everify.record(c["name"]), "cap_exempt": capexempt.record(c["name"])}
-        cats[row["category"]] += 1
-        if cat and row["category"] != cat:
+        if not qk and c["tracked"] and not n["all"] and not h1b.record(c["name"]) and not capexempt.record(c["name"]):
+            continue  # a board with nothing in the US and no H-1B on record: there if it's asked for by name
+        category = companies.category(c["name"], c.get("kind", ""))
+        cats[category] += 1
+        if (cat and category != cat) or (hiring and not n["here"]) or (industry and employers.industry_of(c["name"]) != industry):
             continue
-        rows.append(row)
-    # Openings here first, then big employers with their own careers sites, then tracked ones with nothing here.
-    rows.sort(key=lambda r: (0 if r["jobs"] else 2 if r["tracked"] else 1, -r["jobs"], r["name"].lower()))
-    if qk:
+        rows.append({**c, "category": category, "jobs": n["here"], "jobs_all": n["all"], "fresher_jobs": n["fresher"], "listed": True})
+    # Openings here first, then big employers with their own careers sites, then tracked ones with nothing here. For a
+    # name that was typed, the company called that comes before one with more openings.
+    rows.sort(key=lambda r: (_named_first(qk, r["name"]) if qk else 0, 0 if r["jobs"] else 2 if r["tracked"] else 1, -r["jobs"], r["name"].lower()))
+    # A category is one of ours, and "hiring" means openings we've read, so neither says anything about the rest.
+    rest = [] if cat or hiring or loc == "Remote" else employers.find(q, loc, industry, frozenset(d))
+    n_rows, total = len(rows), len(rows) + len(rest)
+    page = rows[offset:offset + limit]
+    for r in page:
+        r.update(domain=_domain_of(r["name"]), h1b=h1b.record(r["name"]), everify=everify.record(r["name"]),
+                 cap_exempt=capexempt.record(r["name"]))
+    page += [employers.row(i) for i in rest[max(0, offset - n_rows):max(0, offset + limit - n_rows)]]
+    if qk and not offset:
         track("company_search", path=q[:80], utm=loc)
-    return {"companies": rows[:400], "query": q, "loc": loc, "cat": cat, "matched": len(rows),
-            "places": [{"name": c, "jobs": places.get(c, 0)} for c in ["Remote", *livesearch.CITIES]],
-            "categories": [{"name": c, "companies": cats.get(c, 0)} for c in companies.CATEGORIES if cats.get(c)],
-            "tracked": sum(1 for r in d.values() if r["tracked"] and counts.get(companies.key(r["name"]), {}).get("all"))}
+    out = {"companies": page, "query": q, "loc": loc, "cat": cat, "matched": total, "offset": offset,
+           "hiring": sum(1 for r in rows if r["jobs"])}
+    if not offset:  # what the page's filters offer; the later pages of a list don't repeat it
+        out |= {"places": [{"name": c, "jobs": places.get(c, 0)} for c in ["Remote", *livesearch.CITIES]],
+                "categories": [{"name": c, "companies": cats.get(c, 0)} for c in companies.CATEGORIES if cats.get(c)],
+                "industries": [{"name": n, "companies": c} for n, c in employers.industries()],
+                "employers": employers.count(), "years": employers.years(),
+                "tracked": sum(1 for r in d.values() if r["tracked"] and counts.get(companies.key(r["name"]), {}).get("all"))}
+    return out
 
 
 @app.get("/api/companies/jobs")
@@ -1630,44 +1670,83 @@ def company_jobs(request: Request, name: str = Query(max_length=80), loc: str = 
         "skills": j.extra.get("skills", [])[:6]} for j in jobs[:300]]}
 
 
+_find_text: dict = {}
+_SMALL_WORDS = {"in", "at", "the", "for", "a", "an", "and", "or", "of", "near", "with", "job", "jobs", "role", "roles"}
+_plain = lambda t: " " + " ".join(re.findall(r"[a-z0-9+#]+", t.lower())) + " "
+
+
+def _searchable(jobs: list) -> dict:
+    """What the search reads of each posting, worked out once per pool: (title, title and company, those with its places,
+    skills and way of working), as plain lower-case words."""
+    pool = jobstore.pool_all()
+    if _find_text.get("pool") is not pool:
+        _find_text.clear()
+        _find_text.update(pool=pool, by={})
+    by = _find_text["by"]
+    for j in jobs:
+        if j.key not in by:
+            both = f"{j.title} {j.company}"
+            work = j.extra.get("workplace") or livesearch.workplace(j)
+            by[j.key] = (_plain(j.title), _plain(both),
+                         _plain(" ".join([both, j.location or "", *_places(j), "remote" if work == "remote" else "", *j.extra.get("skills", [])])))
+    return by
+
+
 @app.get("/api/find")
-def find_jobs(request: Request, q: str = Query("", max_length=80)):
-    """The search palette: today's openings at the companies we track whose title or company holds every word typed,
-    newest first. Public, like the postings themselves; no scores (those need a resume)."""
-    _rate_limit(f"find:{request.client.host if request.client else ''}", limit=300, window=600)
+def find_jobs(request: Request, q: str = Query("", max_length=80), offset: int = 0, limit: int = 20,
+              newgrad: bool = False, remote: bool = False, record: bool = False, visa: bool = False):
+    """The search: today's openings at the companies we track that hold every word typed, in their title, company, place or
+    skills. Public, like the postings themselves; no scores (those need a resume)."""
+    _rate_limit(f"find:{request.client.host if request.client else ''}", limit=400, window=600)
     words = re.findall(r"[a-z0-9+#]+", q.lower())
+    words = [w for w in words if w not in _SMALL_WORDS] or words  # "python jobs in austin"
     if len(q.strip()) < 2 or not words:
-        return {"jobs": [], "matched": 0}
-    hits = [j for j in _tracked_jobs() if all(w in f"{j.title} {j.company}".lower() for w in words)]
+        return {"jobs": [], "matched": 0, "openings": 0}
+    tracked = _tracked_jobs()
+    text = _searchable(tracked)
+    hits = [j for j in tracked if all(f" {w}" in text[j.key][2] or w in text[j.key][1] for w in words)]
     # What was typed, as typed, in the title first: as whole words, then with the last word still being typed ("data eng"
-    # finds Data Engineer), titles that start with it ahead; then the most whole words; then the ones open to new grads;
-    # newest.
+    # finds Data Engineer), titles that start with it ahead; then the ones whose title and company hold all of it, ahead
+    # of a place or a skill; then the most whole words; then the ones open to new grads; newest.
     phrase = " ".join(words)
-    norm = lambda t: " " + " ".join(re.findall(r"[a-z0-9+#]+", t.lower())) + " "
 
     def rank(j):
-        title, both = norm(j.title), norm(f"{j.title} {j.company}")
+        title, both, _ = text[j.key]
         y = j.extra.get("min_years")
         whole = sum(f" {w} " in both for w in words[:-1]) + (f" {words[-1]}" in both)
-        return (f" {phrase} " not in title, f" {phrase}" not in title, not title.startswith(f" {phrase}"), -whole,
-                not (y is None or y <= 2))
+        return (f" {phrase} " not in title, f" {phrase}" not in title, not title.startswith(f" {phrase}"),
+                not all(w in both for w in words), -whole, not (y is None or y <= 2))
+    if newgrad:
+        hits = [j for j in hits if j.extra.get("min_years") == 0 or j.extra.get("level") in ("intern", "fresher")]
+    if remote:
+        hits = [j for j in hits if (j.extra.get("workplace") or livesearch.workplace(j)) == "remote"]
+    if visa:  # doesn't say no: most postings say nothing, and that isn't a no
+        hits = [j for j in hits if j.extra.get("sponsor") not in ("no", "citizen")]
+    if record:  # at companies with new H-1Bs approved
+        new = {c: (h1b.record(c) or {}).get("new") for c in {j.company for j in hits}}
+        hits = [j for j in hits if new[j.company]]
     hits.sort(key=lambda j: j.posted or "", reverse=True)
     hits.sort(key=rank)
-    out, seen = [], set()
+    out, seen = [], {}
     for j in hits:
-        if len(out) == 6:
-            break
-        if (j.title.lower(), j.company) in seen:  # the same opening in several places: once
+        k = (j.title.lower(), j.company)
+        if k in seen:  # the same opening in several places: once
+            seen[k] += 1
             continue
-        seen.add((j.title.lower(), j.company))
-        metro = livesearch.city_of(j.location)
-        remote = (j.extra.get("workplace") or livesearch.workplace(j)) == "remote"
-        out.append({"key": j.key, "title": re.sub(r"\s+", " ", j.title).strip()[:90], "company": j.company[:40],
-                    "domain": _domain_of(j.company, j.url), "url": j.url, "posted": (j.posted or "")[:10],
-                    "where": metro[0] if metro else "Remote" if remote else (j.location or "").split(",")[0][:28],
-                    "remote": remote, "salary": j.extra.get("salary", ""), "sponsor": j.extra.get("sponsor", ""),
-                    "min_years": j.extra.get("min_years"), "skills": j.extra.get("skills", [])[:5]})
-    return {"jobs": out, "matched": len(hits)}
+        seen[k] = 1
+        out.append(j)
+    page = out[max(0, offset):max(0, offset) + max(1, min(limit, 40))]
+    return {"matched": len(hits), "openings": len(out), "jobs": [_found(j, seen[(j.title.lower(), j.company)]) for j in page]}
+
+
+def _found(j, copies: int) -> dict:
+    metro = livesearch.city_of(j.location)
+    remote = (j.extra.get("workplace") or livesearch.workplace(j)) == "remote"
+    return {"key": j.key, "title": re.sub(r"\s+", " ", j.title).strip()[:110], "company": j.company.strip()[:40],
+            "domain": _domain_of(j.company, j.url), "url": j.url, "posted": (j.posted or "")[:10],
+            "where": metro[0] if metro else "Remote" if remote else (j.location or "").split(",")[0][:28],
+            "places": copies, "remote": remote, "salary": j.extra.get("salary", ""), "sponsor": j.extra.get("sponsor", ""),
+            "min_years": j.extra.get("min_years"), "skills": j.extra.get("skills", [])[:8], "h1b": h1b.record(j.company)}
 
 
 # ----------------------------------------------------------------------------- per-job tools

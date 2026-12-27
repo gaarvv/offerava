@@ -7,6 +7,8 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const support = () => state.config?.support || 'support@offerava.com';
 const supportLink = () => `<a href="mailto:${esc(support())}">${esc(support())}</a>`;
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+// The address follows a search as it's typed. Safari throws after 100 changes in half a minute, and that must not take the search down.
+const putUrl = u => { try { history.replaceState(null, '', u); } catch { } };
 const fine = matchMedia('(pointer: fine)').matches;
 const view = $('#view');
 const inr = paise => '₹' + (paise / 100).toLocaleString('en-US');
@@ -66,9 +68,12 @@ function early(k) { const p = window.OO?.pre?.[k]; if (p) delete window.OO.pre[k
 function skeleton(kind = 'page') {
   const n = (k, cls = '') => Array.from({ length: k }, () => `<i class="${cls}"></i>`).join('');
   const head = `<i class="sk-h"></i><i class="sk-sub"></i>`;
-  const body = kind === 'jobs'
-    ? `<div class="sk-bar">${n(7)}</div><div class="sk-jobs"><div class="sk-list">${n(7)}</div><div class="sk-detail"><i></i></div></div>`
-    : kind === 'cards' ? `<div class="sk-bar">${n(5)}</div><div class="sk-cards">${n(9)}</div>`
+  // My jobs opens as itself: its name, what's happening, and a search box that already takes what you type (renderJobs
+  // carries it over). Its filters wait until they'd do something.
+  if (kind === 'jobs') return `<div class="app wrap jobs-page jobs-wait" aria-busy="true"><div class="app-head"><div><h1>My jobs</h1></div></div>
+    ${jobSearchHTML('', 'Search your jobs by title, company, skill or place')}
+    <p class="wait-line" role="status">Scoring today’s openings against your resume…</p><div class="search-bar" aria-hidden="true"><i></i></div></div>`;
+  const body = kind === 'cards' ? `<div class="sk-bar">${n(5)}</div><div class="sk-cards">${n(9)}</div>`
     : `<div class="sk-list">${n(5)}</div>`;
   return `<div class="app wrap sk" aria-busy="true" aria-label="Loading">${head}${body}</div>`;
 }
@@ -397,6 +402,7 @@ const logoSrc = d => `https://www.google.com/s2/favicons?domain=${encodeURICompo
 const logoHTML = (co, lg, domain) => `<span class="logo ${lg ? 'lg' : ''}" style="--h:${hue(co)}" aria-hidden="true">${esc(initials(co))}${domain
   ? `<img class="logo-img" src="${esc(logoSrc(domain))}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" width="64" height="64">` : ''}</span>`;
 window.OO_logoHTML = logoHTML;
+OO.results = () => state.results;  // My jobs, once they've loaded: search.js puts the same scores on what it finds
 // Unknown sites get a 16 px globe back, and a real 16 px favicon is too small to show sharp: both keep the initials.
 document.addEventListener('load', e => {
   const img = e.target;
@@ -696,12 +702,20 @@ const workTag = w => `<span class="tagx">${esc(WORK_SHORT[w] || 'On-site')}</spa
 const jobExpTag = j => `<span class="tagx exp ${j.min_years == null ? '' : j.exp_ok ? 'ok' : 'bad'}" title="From the job posting">${esc(j.min_years == null ? 'Experience not stated' : j.min_years === 0 ? 'New grads OK' : `${j.min_years}+ yrs`)}</span>`;
 const PARTS = [['keywords', 'Keywords the posting asks for', 55], ['title', 'The job title on your resume', 15], ['experience', 'Experience it asks for', 20], ['basics', 'Resume basics', 10]];
 
+const FIND_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7"/><path d="m21 21-5.4-5.4"/></svg>';
+const jobSearchHTML = (value, hint) => `<div class="jobs-find">${FIND_ICON}<input type="search" id="q" value="${esc(value)}" placeholder="${esc(hint)}" aria-label="Search your jobs" autocomplete="off" spellcheck="false" enterkeyhint="search"></div>`;
+
 async function renderJobs(q) {
   const fromSearch = state.results?._fresh;  // straight from runSearch(); anything older is fetched again
   if (!fromSearch && !$('.jobs-page')) view.innerHTML = skeleton('jobs');
-  let d;
-  try { d = fromSearch ? state.results : (await early('results')) || await api('/api/results'); }
-  catch (e) { return authFail(e); }
+  let d, mine = { items: [] };
+  try {
+    // both at once: the jobs, and which of them already have a resume written
+    [d, mine] = await Promise.all([fromSearch ? state.results : (async () => (await early('results')) || api('/api/results'))(),
+      state.me ? api('/api/ai-resumes').catch(() => mine) : mine]);
+  } catch (e) { return authFail(e); }
+  if (location.pathname !== '/my-jobs') return;  // gone to another page while this one loaded
+  const typed = $('#q')?.value || '', typing = !!$('#q') && document.activeElement === $('#q');  // into the box, while it loaded
   delete d._fresh;
   if (store.get('oo.resume', false) !== (d.need !== 'resume')) { store.set('oo.resume', d.need !== 'resume'); renderNav(); }
   if (d.need === 'resume' || d.need === 'prefs') { OO.go('/start', true); return; }
@@ -709,7 +723,7 @@ async function renderJobs(q) {
   state.results = d;
   const cfg = await loadConfig(), me = state.me, p = d.prefs;
   const aiByJob = {};
-  if (me) (await api('/api/ai-resumes').catch(() => ({ items: [] }))).items.forEach(x => { if (!aiByJob[x.job_key]) aiByJob[x.job_key] = x; });
+  mine.items.forEach(x => { if (!aiByJob[x.job_key]) aiByJob[x.job_key] = x; });
 
   // Filters work like LinkedIn's: each pill opens a panel of options, each with how many jobs it would show given the
   // other filters. They live in the URL (so a link, a refresh or Back gives the same list) and the last ones used are
@@ -722,7 +736,9 @@ async function renderJobs(q) {
                       ['fits', q.get('fits') !== '0'], ['saved', q.get('saved') === '1'], ['sort', q.get('sort') || 'relevant']]) }
     : { ...F0, ...store.get('oo.jobf2', {}), saved: false };
   // Saved jobs: in the account's tracker, or (signed out) in this browser until they sign up, when they move across.
-  if (!me) { const mine = new Set(store.get('ho.saved', [])); d.jobs.forEach(j => { if (mine.has(j.key)) j.status = 'saved'; }); }
+  if (!me) { const kept = new Set(store.get('ho.saved', [])); d.jobs.forEach(j => { if (kept.has(j.key)) j.status = 'saved'; }); }
+  // what the search box looks through, worked out once per job
+  for (const j of d.jobs) j.hay = [j.title, j.company, j.location, ...j.cities, WORK_SHORT[j.work] || '', ...j.matched, ...j.missing].join(' ').toLowerCase();
   // Jobs picked to compare side by side (up to three), kept in the URL with the rest.
   let cmp = (q?.get('cmp') || '').split(',').filter(Boolean).map(decodeURIComponent).filter(k => d.jobs.some(j => j.key === k)).slice(0, 3);
   const cities = [...new Set(d.jobs.flatMap(j => j.cities))].sort();
@@ -756,6 +772,8 @@ async function renderJobs(q) {
     </dl>
     <p class="hint" id="upState" aria-live="polite"></p>
     <div class="fbar-wrap">
+      <div class="jobs-top">${jobSearchHTML(typed, `Search ${fmtN(d.jobs.length)} jobs by title, company, skill or place`)}
+        <select id="sort" class="input" aria-label="Sort jobs"><option value="relevant">Most relevant</option><option value="score">Best score</option><option value="gain">Most to gain</option><option value="posted">Newest</option></select></div>
       <div class="fbar" role="toolbar" aria-label="Filter jobs">
         ${(pill => PILLS.filter(x => !MORE.includes(x[0])).map(pill).join('') + `
         <button type="button" class="fpill ftoggle" data-t="everify" aria-pressed="${F.everify}" title="${EV_TIP}">E-Verify</button>
@@ -773,8 +791,6 @@ async function renderJobs(q) {
     ${me ? '' : `<div class="nudge slim"><div><b>A free account writes ${aiResumes(cfg.limits?.free_ai ?? 1)} a day</b>, each one rewritten for the job you pick.</div><button class="btn sm primary" data-auth="signup">Create a free account</button></div>`}
     <div class="jobs-layout">
       <section class="jobs-list" aria-label="Jobs">
-        <div class="jl-head"><input type="search" class="input fsearch" id="q" placeholder="Search these jobs…" aria-label="Search these jobs" autocomplete="off">
-          <select id="sort" class="input" aria-label="Sort jobs"><option value="relevant">Most relevant</option><option value="score">Best score</option><option value="gain">Most to gain</option><option value="posted">Newest</option></select></div>
         <div class="jl-count" id="count" aria-live="polite"></div>
         ${fine ? `<p class="kbd-hint"><span><kbd>J</kbd> <kbd>K</kbd> move</span><span><kbd>S</kbd> save</span><span><kbd>C</kbd> compare</span><button type="button" class="linkish" id="keysHelp">All keys</button></p>` : ''}
         <div id="rows" role="listbox" aria-label="Jobs"></div>
@@ -808,9 +824,11 @@ async function renderJobs(q) {
     if (F.sort !== 'relevant') u.set('sort', F.sort);
     if (cmp.length) u.set('cmp', cmp.map(encodeURIComponent).join(','));
     if (sel) { u.set('job', sel); u.set('tab', tab); }
-    history.replaceState(null, '', `/my-jobs${String(u) ? '?' + u : ''}`);
+    putUrl(`/my-jobs${String(u) ? '?' + u : ''}`);
   };
-  const qq = () => $('#q').value.trim().toLowerCase();
+  let words = [];  // what's typed, as words: a job has to hold them all, in any order
+  const readQ = () => { words = $('#q').value.toLowerCase().split(/[\s,]+/).filter(Boolean); };
+  readQ();
   const relevance = j => j.score - Math.min(25, Math.max(0, (j.posted || j.seen ? daysOld(j) : 30) - 14) / 3);
   const test = {
     date: j => !F.date || daysOld(j) <= +F.date,
@@ -827,7 +845,7 @@ async function renderJobs(q) {
     capexempt: j => !F.capexempt || !!j.cap_exempt,
     fits: j => !F.fits || j.exp_ok,
     saved: j => !F.saved || !!j.status,
-    q: j => !qq() || [j.title, j.company, j.location, ...j.matched, ...j.missing].join(' ').toLowerCase().includes(qq()),
+    q: j => words.every(w => j.hay.includes(w)),
   };
   const passes = (j, skip) => Object.keys(test).every(k => k === skip || test[k](j));
   const count = (k, v) => {  // jobs shown if filter k were just v, with every other filter as it is
@@ -848,7 +866,7 @@ async function renderJobs(q) {
     $$('[data-t]').forEach(b => b.setAttribute('aria-pressed', F[b.dataset.t]));
     const nSaved = d.jobs.filter(j => j.status).length;
     $('#savedPill').textContent = nSaved ? `Saved (${fmtN(nSaved)})` : 'Saved';
-    $('#fclear').hidden = !(LISTS.some(k => F[k].length) || F.date || F.match || F.salary || F.everify || F.capexempt || F.saved || qq());
+    $('#fclear').hidden = !(LISTS.some(k => F[k].length) || F.date || F.match || F.salary || F.everify || F.capexempt || F.saved || words.length);
   }
   function fillPop() {  // the open panel's options and counts; redrawn in place so focus stays where it is
     const [k, label, kind, opts] = PILLS.find(x => x[0] === pop);
@@ -894,7 +912,7 @@ async function renderJobs(q) {
     const m = e.target.closest('#fmore');
     if (m) { const all = $('.fbar').classList.toggle('all'); m.setAttribute('aria-expanded', all); m.textContent = all ? 'Fewer filters' : 'More filters'; return; }
     const t = e.target.closest('[data-t]'); if (t) { F[t.dataset.t] = !F[t.dataset.t]; return changed(); }
-    if (e.target.closest('#fclear')) { Object.assign(F, { ...F0, sort: F.sort }); LISTS.forEach(k => F[k] = []); $('#q').value = ''; closePop(); changed(); }
+    if (e.target.closest('#fclear')) { Object.assign(F, { ...F0, sort: F.sort }); LISTS.forEach(k => F[k] = []); $('#q').value = ''; readQ(); closePop(); changed(); }
   });
   $('#fpop').addEventListener('change', e => {
     const inp = e.target.closest('.fopt input'); if (!inp) return;
@@ -914,8 +932,24 @@ async function renderJobs(q) {
   });
   view.onclick = e => { if (pop && !e.target.closest('#fpop, [data-pop]')) closePop(); };  // Escape: pageKeys below
   $('#sort').onchange = e => { F.sort = e.target.value; keep(); draw(); };
-  $('#q').addEventListener('input', () => { draw(); pills(); if (pop) fillPop(); });
+  $('#q').addEventListener('input', () => { readQ(); draw(); pills(); if (pop) fillPop(); });
+  $('#q').addEventListener('keydown', e => {  // Enter or ↓: into the results
+    if (e.key !== 'Enter' && e.key !== 'ArrowDown') return;
+    e.preventDefault(); e.stopPropagation();
+    const r = $('.jrow'); if (!r) return;
+    select(r.dataset.k, e.key === 'Enter'); r.focus({ preventScroll: true });
+    $('.jobs-layout').scrollIntoView({ block: 'nearest' });
+  });
 
+  const PAGE = 60;
+  let drawn = 0, first = true;
+  const moreRows = new IntersectionObserver(es => {  // the next rows, a screen before they're needed
+    const el = es.find(x => x.isIntersecting)?.target; if (!el?.isConnected) return;
+    const next = list.slice(drawn, drawn += PAGE);
+    el.insertAdjacentHTML('beforebegin', next.map(j => jobRowHTML(j, cmp.includes(j.key))).join(''));
+    moreRows.unobserve(el);
+    if (drawn < list.length) moreRows.observe(el); else el.remove();
+  }, { rootMargin: '900px' });
   function draw() {
     list = d.jobs.filter(j => passes(j));
     const recent = (a, b) => (b.posted || b.seen || '').localeCompare(a.posted || a.seen || '');
@@ -927,15 +961,29 @@ async function renderJobs(q) {
     const over = F.fits ? d.jobs.filter(j => !j.exp_ok && passes(j, 'fits')).length : 0;
     $('#count').innerHTML = `<b>${fmtN(list.length)}</b> ${list.length === 1 ? 'job' : 'jobs'}` + (over ? ` <button class="linkish" id="showOver">${fmtN(over)} more ask for more experience</button>` : '');
     $('#showOver')?.addEventListener('click', () => { F.fits = false; changed(); });
-    $('#rows').innerHTML = list.length ? list.slice(0, 300).map(j => jobRowHTML(j, cmp.includes(j.key))).join('')
+    // What's typed is looked for among the jobs the filters leave; the ones they hide are counted, one press away.
+    const hid = words.length ? d.jobs.reduce((n, j) => n + test.q(j), 0) - list.length : 0;
+    if (hid && list.length) $('#count').innerHTML += ` <button type="button" class="linkish" id="allF">${fmtN(hid)} more match without your filters</button>`;
+    drawn = PAGE;
+    $('#rows').innerHTML = list.length ? list.slice(0, drawn).map(j => jobRowHTML(j, cmp.includes(j.key))).join('') + (list.length > drawn ? '<div class="more-rows"></div>' : '')
+      : hid ? `<div class="jd-empty"><b>${fmtN(hid)} ${hid === 1 ? 'job matches' : 'jobs match'} “${esc($('#q').value.trim())}”</b>, but your filters hide ${hid === 1 ? 'it' : 'them'}.<br>
+        <div class="ob-actions" style="justify-content:center;margin-top:14px"><button type="button" class="btn primary" id="allF">Show ${hid === 1 ? 'it' : 'them'}</button></div></div>`
+      : words.length ? `<div class="jd-empty">None of your ${fmtN(d.jobs.length)} jobs mention “${esc($('#q').value.trim())}”.<br>
+        <div class="ob-actions" style="justify-content:center;margin-top:14px"><button type="button" class="btn" id="clearF">Clear the search</button><button type="button" class="btn ghost" data-findall>Search every opening</button></div></div>`
       : F.saved && !d.jobs.some(j => j.status) ? `<div class="jd-empty">Nothing saved yet. Press <kbd>S</kbd> on a job, or its Save button, to keep it here.<br>
         <div class="ob-actions" style="justify-content:center;margin-top:12px"><button class="btn sm" id="clearF">Show all jobs</button></div></div>`
       : `<div class="jd-empty">No jobs fit these filters.${d.total ? '' : ' Try more titles, more cities or another way of working.'}<br>
         <div class="ob-actions" style="justify-content:center;margin-top:12px">${d.total ? '<button class="btn sm" id="clearF">Clear filters</button>' : ''}<a class="btn sm" href="/start?step=role">Edit search</a></div></div>`;
-    $('#clearF')?.addEventListener('click', () => { Object.assign(F, { ...F0, sort: F.sort, fits: false }); LISTS.forEach(k => F[k] = []); $('#q').value = ''; changed(); });
-    if (!list.some(j => j.key === sel) && !d.jobs.some(j => j.key === sel)) sel = list[0]?.key ?? null;
+    const widen = e => { Object.assign(F, { ...F0, sort: F.sort, fits: false }); LISTS.forEach(k => F[k] = []); if (e.currentTarget.id === 'clearF') { $('#q').value = ''; readQ(); } changed(); };
+    $('#clearF')?.addEventListener('click', widen); $('#allF')?.addEventListener('click', widen);
+    moreRows.disconnect(); if ($('.more-rows')) moreRows.observe($('.more-rows'));
+    // the panel follows the list: the job that was open while it's still in it, else the first
+    if (!list.some(j => j.key === sel) && !(first && d.jobs.some(j => j.key === sel))) sel = list[0]?.key ?? null;
+    first = false;
     select(sel, false);
   }
+  // Filters remembered from last time that leave nothing at all in this list are let go, rather than opening on an empty page.
+  if (!inUrl && !words.length && !d.jobs.some(j => passes(j))) { Object.assign(F, { ...F0, sort: F.sort }); LISTS.forEach(k => F[k] = []); }
   pills();
 
   function select(key, open = true, newTab) {
@@ -1132,6 +1180,17 @@ async function renderJobs(q) {
     row?.focus({ preventScroll: true }); row?.scrollIntoView({ block: 'nearest' });
   };
   draw();
+  if (typing) { const el = $('#q'); el.focus({ preventScroll: true }); el.setSelectionRange(el.value.length, el.value.length); }
+  // The boards are asked which of the top postings have closed once the page is up; the ones that have leave the list.
+  if (d.check?.length) api('/api/results/closed', { method: 'POST', json: { keys: d.check } }).then(r => {
+    const gone = new Set(r.closed); if (!gone.size || !$('#rows')?.isConnected || state.results !== d) return;
+    const was = d.jobs.length, open = gone.has(sel);
+    d.jobs = d.jobs.filter(j => !gone.has(j.key)); d.check = [];
+    if (d.jobs.length === was) return;
+    cmp = cmp.filter(k => !gone.has(k)); tray();
+    const y = scrollY; draw(); pills(); scrollTo(0, y);
+    if (open) toast('That posting has just closed, so it’s off your list');
+  }, () => {});
   const go = q?.get('write') === '1' && state.me && sel && d.jobs.find(x => x.key === sel);
   if (go) {
     history.replaceState(null, '', `/my-jobs?job=${encodeURIComponent(sel)}&tab=ai`);
@@ -1636,8 +1695,8 @@ async function renderBuilder() {
     $('#texNote').innerHTML = R.tex
       ? `<b>Your own LaTeX.</b> The form is paused. <button type="button" class="linkish" data-discard>Go back to the form’s version</button>`
       : 'Made from your form, in Jake’s Resume format. Edit anything: the preview follows your LaTeX from your first change.';
-    $$('[data-discard]').forEach(b => b.onclick = () => {
-      if (!confirm('Replace your LaTeX edits with the version made from the form? Your edits will be lost.')) return;
+    $$('[data-discard]').forEach(b => b.onclick = async () => {
+      if (!await OO.ask({ title: 'Go back to the form’s version?', text: 'It replaces your LaTeX, and your edits to it will be lost.', ok: 'Replace my edits', cancel: 'Keep my edits', danger: true })) return;
       R.tex = null; drawForm(); setEditor(); drawNotes(); update();
     });
   }
@@ -1932,7 +1991,7 @@ async function renderDrives() {
     catch (err) { toast(err.message); }
   });
   $$('[data-del]').forEach(b => b.onclick = async () => {
-    if (!confirm('Delete this drive?')) return;
+    if (!await OO.ask({ title: 'Delete this drive?', ok: 'Delete', danger: true })) return;
     try { await api('/api/admin/drives/' + b.dataset.del, { method: 'DELETE' }); renderDrives(); } catch (err) { toast(err.message); }
   });
 }
@@ -1975,7 +2034,7 @@ async function renderFix() {
   fit(); addEventListener('resize', fit, { once: true });
   view.onclick = e => { const b = e.target.closest('[data-copy]'); if (b) navigator.clipboard?.writeText($(b.dataset.copy).innerText).then(() => toast('Copied'), () => toast('Select the text to copy it')); };
   $('#loadFix')?.addEventListener('click', async () => {
-    if (!confirm('Load your Resume Fix into the builder? It replaces your current builder draft, and your matches are re-scored against it.')) return;
+    if (!await OO.ask({ title: 'Load your Resume Fix into the builder?', text: 'It replaces your current builder draft, and your matches are re-scored against it.', ok: 'Load it' })) return;
     try { await api('/api/fix/load', { method: 'POST' }); await loadMe(); toast('Loaded. Download it as a PDF from here.'); OO.go('/builder'); }
     catch (err) { toast(err.message); }
   });
@@ -1987,75 +2046,95 @@ async function renderFix() {
 const SEARCH_ICON = '<svg viewBox="0 0 16 16" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="7" cy="7" r="5"/><path d="m11 11 3.5 3.5"/></svg>';
 
 async function renderCompanies(qs) {
-  const S = { q: qs?.get('q') || '', loc: qs?.get('loc') ?? store.get('oo.coLoc', ''), cat: qs?.get('cat') || '' };
+  const S = { q: qs?.get('q') || '', loc: qs?.get('loc') ?? store.get('oo.coLoc', ''), cat: qs?.get('cat') || '', industry: qs?.get('industry') || '', hiring: qs?.get('hiring') === 'true' };
   const placeLabel = l => l || 'All of the US';
   view.innerHTML = `<div class="app wrap page-in companies-page">
     <div class="app-head"><div><h1>Companies</h1>
-      <div class="sub" id="coSub">Every company we read, stamped with the new H-1B petitions USCIS approved for it. Open jobs come straight from its own careers site.</div></div></div>
+      <div class="sub" id="coSub">Every US employer with an H-1B approval on USCIS’s books in the last five years. The ones with jobs open today come first, read straight from their own careers sites.</div></div></div>
     <form class="co-search" id="coForm" role="search" aria-label="Search companies">
       <div class="co-seg co-seg-q"><label for="coQ">Company</label>
-        <input id="coQ" type="search" placeholder="Google, Stripe, Databricks…" value="${esc(S.q)}" autocomplete="off" spellcheck="false"></div>
+        <input id="coQ" type="search" placeholder="Any employer in the US" value="${esc(S.q)}" autocomplete="off" spellcheck="false"></div>
       <div class="co-seg co-seg-loc"><label for="coLocIn" id="coLocLbl">Where</label>
         <input id="coLocIn" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="coLocList" autocomplete="off"
           spellcheck="false" placeholder="All of the US" value="${esc(S.loc)}">
         <ul class="co-pop" id="coLocList" role="listbox" aria-labelledby="coLocLbl" hidden></ul></div>
       <button class="co-go" type="submit" aria-label="Search">${SEARCH_ICON}<span>Search</span></button>
     </form>
-    <div class="co-cats" id="coCats" role="group" aria-label="Category"></div>
+    <div class="co-tools"><div class="co-cats" id="coCats" role="group" aria-label="Category"></div>
+      <select class="input" id="coInd" aria-label="Industry"><option value="">Every industry</option></select></div>
     <div class="co-count" id="coCount" aria-live="polite"></div>
     <div class="co-grid" id="coGrid"><div class="sk sk-cards" style="grid-column:1/-1">${Array.from({ length: 9 }, () => "<i></i>").join("")}</div></div>
   </div>`;
 
-  let places = [], seq = 0, t, opts = [], at = -1, shown = 0, drawCards = () => {};
-  const PAGE = 24;  // ranked by open jobs, so the first screens hold the ones worth seeing; the rest load on request
-  const sync = () => history.replaceState(null, '', `/companies?q=${encodeURIComponent(S.q)}&loc=${encodeURIComponent(S.loc)}&cat=${encodeURIComponent(S.cat)}`);
+  let places = [], seq = 0, t, opts = [], at = -1, list_ = [], total = 0, busy = false;
+  const query = (from = 0) => '/api/companies?' + new URLSearchParams(Object.entries({ q: S.q, loc: S.loc, cat: S.cat, industry: S.industry, hiring: S.hiring || '', offset: from || '' }).filter(x => x[1]));
+  const sync = () => putUrl(query().replace('/api', '').replace(/\?$/, ''));
+  // The page's own address was asked for while the scripts were still loading (index.html): that answer is this first
+  // load's, if it's the same question, and nobody's after that.
+  let pre = early('companies');
+  if (query().replace(/\?$/, '') !== '/api/companies' + location.search) pre = null;
+  const where = () => S.loc === 'Remote' ? 'remote' : `in ${S.loc || 'the US'}`;
+  const card = (c, i) => {
+    const jobsLine = c.tracked ? (c.jobs ? `<b>${fmtN(c.jobs)}</b> open ${c.jobs === 1 ? 'job' : 'jobs'} ${esc(where())}${c.fresher_jobs ? `, <b>${fmtN(c.fresher_jobs)}</b> open to new grads` : ''}`
+      : `No openings ${esc(where())} right now${c.jobs_all ? `, ${fmtN(c.jobs_all)} elsewhere in the US` : ''}`)
+      : c.listed ? 'Its jobs are on its own careers site, which has no public feed we can read.'
+      : `${c.h1b.new ? (c.h1b.cont ? `Also ${fmtN(c.h1b.cont)} extension${c.h1b.cont === 1 ? '' : 's'} and transfers that year.` : 'No extensions or transfers that year.') : `${fmtN(c.h1b.cont)} extension${c.h1b.cont === 1 ? '' : 's'} and transfers in FY${c.h1b.fy}, for people already on an H-1B.`}`;
+    const sure = [c.everify && `<span title="${esc(EV_TIP.replace('Only companies', 'Enrolled'))}">E-Verify</span>`,
+      c.cap_exempt && `<span title="${esc(c.cap_exempt.why + ' Usually cap-exempt: an H-1B without the lottery.')}">No lottery</span>`].filter(Boolean);
+    return `<article class="co-card ${c.tracked && c.jobs ? '' : 'quiet'}">
+      <div class="co-stamp">${c.h1b?.new > 0 && window.Stamp ? `<span title="${esc(h1bTitle(c.h1b, c.name))}">${Stamp.svg(c)}</span>` : `<p>${c.h1b ? 'No new H-1Bs on record' : 'No H-1B record found'}</p>`}</div>
+      <div class="tc-top">${logoHTML(c.name, true, c.domain)}<div style="min-width:0"><h3>${esc(c.name)}</h3><span class="co-kind">${esc(c.listed ? c.category : [`${c.city}, ${c.state}`, c.industry].filter(Boolean).join('. '))}</span></div></div>
+      <p class="co-line">${jobsLine}</p>
+      ${sure.length ? `<p class="jtags co-sure">${sure.map(x => x.replace('<span', '<span class="tagx ok"')).join('')}</p>` : ''}
+      <div class="tc-foot">${c.tracked && c.jobs ? `<button class="btn sm" data-co="${esc(c.name)}">See ${fmtN(c.jobs)} ${c.jobs === 1 ? 'job' : 'jobs'}</button>` : ''}
+        ${c.listed ? '' : `<button class="btn sm" data-emp="${i}">Its H-1B history</button><a class="btn sm ghost" href="${esc(careersSearch(c))}" target="_blank" rel="noopener">Find its jobs ↗</a>`}
+        ${c.careers ? `<a class="btn sm ${c.tracked && c.jobs ? 'ghost' : ''}" href="${esc(c.careers)}" target="_blank" rel="noopener">Careers site</a>` : ''}</div>
+    </article>`;
+  };
+  const endHTML = () => list_.length < total ? '<div class="co-end" id="coEnd" role="status"><span class="sr-only">Loading more companies</span><div class="search-bar" aria-hidden="true"><i></i></div></div>'
+    : list_.length > 12 ? `<div class="co-end">That’s all ${fmtN(total)}.</div>` : '';
+  const showing = () => { const el = $('#coShown'); if (el) el.textContent = `Showing ${fmtN(list_.length)}`; };
+  // The next companies, a couple of screens before they're needed, until there are none left.
+  const ahead = new IntersectionObserver(async es => {
+    if (busy || !es.some(e => e.isIntersecting)) return;
+    busy = true;
+    const my = seq, r = await api(query(list_.length)).catch(() => null);
+    busy = false;
+    const end = $('#coEnd'); if (my !== seq || !end) return;
+    if (!r) { end.innerHTML = '<button type="button" class="btn" id="coAgain">Load more</button>'; ahead.disconnect(); return; }
+    const from = list_.length;
+    list_.push(...r.companies); if (!r.companies.length) total = from;
+    end.insertAdjacentHTML('beforebegin', r.companies.map((c, i) => card(c, from + i)).join(''));
+    end.outerHTML = endHTML(); showing(); watchEnd();
+  }, { rootMargin: '1800px 0px' });
+  const watchEnd = () => {
+    ahead.disconnect(); const el = $('#coEnd'); if (el) ahead.observe(el);
+    document.body.classList.toggle('endless', !!el);
+  };
   const load = async () => {
     const my = ++seq;
     $('#coGrid').classList.add('loading');
     let fail = '';
-    const r = await api(`/api/companies?q=${encodeURIComponent(S.q)}&loc=${encodeURIComponent(S.loc)}&cat=${encodeURIComponent(S.cat)}`)
-      .catch(e => { fail = e.status === 503 ? e.message : ''; return null; });  // 503: the server says what's paused
+    const first = pre; pre = null;
+    const r = (first && await first) || await api(query()).catch(e => { fail = e.status === 503 ? e.message : ''; return null; });  // 503: the server says what's paused
     if (my !== seq || !$('#coGrid')) return;  // a newer search, or the visitor has left the page
     $('#coGrid').classList.remove('loading');
     if (!r) { $('#coGrid').innerHTML = `<p class="hint">${esc(fail || 'Couldn’t load companies. Check your connection and try again.')}</p>`; return; }
-    places = r.places;
-    const where = S.loc === 'Remote' ? 'remote' : `in ${S.loc || 'the US'}`;
-    const open = r.companies.filter(c => c.jobs).length;
-    $('#coCount').innerHTML = S.q ? `${fmtN(r.matched)} ${r.matched === 1 ? 'company matches' : 'companies match'} “${esc(S.q)}”`
-      : `${fmtN(open)} ${open === 1 ? 'company has' : 'companies have'} open jobs ${esc(where)}`;
-    $('#coCats').innerHTML = [{ name: '', companies: 0 }, ...r.categories].map(c =>
-      `<button type="button" class="co-cat" data-cat="${esc(c.name)}" aria-pressed="${S.cat === c.name}">${esc(c.name || 'All')}</button>`).join('');
-    const card = c => {
-      const jobsLine = c.tracked ? (c.jobs ? `<b>${fmtN(c.jobs)}</b> open ${c.jobs === 1 ? 'job' : 'jobs'} ${esc(where)}${c.fresher_jobs ? `, <b>${fmtN(c.fresher_jobs)}</b> open to new grads` : ''}`
-        : `No openings ${esc(where)} right now${c.jobs_all ? `, ${fmtN(c.jobs_all)} elsewhere in the US` : ''}`)
-        : 'Its jobs are on its own careers site, which has no public feed we can read.';
-      const sure = [c.everify && `<span title="${esc(EV_TIP.replace('Only companies', 'Enrolled'))}">E-Verify</span>`,
-        c.cap_exempt && `<span title="${esc(c.cap_exempt.why + ' Usually cap-exempt: an H-1B without the lottery.')}">No lottery</span>`].filter(Boolean);
-      return `<article class="co-card ${c.tracked && c.jobs ? '' : 'quiet'}">
-        <div class="co-stamp">${c.h1b?.new > 0 && window.Stamp ? `<span title="${esc(h1bTitle(c.h1b, c.name))}">${Stamp.svg(c)}</span>` : '<p>No H-1B record found</p>'}</div>
-        <div class="tc-top">${logoHTML(c.name, true, c.domain)}<div style="min-width:0"><h3>${esc(c.name)}</h3><span class="co-kind">${esc(c.category)}</span></div></div>
-        <p class="co-line">${jobsLine}</p>
-        ${sure.length ? `<p class="jtags co-sure">${sure.map(x => x.replace('<span', '<span class="tagx ok"')).join('')}</p>` : ''}
-        <div class="tc-foot">${c.tracked && c.jobs ? `<button class="btn sm" data-co="${esc(c.name)}">See ${fmtN(c.jobs)} ${c.jobs === 1 ? 'job' : 'jobs'}</button>` : ''}
-          ${c.careers ? `<a class="btn sm ${c.tracked && c.jobs ? 'ghost' : ''}" href="${esc(c.careers)}" target="_blank" rel="noopener">Careers site</a>` : ''}</div>
-      </article>`;
-    };
-    const none = S.q && !r.matched ? `<article class="co-card co-none"><h3>We don’t track “${esc(S.q)}” yet</h3>
-      <p class="co-line">The most searched companies get added first, and we’ve noted this one.</p>
-      <div class="tc-foot"><a class="btn sm" href="https://www.google.com/search?q=${encodeURIComponent(`${S.q} careers`)}" target="_blank" rel="noopener">Find their careers page ↗</a></div></article>` : '';
-    shown = PAGE;
-    drawCards = (from = 0) => {
-      const more = r.companies.length - shown;
-      const btn = more > 0 ? `<div class="co-more"><button type="button" class="btn" id="coMore">Show ${fmtN(Math.min(more, PAGE))} more <span class="hint">of ${fmtN(more)}</span></button></div>` : '';
-      $('#coMore')?.parentElement.remove();
-      if (!from) $('#coGrid').innerHTML = none + r.companies.slice(0, shown).map(card).join('') + btn || '<p class="hint">No companies in this category yet.</p>';
-      else {
-        $('#coGrid').insertAdjacentHTML('beforeend', r.companies.slice(from, shown).map(card).join('') + btn);
-        // keyboard users land on the first new card
-        $$('#coGrid .co-card')[from + (none ? 1 : 0)]?.querySelector('button, a')?.focus({ preventScroll: true });
-      }
-    };
-    drawCards();
+    places = r.places; list_ = r.companies; total = r.matched; busy = false;
+    const named = S.q ? ` named like “${esc(S.q)}”` : '';
+    $('#coCount').innerHTML = S.hiring && !S.q ? `<b>${fmtN(total)}</b> ${total === 1 ? 'company has' : 'companies have'} jobs open ${esc(where())} today. <span id="coShown"></span>` : `<b>${fmtN(total)}</b> ${S.cat || S.hiring || S.loc === 'Remote' ? (total === 1 ? 'company' : 'companies') : (total === 1 ? 'employer' : 'employers')}${named}${S.loc && S.loc !== 'Remote' && !S.hiring ? ` ${esc(where())}` : ''}${S.industry ? `, ${esc(S.industry.toLowerCase())}` : ''}.
+      ${r.hiring ? `<b>${fmtN(r.hiring)}</b> ${r.hiring === 1 ? 'has' : 'have'} jobs open ${esc(where())} today. ` : ''}<span id="coShown"></span>`;
+    showing();
+    $('#coCats').innerHTML = [['', 'All'], ['hiring', 'Hiring today'], ...r.categories.map(c => [c.name, c.name])].map(([v, name]) =>
+      `<button type="button" class="co-cat" data-cat="${esc(v)}" aria-pressed="${v === 'hiring' ? S.hiring : v ? S.cat === v : !S.cat && !S.hiring}">${esc(name)}</button>`).join('');
+    const ind = $('#coInd');
+    if (ind.options.length < 2) ind.insertAdjacentHTML('beforeend', r.industries.map(x => `<option value="${esc(x.name)}" data-n="${fmtN(x.companies)}">${esc(x.name)}</option>`).join(''));
+    ind.value = S.industry;
+    const none = S.q && !total ? `<article class="co-card co-none"><h3>No employer called “${esc(S.q)}”</h3>
+      <p class="co-line">USCIS has no H-1B approval under that name since FY${Math.min(...r.years)}. It may file under another legal name, so ask its recruiter.</p>
+      <div class="tc-foot"><a class="btn sm" href="${esc(careersSearch({ name: S.q }))}" target="_blank" rel="noopener">Find its careers page ↗</a></div></article>` : '';
+    $('#coGrid').innerHTML = none + list_.map(card).join('') + endHTML() || '<p class="hint">No companies fit these filters. Try another place or industry.</p>';
+    watchEnd();
   };
 
   // "Where": a combobox over the places, each with its open-job count
@@ -2086,15 +2165,37 @@ async function renderCompanies(qs) {
 
   $('#coQ').addEventListener('input', e => { S.q = e.target.value.trim(); clearTimeout(t); t = setTimeout(() => { sync(); load(); }, 250); });
   $('#coForm').onsubmit = e => { e.preventDefault(); S.q = $('#coQ').value.trim(); sync(); load(); };
-  $('#coCats').onclick = e => { const b = e.target.closest('[data-cat]'); if (!b) return; S.cat = b.dataset.cat; sync(); load(); };
+  $('#coCats').onclick = e => { const b = e.target.closest('[data-cat]'); if (!b) return; S.hiring = b.dataset.cat === 'hiring'; S.cat = S.hiring ? '' : b.dataset.cat; sync(); load(); };
+  $('#coInd').onchange = e => { S.industry = e.target.value; sync(); load(); };
   $('#coGrid').onclick = e => {
-    if (e.target.closest('#coMore')) { const from = shown; shown += PAGE; drawCards(from); return; }
+    if (e.target.closest('#coAgain')) { $('#coEnd').outerHTML = endHTML(); return watchEnd(); }
+    const emp = e.target.closest('[data-emp]'); if (emp) return openEmployer(list_[+emp.dataset.emp]);
     const b = e.target.closest('[data-co]'); if (b) openCompany(b.dataset.co, S.loc);
   };
+  // A way back up, once there's a way to go.
+  const up = htmlEl('<button type="button" class="btn co-top-btn" hidden>Back to the top</button>');
+  up.onclick = () => { scrollTo(0, 0); $('#coQ')?.focus({ preventScroll: true }); };
+  $('.companies-page').append(up);
+  const far = () => { if (!up.isConnected) return removeEventListener('scroll', far); up.hidden = scrollY < 2600; };
+  addEventListener('scroll', far, { passive: true });
   load();
   // /companies?co=Name (from the search palette): that company's open jobs, straight away
   const co = qs?.get('co');
-  if (co) { history.replaceState(null, '', `/companies?q=${encodeURIComponent(S.q)}&loc=${encodeURIComponent(S.loc)}&cat=${encodeURIComponent(S.cat)}`); openCompany(co, S.loc); }
+  if (co) { sync(); openCompany(co, S.loc); }
+}
+
+const careersSearch = c => `https://www.google.com/search?q=${encodeURIComponent([c.trade || c.name, c.city, 'careers'].filter(Boolean).join(' '))}`;
+const yearsTable = years => `<table class="tbl co-years"><thead><tr><th scope="col">H-1B approvals (USCIS)</th>${years.map(y => `<th scope="col" class="num">FY${y.fy}</th>`).join('')}</tr></thead><tbody>
+        <tr><th scope="row">New petitions</th>${years.map(y => `<td class="num"><b>${fmtN(y.new)}</b></td>`).join('')}</tr>
+        <tr><th scope="row">Extensions and transfers</th>${years.map(y => `<td class="num">${fmtN(y.continuing)}</td>`).join('')}</tr></tbody></table>
+        <p class="hint">Past filings, not a promise. <a class="linkish" href="${H1B_SRC}" target="_blank" rel="noopener">See the USCIS data</a></p>`;
+// An employer from USCIS's list whose jobs we don't read: what it has filed, and where to look for its openings.
+function openEmployer(c) {
+  if (!c) return;
+  openModal(`<div class="co-top"><div><h2>${esc(c.name)}</h2><p class="m">${esc([c.trade && `Trades as ${c.trade}`, `${c.city}, ${c.state}`, c.industry].filter(Boolean).join('. '))}</p></div>${c.h1b.new && window.Stamp ? Stamp.svg(c) : ''}</div>
+    ${yearsTable(c.years)}
+    <p class="co-h1b-full">We don’t read this company’s openings. Look for them on its own site, and ask its recruiter about sponsorship before you interview.</p>
+    <div class="ob-actions"><a class="btn primary" href="${esc(careersSearch(c))}" target="_blank" rel="noopener">Find its careers page ↗</a></div>`, true, true);
 }
 
 async function openCompany(name, loc) {
@@ -2110,10 +2211,7 @@ async function openCompany(name, loc) {
     $('#modalCard').innerHTML = `<button class="icon-btn x" data-close aria-label="Close">✕</button>
       <div class="co-top"><div><h2>${esc(name)}</h2><p class="m">${r.jobs.length} open ${loc === 'Remote' ? 'remote' : `in ${esc(loc || 'the US')}`}</p></div>
         ${r.h1b && window.Stamp ? Stamp.svg({ name, h1b: r.h1b.years.find(y => y.new) || null }) : ''}</div>
-      ${r.h1b ? `<table class="tbl co-years"><thead><tr><th scope="col">H-1B approvals (USCIS)</th>${r.h1b.years.map(y => `<th scope="col" class="num">FY${y.fy}</th>`).join('')}</tr></thead><tbody>
-        <tr><th scope="row">New petitions</th>${r.h1b.years.map(y => `<td class="num"><b>${fmtN(y.new)}</b></td>`).join('')}</tr>
-        <tr><th scope="row">Extensions and transfers</th>${r.h1b.years.map(y => `<td class="num">${fmtN(y.continuing)}</td>`).join('')}</tr></tbody></table>
-        <p class="hint">Past filings, not a promise. <a class="linkish" href="${H1B_SRC}" target="_blank" rel="noopener">See the USCIS data</a></p>` : ''}
+      ${r.h1b ? yearsTable(r.h1b.years) : ''}
       ${r.cap_exempt ? `<p class="co-h1b-full">${esc(r.cap_exempt.why)} Usually cap-exempt: it can file an H-1B without the lottery. How a role is filed is its call, so ask early.</p>` : ''}
       ${r.everify ? `<p class="co-h1b-full">Enrolled in E-Verify, so its jobs can count toward a STEM OPT extension. <a class="linkish" href="${EV_SRC}" target="_blank" rel="noopener">Source ↗</a></p>` : ''}
       ${yoe != null ? `<label class="switch inline"><input type="checkbox" id="coFits" ${fitsOnly ? 'checked' : ''}><span></span><div>Only the ${r.jobs.filter(ok).length} that fit my experience (${yoe} yrs)</div></label>`
@@ -2535,8 +2633,10 @@ async function renderAdmin(days = 30) {
       catch (err) { toast(err.message || 'Copy failed'); }
       return;
     }
-    const verb = { approve: 'Approve this payment and switch on Pro?', reject: 'Mark as not received? They get an email asking for a screenshot.', delivered: 'Mark as delivered?' }[b.dataset.q];
-    if (!confirm(verb)) return;
+    const ask = { approve: { title: 'Approve this payment?', text: 'It switches on Pro.', ok: 'Approve' },
+                  reject: { title: 'Mark as not received?', text: 'They get an email asking for a screenshot.', ok: 'Not received', danger: true },
+                  delivered: { title: 'Mark as delivered?', ok: 'Mark delivered' } }[b.dataset.q];
+    if (!await OO.ask(ask)) return;
     b.disabled = true;
     try { await api(`/api/admin/orders/${encodeURIComponent(b.dataset.o)}/${b.dataset.q}`, { method: 'POST' }); toast('Done'); renderAdmin(days); }
     catch (err) { toast(err.message); b.disabled = false; }
@@ -2596,7 +2696,7 @@ async function drawCoupons() {
   el.onclick = async e => {
     const l = e.target.closest('[data-link]'), x = e.target.closest('[data-end]');
     if (l) navigator.clipboard?.writeText(l.dataset.link).then(() => toast('Link copied. Paste it in your group.'), () => {});
-    if (x && confirm(`End ${x.dataset.end} now?`)) { await api('/api/admin/coupons/' + encodeURIComponent(x.dataset.end), { method: 'DELETE' }); drawCoupons(); }
+    if (x && await OO.ask({ title: `End ${x.dataset.end} now?`, ok: 'End it', danger: true })) { await api('/api/admin/coupons/' + encodeURIComponent(x.dataset.end), { method: 'DELETE' }); drawCoupons(); }
   };
 }
 
@@ -2732,6 +2832,7 @@ async function routeTo(h) {
   trackView();
   view.onkeydown = view.onchange = view.onfocusout = view.onclick = null;  // page-level handlers belong to the page being left
   pageKeys = null;
+  document.body.classList.remove('endless');
   $('#detail')?.classList.remove('open');
   if (base === '/matches') { OO.go('/my-jobs', true); return; }  // the old results page
   if (PUBLIC[base] || PRIVATE[base]) { stopLandingFX(); stopLandingFX = () => {}; }

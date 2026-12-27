@@ -178,17 +178,29 @@ def test_a_board_that_cant_answer_in_time_leaves_the_job_listed():
     assert "Greenhouse:20" in keys()
 
 
-def test_the_top_of_a_ranked_list_is_checked_and_closed_rows_leave_it():
+def test_my_jobs_asks_which_of_its_top_rows_have_closed_after_it_is_on_screen():
+    from fastapi.testclient import TestClient
     fresh_db()
     refresh_with([gh(30), gh(31)])
-    jobs = {k: jobstore.get(k) for k in ("Greenhouse:30", "Greenhouse:31")}
-    rows = [{"key": "Greenhouse:31", "exp_ok": True}, {"key": "Greenhouse:30", "exp_ok": True}]
+    rows = [{"key": "Greenhouse:31", "exp_ok": False}, {"key": "Greenhouse:30", "exp_ok": True}]
+    assert server._to_check(rows) == ["Greenhouse:31", "Greenhouse:30"]          # each once, in ranked order
+    many = [{"key": str(i), "exp_ok": i >= 500} for i in range(1000)]
+    asked = server._to_check(many)
+    assert asked[:server.CHECK_TOP] == [str(i) for i in range(server.CHECK_TOP)]  # the top of the list...
+    assert "500" in asked and len(asked) == server.CHECK_TOP + server.CHECK_TOP // 2   # ...and of what fits
     real = sources.still_open
     try:
         sources.still_open = lambda j: j.key != "Greenhouse:31"
-        assert [r["key"] for r in server._without_closed(rows, jobs)] == ["Greenhouse:30"]
+        r = TestClient(server.app).post("/api/results/closed", json={"keys": server._to_check(rows) + ["Greenhouse:nope"]})
+        assert r.json() == {"closed": ["Greenhouse:31"]}
     finally:
         sources.still_open = real
+
+
+def test_my_jobs_is_not_held_up_by_slow_boards():
+    """The page used to wait up to four seconds for the boards, behind blank boxes where its search and filters go."""
+    import inspect
+    assert "check_open" not in inspect.getsource(server._results)
 
 
 def test_no_ai_resume_is_written_for_a_posting_that_has_closed():
