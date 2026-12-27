@@ -87,7 +87,7 @@ let pageKeys = null;
 document.addEventListener('keydown', e => pageKeys?.(e));
 
 // Confetti for a purchase: the library loads only then.
-const party = n => { if (!reduce) window.OO?.load('confetti').then(() => confetti({ particleCount: n, spread: 72, origin: { y: .65 }, colors: ['#3b5bff', '#9cadff', '#62d597', '#f0b45c', '#ffffff'] })).catch(() => {}); };
+const party = n => { if (!reduce) window.OO?.load('confetti').then(() => confetti({ particleCount: n, spread: 72, origin: { y: .65 }, colors: ['#3b5bff', '#10163a', '#ffc6d5', '#0b6e46', '#ffe05c'] })).catch(() => {}); };
 
 /* ------------------------------------------------------------------ toast */
 let toastT;
@@ -182,26 +182,7 @@ async function logout() {
   state.me = null; state.profile = null; state.results = null; OO.go('/'); renderNav();
 }
 
-/* ------------------------------------------------------------------ shared 3D helpers */
-function tiltify(root = document) {
-  // Spotlight border + glow that follows the cursor on [data-spot] cards.
-  if (!fine || reduce) return;
-  $$('[data-spot]', root).forEach(el => {
-    if (!el.querySelector(':scope > .spot-glow')) el.insertAdjacentHTML('afterbegin', '<span class="spot-glow"></span>');
-    el.addEventListener('pointermove', e => {
-      const r = el.getBoundingClientRect();
-      el.style.setProperty('--mx', e.clientX - r.left + 'px'); el.style.setProperty('--my', e.clientY - r.top + 'px');
-    });
-  });
-}
-let revealIO;
-function reveals(root = document) {
-  const els = $$('.reveal', root);
-  if (reduce || !('IntersectionObserver' in window)) { els.forEach(e => e.classList.add('in')); return; }
-  revealIO ??= new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('in'); revealIO.unobserve(e.target); } }), { threshold: .15 });
-  els.forEach(e => revealIO.observe(e));
-}
-let stopLandingFX = () => {};  // the landing page's scroll motion (scrollfx.js), stopped when the page is left
+let stopLandingFX = () => {};  // the landing page's observers and timers, stopped when the page is left
 
 /* ------------------------------------------------------------------ auth modal */
 function openModal(html, focus = true, wide = false) {
@@ -269,22 +250,6 @@ function openForgot(swap) {
 }
 
 /* ------------------------------------------------------------------ landing */
-const FAQ = cfg => {
-  const free = cfg?.limits?.free_ai ?? 1, pro = cfg?.limits?.pro_ai ?? 25, viaGoogle = (cfg?.sources || []).includes('JSearch');
-  return [
-  ['Where do the jobs come from?', `When you search, we look on ${sourcesLine(cfg)}. ${viaGoogle ? 'Indeed and Naukri listings come through Google Jobs.' : 'Naukri and Indeed block automated searches, so their listings only show up when the same opening is posted on one of these.'} Every listing links to the original posting, and you apply there. We keep only openings whose title matches what you asked for, in the places and the way you want to work.`],
-  ['How is the score worked out?', 'It’s how well your resume reads to that one posting: the posting’s skills that are on your resume (up to 55 points), its job title on your resume (15), the experience it asks for against yours (20), and resume basics like contact details, sections, action verbs and numbers (10). Each job shows its parts.'],
-  ['What does the AI change, and what won’t it touch?', 'It writes a headline and summary for the job, rewords your points in the posting’s language where they’re true, puts the most relevant work first, names skills your work already shows, and keeps it to one page. It never changes your employers, job titles, dates, education or contact details, never adds a skill you don’t show, and never invents a number. Anything it can’t confirm from your original is flagged for you.'],
-  ['What does “checked three times” mean?', 'After the first draft, the resume goes through three more passes, each fed the results of rule-based checks: a recruiter-style review for relevance, a keyword and format pass for applicant tracking systems, and a fact check of every line against your original resume, with a proofread.'],
-  ['Will it always be one page?', 'Yes, and a full one. We typeset every AI resume and measure it. If it runs long, the writer cuts the points this job cares least about; if it comes up short, it brings back what your original says that fits the job. Then the spacing is tuned so the text ends at the bottom margin. If your original simply has less than a page to say, we tell you what to add.'],
-  ['Do I need an account?', `Not to search or see scores. AI resumes need a free account (email or Google): ${free} a day, reset at midnight US Eastern time. Your uploaded resume and search move to the account when you sign up.`],
-  ['What’s free and what’s Pro?', `Free: job search across every source, a score for every job, ${aiResumes(free)} a day, the LaTeX builder, the tracker and drives. Pro: up to ${pro} AI resumes a day, a referral message and cold email with each one, and an email when a new strong match is posted, for as many days as your plan says. Nothing renews by itself.`],
-  ['Is my resume shared with anyone?', 'No. It’s only used to find and score jobs for you and, when you ask, to write a version for a job. It is never sold or shown to employers.'],
-  ['Why LaTeX?', 'Most tech resumes that get shortlisted are made in LaTeX: clean type, a tight one-page layout, and text every applicant tracking system can read. You get that without installing anything, and the .tex file opens as is on Overleaf.'],
-  ['Do plans renew automatically?', 'No. Every plan is a one-time payment for a fixed period. Nothing renews, so there’s nothing to cancel.'],
-  ['What is Resume Fix?', 'A done-for-you rewrite checked by a person. Tell us the role you’re applying for, and within 48 hours we email you your resume rewritten for it, a shortlist of open jobs that fit, and referral messages for the best ones. It includes 30 days of Pro.'],
-  ['Which payment methods work?', 'UPI, cards, net banking and wallets via Razorpay.'],
-]; };
 const aiLimits = () => ({ free: state.config?.limits?.free_ai ?? 1, pro: state.config?.limits?.pro_ai ?? 25 });
 const aiResumes = n => `${n} AI resume${n === 1 ? '' : 's'}`;
 const PLAN_FEATURES = () => [`Up to ${aiLimits().pro} tailored resumes a day`, 'A referral note and cold email with each', 'Email when a strong new match posts', 'Everything in Free'];
@@ -358,81 +323,22 @@ function resumeFixHTML() {
   const p = state.plans.plans.find(x => x.id === 'resume_fix');
   if (!p) return '';
   return `<div class="fix-band reveal">
-    <div><span class="fix-tag">Done for you</span><h3>Resume Fix · ${inr(p.amount)}</h3>
+    <div><span class="fix-tag">Done for you</span><h3>Resume Fix, ${inr(p.amount)}</h3>
       <p>Tell us the role you want. Within 48 hours you get, by email:</p>
       <ul><li>Your resume rewritten for that role, ATS-ready</li><li>A shortlist of open jobs that fit it</li>
         <li>Referral messages for the best ones</li><li>30 days of Pro, included</li></ul>
       <p class="hint">Every rewrite is checked by hand before it’s sent, so slots are limited.</p></div>
     <div class="fix-cta">${state.plans.resume_fix_open === false
       ? '<button class="btn lg" disabled>Fully booked, back in a day or two</button>'
-      : `<button class="btn primary lg" data-plan="resume_fix">Fix my resume · ${inr(priceOf(p))}</button>`}
-      ${couponFor('resume_fix') ? `<span class="code-tag">${esc(state.coupon.code)} · ${state.coupon.pct}% off</span>` : ''}
+      : `<button class="btn primary lg" data-plan="resume_fix">Fix my resume for ${inr(priceOf(p))}</button>`}
+      ${couponFor('resume_fix') ? `<span class="code-tag">${esc(state.coupon.code)}: ${state.coupon.pct}% off</span>` : ''}
       <span class="hint">One-time payment. 7-day refund if you’re not happy.</span></div>
   </div>`;
 }
-const planPrice = (id, fallback) => { const p = state.plans?.plans.find(x => x.id === id); return p ? money(priceOf(p), p.currency) : fallback; };
-
-const LP_RESUME = {  // a fictional sample for the landing page (marked as one there): one dense, full page
-  basics: { name: 'Ananya Rao', role: 'Software Engineer | Backend & Distributed Systems | Java · Go · Kafka · PostgreSQL · AWS',
-    email: 'ananya.rao@example.com', phone: '+91 98765 43210', location: '', links: 'github.com/ananya-sample · linkedin.com/in/ananya-sample' },
-  summary: '',
-  education: [{ school: 'National Institute of Technology Karnataka, Surathkal', degree: 'B.Tech in Computer Science and Engineering', start: '2020', end: '2024', score: 'CGPA 8.9/10' }],
-  experience: [
-    { role: 'Software Engineer II', company: 'Paygrid · payments infrastructure for 40,000 merchants', start: 'Jul 2024', end: 'Present', location: 'Bengaluru',
-      bullets: [
-        '**Settlements platform** (Java, Spring Boot, Kafka, PostgreSQL, Redis)',
-        'Rebuilt the merchant settlement pipeline on Kafka with idempotent consumers, cutting daily reconciliation from **4 hours to 18 minutes** across **2.1M transactions a day**',
-        'Ended double payouts by moving ledger writes into **serializable PostgreSQL transactions** with a transactional outbox: **zero duplicates** in 9 months live',
-        'Cut payout-status API latency from **820 ms to 95 ms at p99** with a Redis read-through cache and covering indexes on a 300M-row table',
-        '**Risk and reliability** (Go, gRPC, Prometheus, Grafana)',
-        'Built a fraud-hold rule engine that evaluates **40+ rules in under 5 ms** per payout and held **₹3.2 Cr** in suspicious payouts in its first quarter',
-        'Wrote on-call runbooks and SLO dashboards for 14 services; customer-facing incidents fell from **11 a month to 3**',
-        'Mentored 2 interns through code review and design docs; both converted to full-time offers',
-      ].join('\n') },
-    { role: 'Software Engineering Intern', company: 'Cartwise · e-commerce marketplace', start: 'Jan 2024', end: 'Jun 2024', location: 'Pune',
-      bullets: [
-        'Shipped a search-autocomplete service in Go on a compressed prefix trie, serving **1,200 requests/s at 12 ms p95** and lifting search click-through by **9%**',
-        'Added **140 integration tests** and a GitHub Actions pipeline with staged canary deploys, cutting release time from a day to **40 minutes**',
-      ].join('\n') },
-  ],
-  projects: [
-    { name: 'Quorum: distributed key-value store', stack: 'Go, Raft, gRPC, Docker', link: 'github.com/ananya-sample/quorum',
-      bullets: 'Implemented Raft leader election, log replication and snapshots from the paper; stays available and linearizable after losing **any 2 of 5 nodes**, verified with partition and crash tests\nReached **48,000 writes/s** on a 5-node cluster by batching fsyncs and pipelining AppendEntries' },
-    { name: 'Docket: multi-tenant invoicing SaaS', stack: 'TypeScript, React, PostgreSQL', link: 'github.com/ananya-sample/docket',
-      bullets: 'Isolated **300+ tenants** with PostgreSQL row-level security under a least-privilege role and RBAC across 6 roles\nGenerated GST-compliant invoices with a DB-enforced ledger; **420 tests** at 94% coverage run on every pull request' },
-  ],
-  skills: [
-    { group: 'Languages', items: 'Java, Go, Python, TypeScript, SQL' },
-    { group: 'Backend', items: 'Spring Boot, Node.js, gRPC, REST APIs, Kafka, Redis, Microservices' },
-    { group: 'Data', items: 'PostgreSQL, MySQL, MongoDB, Elasticsearch' },
-    { group: 'Cloud & DevOps', items: 'AWS (EC2, S3, RDS, Lambda), Docker, Kubernetes, Terraform, GitHub Actions, Prometheus' },
-    { group: 'Core', items: 'Distributed systems, system design, concurrency control, data structures and algorithms' },
-  ],
-  extras: [{ title: 'Achievements', items: 'ICPC Asia West Regionalist 2023, ranked 112 of 1,800 teams\nCodeforces Expert (max rating 1,724); 900+ problems solved on LeetCode and Codeforces\nTeam lead, Smart India Hackathon 2023 finalist: offline-first crop-price app for 3 farmer cooperatives' }],
-};
-
-/* The landing page: what Offerava does for one application, then how, then what it won't do.
-   1. A resume rewritten for every job you apply to (hero, with a sample rewrite as it appears in the app).
-   2. Where the jobs come from (the live source list).
-   3. How it works: four steps, each shown as the screen you'd see.
-   4. It doesn't make things up (the rules every version passes).
-   5. The score, part by part.  6. The LaTeX page you send.  7. Price, 8. questions, 9. close. */
-const LP_SAMPLE = {  // a sample rewrite for the landing page, marked as a sample on the page; every fact on the "after" side is in the "before"
-  job: 'Frontend Engineer', company: 'A fintech company', where: 'Bengaluru · Hybrid', before: 58, after: 86,
-  lines: [
-    ['B.Tech IT student who likes building web apps', 'Frontend Engineer · React.js, TypeScript, REST APIs'],
-    ['Made a refunds dashboard for the support team in React, lookups went from 4 min to 40 sec',
-     'Built a refunds dashboard in React.js and TypeScript that cut support lookups from 4 minutes to 40 seconds'],
-    ['Wrote tests for the payouts API (90 tests, found 3 bugs)', 'Wrote 90 integration tests for the payouts REST API, catching 3 bugs before release'],
-  ],
-  have: ['React.js', 'TypeScript', 'REST APIs'], missing: ['Jest'],
-};
-
 const ctaFor = p => p?.search ? ['/my-jobs', 'See my jobs'] : p?.resume ? ['/start', 'Finish my search'] : ['/start', 'Score my resume'];
 
 async function renderLanding() {
-  // The page itself lives in landing.js (the 3D story, then the light sections); this hands it what it needs.
-  Scene.setMode('landing');
+  // The page itself lives in landing.js; this hands it what it needs.
   const cfg = await loadConfig();
   const cta = state.profile ? ctaFor(state.profile) : store.get('oo.cta', ctaFor(null));
   stopLandingFX(); stopLandingFX = () => {};
@@ -454,23 +360,17 @@ async function renderLanding() {
 function planCard(p, yes, no = [], tag = '', sub = '') {
   const free = !p.amount, amt = free ? 0 : priceOf(p), c = !free && couponFor(p.id);
   const label = free ? 'Start free' : state.plans?.mode === 'disabled' ? `Email me when ${passName(p)} opens` : `Get ${passName(p)}`;
-  return `<div class="plan reveal ${tag ? 'hot' : ''}" data-spot>
+  return `<div class="plan reveal ${tag ? 'hot' : ''}">
     ${tag ? `<span class="tag">${tag}</span>` : ''}
     <h3>${esc(free ? 'Free' : passName(p))}</h3>
     <div class="price">${free ? '$0' : priceHTML(p)}<small>${free ? 'forever' : `/ ${PASS_LENGTH[p.id] || `${p.days} days`}`}</small></div>
-    <div class="per">${free ? 'No card needed' : c ? `<span class="code-tag">${esc(c.code)} · ${c.pct}% off</span>` : perDayOf(amt, p.days) + ' · one-time'}</div>
+    <div class="per">${free ? 'No card needed' : c ? `<span class="code-tag">${esc(c.code)}: ${c.pct}% off</span>` : perDayOf(amt, p.days) + ', paid once'}</div>
     ${free ? '' : `<div class="valid">Pro until <b>${fmtDate(proBase() + p.days * 86400)}</b>${state.me?.pro ? ', added on to your current Pro' : ''}</div>`}
     ${sub ? `<p class="plan-sub">${esc(sub)}</p>` : ''}
     <ul>${yes.map(x => `<li>${esc(x)}</li>`).join('')}${no.map(x => `<li class="no">${esc(x)}</li>`).join('')}</ul>
     ${free ? (state.me ? `<a class="btn" href="/my-jobs">Your jobs</a>` : `<a class="btn" href="/start">Start free</a>`)
            : `<button class="btn ${tag ? 'primary' : ''}" data-plan="${p.id}">${label}</button>`}
   </div>`;
-}
-
-function footerHTML() {
-  return `<footer><div class="wrap"><div><a class="brand" href="/" style="margin-bottom:8px" aria-label="Offerava home"><svg class="brand-logo" viewBox="0 0 1014.02 150" aria-hidden="true" focusable="false"><use href="#oo-logo"/></svg></a>
-    <div>© ${new Date().getFullYear()} Offerava. Jobs link to their original postings.</div></div>
-    <div><a href="/jobs">Browse jobs</a><a href="/drives">Drives</a><a href="/legal#terms">Terms</a><a href="/legal#privacy">Privacy</a><a href="/legal#refunds">Refunds</a><a href="/legal#shipping">Delivery</a><a href="/legal#contact">Contact</a></div></div></footer>`;
 }
 
 /* ------------------------------------------------------------------ matches */
@@ -504,7 +404,7 @@ document.addEventListener('load', e => {
 }, true);
 document.addEventListener('error', e => { if (e.target.classList?.contains('logo-img')) e.target.remove(); }, true);
 // What the posting itself says about experience. Never guessed: no statement reads "Experience not stated".
-const expLabel = j => j.min_years == null ? (j.level === 'experienced' ? 'Senior title · years not stated' : 'Experience not stated') : j.min_years === 0 ? '0 yrs · new grads OK' : `${j.min_years}+ yrs required`;
+const expLabel = j => j.min_years == null ? (j.level === 'experienced' ? 'Senior title, years not stated' : 'Experience not stated') : j.min_years === 0 ? 'New grads OK' : `${j.min_years}+ yrs required`;
 const expTag = j => `<span class="tagx exp ${j.min_years == null ? '' : j.exp_ok === false ? 'bad' : 'ok'}" title="From the job description">${esc(expLabel(j))}</span>`;
 const STATUSES = [['saved', 'Saved'], ['applied', 'Applied'], ['interview', 'Interview'], ['offer', 'Offer'], ['rejected', 'Rejected']];
 const statusLabel = s => (STATUSES.find(x => x[0] === s) || ['', ''])[1];
@@ -523,6 +423,7 @@ async function migrateLocalTracker() {
   store.set('ho.saved', []); store.set('ho.applied', []);
 }
 
+const bits = (...xs) => `<span class="bits">${xs.filter(Boolean).map(x => `<span>${x}</span>`).join('')}</span>`;
 const htmlEl = h => { const t = document.createElement('template'); t.innerHTML = h.trim(); return t.content.firstChild; };
 
 /* ------------------------------------------------------------------ the search flow
@@ -543,8 +444,8 @@ const listWords = xs => xs.length <= 1 ? (xs[0] || '') : `${xs.slice(0, -1).join
 const placeLine = p => {
   const onlyRemote = p.work.length === 1 && p.work[0] === 'remote';
   const where = onlyRemote ? 'Remote' : p.cities.length ? listWords(p.cities) : 'Anywhere in the US';
-  const how = onlyRemote || p.work.length === 3 ? '' : ` · ${listWords(p.work.map(w => WORK_SHORT[w]))}`;
-  return where + how + (p.work.length === 3 && !onlyRemote ? ' · remote too' : '');
+  const how = onlyRemote || p.work.length === 3 ? '' : ` (${listWords(p.work.map(w => WORK_SHORT[w])).toLowerCase()})`;
+  return where + how + (p.work.length === 3 && !onlyRemote ? ', or remote' : '');
 };
 const sourcesLine = cfg => {
   const s = (cfg?.sources || []).map(x => x === 'JSearch' ? 'Google Jobs (Indeed, Glassdoor and more)' : x);
@@ -562,7 +463,6 @@ function stepsNav(step, p) {
 }
 
 async function renderStart(q) {
-  Scene.setMode('app');
   view.innerHTML = skeleton();
   const [p, cfg] = await Promise.all([loadProfile(true), loadConfig()]);
   let step = q?.get('step') || (!p?.resume ? 'resume' : !p.prefs ? 'role' : 'place');
@@ -596,7 +496,7 @@ function stepResume(p, cfg, shell) {
         <input class="input" id="rdName" value="${esc(r.name)}" autocomplete="name" maxlength="100"><span class="hint" id="nameState" aria-live="polite"></span></div>` : ''}
       <dl class="read-facts">
         <div><dt>Experience</dt><dd>${esc(r.note || (r.yoe ? `About ${r.yoe} years of full-time work` : 'No full-time work found'))}</dd></div>
-        <div><dt>Skills we found · ${r.skills.length}</dt><dd><div class="chips">${r.skills.map(s => `<span class="chip">${esc(s)}</span>`).join('') || '<span class="hint">None we recognise yet. Your matches will lean on job titles.</span>'}</div></dd></div>
+        <div><dt>Skills we found <i class="n">${r.skills.length}</i></dt><dd><div class="chips">${r.skills.map(s => `<span class="chip">${esc(s)}</span>`).join('') || '<span class="hint">None we recognise yet. Your matches will lean on job titles.</span>'}</div></dd></div>
         ${r.titles.length ? `<div><dt>Roles you could apply for</dt><dd>${esc(listWords(r.titles.slice(0, 4)))}</dd></div>` : ''}
       </dl>
       ${closer ? '<p class="hint read-closer"><span class="spin-inline" aria-hidden="true"></span> Reading it more closely. This updates by itself; you can carry on.</p>' : ''}
@@ -797,7 +697,6 @@ const jobExpTag = j => `<span class="tagx exp ${j.min_years == null ? '' : j.exp
 const PARTS = [['keywords', 'Keywords the posting asks for', 55], ['title', 'The job title on your resume', 15], ['experience', 'Experience it asks for', 20], ['basics', 'Resume basics', 10]];
 
 async function renderJobs(q) {
-  Scene.setMode('app');
   const fromSearch = state.results?._fresh;  // straight from runSearch(); anything older is fetched again
   if (!fromSearch && !$('.jobs-page')) view.innerHTML = skeleton('jobs');
   let d;
@@ -828,34 +727,45 @@ async function renderJobs(q) {
   let cmp = (q?.get('cmp') || '').split(',').filter(Boolean).map(decodeURIComponent).filter(k => d.jobs.some(j => j.key === k)).slice(0, 3);
   const cities = [...new Set(d.jobs.flatMap(j => j.cities))].sort();
   const companies = Object.entries(d.jobs.reduce((m, j) => (m[j.company] = (m[j.company] || 0) + 1, m), {})).sort((a, b) => b[1] - a[1]).map(([c]) => c);
+  // In the order a visa holder needs them; the ones past MORE wait behind "More filters".
+  const MORE = ['type', 'match', 'company', 'source'];
   const PILLS = [
-    ['date', 'Date posted', 'radio', DATE_OPTS],
-    ['exp', 'Experience', 'check', EXP_OPTS],
-    ['type', 'Job type', 'check', TYPE_OPTS],
-    ['work', 'Work type', 'check', Object.entries(WORK_SHORT).reverse()],
-    ['city', 'Location', 'check', cities.map(c => [c, c])],
     ['sponsor', 'Visa sponsorship', 'check', SPONSOR_OPTS],
-    ['company', 'Company', 'check', companies.map(c => [c, c])],
+    ['city', 'Location', 'check', cities.map(c => [c, c])],
+    ['work', 'Work type', 'check', Object.entries(WORK_SHORT).reverse()],
+    ['exp', 'Experience', 'check', EXP_OPTS],
+    ['date', 'Date posted', 'radio', DATE_OPTS],
+    ['type', 'Job type', 'check', TYPE_OPTS],
     ['match', 'Title', 'radio', [['', 'Exact and related titles'], ['exact', 'Only the titles I asked for']]],
+    ['company', 'Company', 'check', companies.map(c => [c, c])],
     ['source', 'Source', 'check', Object.keys(d.by_source).map(s => [s, s === 'Company site' ? 'Company career pages' : s])],
   ].filter(([, , , opts]) => opts.length > 1);
   const mins = Math.max(0, Math.round((Date.now() / 1000 - d.created) / 60));
   const agoTxt = mins < 1 ? 'just now' : mins < 60 ? `${mins} min ago` : mins < 1440 ? `${Math.round(mins / 60)} h ago` : `${Math.round(mins / 1440)} d ago`;
   const chev = '<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   view.innerHTML = `<div class="app wrap page-in jobs-page">
-    <div class="app-head"><div><h1 id="jobsH1">My jobs</h1>
-      <div class="sub">${esc(listWords(p.titles))} · ${esc(placeLine(p))} · ${esc(expShort(p.yoe))} · scored against <b>${esc(d.resume.filename)}</b> · searched ${agoTxt}</div></div>
-      <div class="right"><a class="btn sm" href="/start?step=role">Edit search</a><button class="btn sm" id="again">Search again</button>
-        <label class="btn sm" style="cursor:pointer" title="PDF, DOCX or TXT">Replace resume<input type="file" accept=".pdf,.docx,.txt" hidden id="reup"></label></div></div>
+    <div class="app-head"><div><h1 id="jobsH1">My jobs</h1></div>
+      <div class="right"><span class="hint">Searched ${agoTxt}</span><button class="btn sm" id="again">Search again</button></div></div>
+    <dl class="slip">
+      <div class="slip-wide"><dt>Looking for</dt><dd>${esc(listWords(p.titles))}</dd></div>
+      <div><dt>Where</dt><dd>${esc(placeLine(p))}</dd></div>
+      <div><dt>Experience</dt><dd>${esc(expShort(p.yoe))}</dd></div>
+      <div><dt>Resume</dt><dd>${esc(d.resume.filename)}</dd></div>
+      <div class="slip-acts"><a class="btn sm ghost" href="/start?step=role">Edit search</a>
+        <label class="btn sm ghost" style="cursor:pointer" title="PDF, DOCX or TXT">Replace resume<input type="file" accept=".pdf,.docx,.txt" hidden id="reup"></label></div>
+    </dl>
     <p class="hint" id="upState" aria-live="polite"></p>
     <div class="fbar-wrap">
       <div class="fbar" role="toolbar" aria-label="Filter jobs">
-        ${PILLS.map(([k, label]) => `<button type="button" class="fpill" data-pop="${k}" aria-expanded="false" aria-controls="fpop">${label}${chev}</button>`).join('')}
+        ${(pill => PILLS.filter(x => !MORE.includes(x[0])).map(pill).join('') + `
+        <button type="button" class="fpill ftoggle" data-t="everify" aria-pressed="${F.everify}" title="${EV_TIP}">E-Verify</button>
+        <button type="button" class="fpill ftoggle" data-t="capexempt" aria-pressed="${F.capexempt}" title="${CAP_TIP}">No lottery</button>
         <button type="button" class="fpill ftoggle" data-t="fits" aria-pressed="${F.fits}" title="Hide jobs whose posting asks for more experience than you have">Fits my experience</button>
-        <button type="button" class="fpill ftoggle" data-t="salary" aria-pressed="${F.salary}">Shows salary</button>
-        <button type="button" class="fpill ftoggle" data-t="everify" aria-pressed="${F.everify}" title="${EV_TIP}">E-Verify (STEM OPT)</button>
-        <button type="button" class="fpill ftoggle" data-t="capexempt" aria-pressed="${F.capexempt}" title="${CAP_TIP}">Cap-exempt (no lottery)</button>
         <button type="button" class="fpill ftoggle" data-t="saved" aria-pressed="${F.saved}" id="savedPill">Saved</button>
+        ${PILLS.filter(x => MORE.includes(x[0])).map(pill).join('')}
+        <button type="button" class="fpill ftoggle fx" data-t="salary" aria-pressed="${F.salary}">Shows salary</button>
+        <button type="button" class="linkish fmore" id="fmore" aria-expanded="false">More filters</button>`)(([k, label]) =>
+          `<button type="button" class="fpill${MORE.includes(k) ? ' fx' : ''}" data-pop="${k}" aria-expanded="false" aria-controls="fpop">${label}${chev}</button>`)}
         <button type="button" class="linkish fclear" id="fclear">Clear all</button>
       </div>
       <div class="fpop" id="fpop" role="dialog" hidden></div>
@@ -866,7 +776,7 @@ async function renderJobs(q) {
         <div class="jl-head"><input type="search" class="input fsearch" id="q" placeholder="Search these jobs…" aria-label="Search these jobs" autocomplete="off">
           <select id="sort" class="input" aria-label="Sort jobs"><option value="relevant">Most relevant</option><option value="score">Best score</option><option value="gain">Most to gain</option><option value="posted">Newest</option></select></div>
         <div class="jl-count" id="count" aria-live="polite"></div>
-        ${fine ? `<p class="kbd-hint"><kbd>J</kbd> <kbd>K</kbd> move · <kbd>S</kbd> save · <kbd>C</kbd> compare · <kbd>O</kbd> open posting · <button type="button" class="linkish" id="keysHelp"><kbd>?</kbd> all keys</button></p>` : ''}
+        ${fine ? `<p class="kbd-hint"><span><kbd>J</kbd> <kbd>K</kbd> move</span><span><kbd>S</kbd> save</span><span><kbd>C</kbd> compare</span><button type="button" class="linkish" id="keysHelp">All keys</button></p>` : ''}
         <div id="rows" role="listbox" aria-label="Jobs"></div>
       </section>
       <aside class="job-detail" id="detail" aria-live="polite"></aside>
@@ -927,17 +837,17 @@ async function renderJobs(q) {
     return n;
   };
   const optLabel = (k, v) => (PILLS.find(x => x[0] === k)?.[3].find(o => o[0] === v) || [, v])[1];
-  function pills() {  // each pill names what it's set to: "Past week", "Bengaluru", "Experience · 2"
+  function pills() {  // each pill names what it's set to: "Past week", "Bengaluru", "Experience (2)"
     for (const [k, label] of PILLS) {
       const b = $(`[data-pop="${k}"]`), v = F[k], on = Array.isArray(v) ? v.length > 0 : !!v;
-      const txt = !on ? label : Array.isArray(v) ? (v.length === 1 ? optLabel(k, v[0]) : `${label} · ${v.length}`) : optLabel(k, v);
+      const txt = !on ? label : Array.isArray(v) ? (v.length === 1 ? optLabel(k, v[0]) : `${label} (${v.length})`) : optLabel(k, v);
       b.firstChild.textContent = txt;
       b.classList.toggle('on', on);
       b.setAttribute('aria-label', on ? `${label}: ${Array.isArray(v) ? v.map(x => optLabel(k, x)).join(', ') : txt}` : label);
     }
     $$('[data-t]').forEach(b => b.setAttribute('aria-pressed', F[b.dataset.t]));
     const nSaved = d.jobs.filter(j => j.status).length;
-    $('#savedPill').textContent = nSaved ? `Saved · ${fmtN(nSaved)}` : 'Saved';
+    $('#savedPill').textContent = nSaved ? `Saved (${fmtN(nSaved)})` : 'Saved';
     $('#fclear').hidden = !(LISTS.some(k => F[k].length) || F.date || F.match || F.salary || F.everify || F.capexempt || F.saved || qq());
   }
   function fillPop() {  // the open panel's options and counts; redrawn in place so focus stays where it is
@@ -981,6 +891,8 @@ async function renderJobs(q) {
   const changed = () => { keep(); draw(); pills(); if (pop) fillPop(); };
   $('.fbar').addEventListener('click', e => {
     const b = e.target.closest('[data-pop]'); if (b) return openPop(b.dataset.pop);
+    const m = e.target.closest('#fmore');
+    if (m) { const all = $('.fbar').classList.toggle('all'); m.setAttribute('aria-expanded', all); m.textContent = all ? 'Fewer filters' : 'More filters'; return; }
     const t = e.target.closest('[data-t]'); if (t) { F[t.dataset.t] = !F[t.dataset.t]; return changed(); }
     if (e.target.closest('#fclear')) { Object.assign(F, { ...F0, sort: F.sort }); LISTS.forEach(k => F[k] = []); $('#q').value = ''; closePop(); changed(); }
   });
@@ -1013,7 +925,7 @@ async function renderJobs(q) {
     // the titles asked for first, then score, with a posting losing a point for every three days it's past two weeks old
     else list.sort((a, b) => a.related - b.related || relevance(b) - relevance(a) || recent(a, b));
     const over = F.fits ? d.jobs.filter(j => !j.exp_ok && passes(j, 'fits')).length : 0;
-    $('#count').innerHTML = `<b>${fmtN(list.length)}</b> ${list.length === 1 ? 'job' : 'jobs'}` + (over ? ` · <button class="linkish" id="showOver">${fmtN(over)} more ask for more experience</button>` : '');
+    $('#count').innerHTML = `<b>${fmtN(list.length)}</b> ${list.length === 1 ? 'job' : 'jobs'}` + (over ? ` <button class="linkish" id="showOver">${fmtN(over)} more ask for more experience</button>` : '');
     $('#showOver')?.addEventListener('click', () => { F.fits = false; changed(); });
     $('#rows').innerHTML = list.length ? list.slice(0, 300).map(j => jobRowHTML(j, cmp.includes(j.key))).join('')
       : F.saved && !d.jobs.some(j => j.status) ? `<div class="jd-empty">Nothing saved yet. Press <kbd>S</kbd> on a job, or its Save button, to keep it here.<br>
@@ -1236,20 +1148,30 @@ function jobRowHTML(j, comparing = false) {
     <span class="jmain">
       <span class="jtitle">${esc(j.title)}</span>
       <span class="jco">${esc(j.company)}</span>
-      <span class="jsub">${where ? `${esc(where)} · ` : ''}${esc(WORK_SHORT[j.work] || 'On-site')}</span>
-      <span class="jmeta">${j.posted ? `<span class="${daysOld(j) <= 3 ? 'fresh' : ''}">${ago(j.posted)}</span> · ` : j.seen ? `found ${ago(j.seen)} · ` : ''}via ${esc(j.source)}${j.salary ? ` · ${esc(lpa(j.salary))}` : ''}</span>
+      <span class="jsub">${bits(where && esc(where), esc(WORK_SHORT[j.work] || 'On-site'), j.salary && esc(lpa(j.salary)),
+        j.posted ? `<i class="${daysOld(j) <= 3 ? 'fresh' : ''}">${ago(j.posted)}</i>` : j.seen ? `found ${ago(j.seen)}` : '')}</span>
       <span class="jtags">${jobExpTag(j)}${j.type && j.type !== 'full-time' ? `<span class="tagx">${TYPE_SHORT[j.type]}</span>` : ''}${j.related ? '<span class="tagx rel" title="Not a title you searched for, but the same kind of work">Related title</span>' : ''}${SPONSOR_SHORT[j.sponsor] ? `<span class="tagx ${j.sponsor === 'yes' ? 'ok' : 'warn'}" title="From the posting’s own words">${SPONSOR_SHORT[j.sponsor]}</span>` : ''}${capTag(j)}${h1bTag(j)}</span>
     </span>
-    <span class="jscore"><span class="pill" style="--t:${tierColor(j.score)}">${j.score}</span>${gain > 0 ? `<span class="gain" title="Up to ${j.potential} rewritten for this job">→ ${j.potential}</span>` : ''}${j.status ? `<span class="st-dot st-${j.status}">${esc(statusLabel(j.status))}</span>` : ''}${comparing ? '<span class="st-dot st-cmp">Comparing</span>' : ''}</span>
+    <span class="jscore"><span class="pill" style="--t:${tierColor(j.score)}">${j.score}</span>${gain > 0 ? `<span class="gain" title="Up to ${j.potential} rewritten for this job">up to ${j.potential}</span>` : ''}${j.status ? `<span class="st-dot st-${j.status}">${esc(statusLabel(j.status))}</span>` : ''}${comparing ? '<span class="st-dot st-cmp">Comparing</span>' : ''}</span>
   </button>`;
 }
 
+// The visa answer in one look: what the posting refuses, or else the company's own H-1B record.
+const stampFor = j => !window.Stamp ? '' : refuses(j) ? Stamp.no(j.sponsor === 'citizen' ? ['Citizens or', 'green card only'] : ['Won’t', 'sponsor'], 'The posting says so')
+  : j.h1b?.new > 0 ? Stamp.svg({ name: j.company, h1b: j.h1b }) : '';
 function jobPanelHTML(j, tab, ctx) {
   const tabs = [['score', 'Your score'], ['about', 'About the job'], ['ai', 'AI resume']];
   return `<div class="jd-in">
     <button class="icon-btn sheet-close" data-act="close" aria-label="Close">✕</button>
-    <div class="jd-head">${logoHTML(j.company, true, j.domain)}<div style="min-width:0"><h2>${esc(j.title)}</h2><div class="co">${esc(j.company)}</div></div></div>
-    <div class="jd-meta">${j.location ? `<span>${esc(j.location)}</span>` : ''}<span>${esc(WORK_SHORT[j.work] || 'On-site')}</span>${j.posted ? `<span>Posted ${ago(j.posted)}</span>` : j.seen ? `<span title="This site doesn’t show a posting date">Found ${ago(j.seen)}</span>` : ''}<span class="${j.exp_ok ? '' : 'm-bad'}">${esc(j.min_years == null ? 'Experience not stated' : j.min_years === 0 ? 'New grads OK' : `${j.min_years}+ years`)}</span>${j.salary ? `<span>${esc(lpa(j.salary))}</span>` : ''}${SPONSOR_SHORT[j.sponsor] ? `<span class="${j.sponsor === 'yes' ? 'm-ok' : 'm-bad'}" title="From the posting’s own words">${SPONSOR_SHORT[j.sponsor]}</span>` : ''}${j.h1b?.new > 0 && !refuses(j) ? `<span title="${esc(h1bTitle(j.h1b, j.company))}">${h1bShort(j.h1b)}</span>` : ''}<span>via ${esc(j.source)}</span></div>
+    <div class="jd-head"><div class="jd-who">${logoHTML(j.company, true, j.domain)}<div style="min-width:0"><h2>${esc(j.title)}</h2><div class="co">${esc(j.company)}</div></div></div>${stampFor(j)}</div>
+    <dl class="jd-meta">${[
+      ['Location', j.location && esc(j.location)], ['Work style', esc(WORK_SHORT[j.work] || 'On-site')],
+      ['Experience', esc(j.min_years == null ? '' : j.min_years === 0 ? 'New grads OK' : `${j.min_years}+ years`), j.exp_ok ? '' : 'm-bad'],
+      ['Pay', j.salary && esc(lpa(j.salary))],
+      ['Sponsorship', SPONSOR_SHORT[j.sponsor] && `<span title="From the posting’s own words">${SPONSOR_SHORT[j.sponsor]}</span>`, j.sponsor === 'yes' ? 'm-ok' : j.sponsor ? 'm-bad' : ''],
+      ['E-Verify', j.everify ? 'Enrolled' : 'Not found', j.everify ? 'm-ok' : ''],
+      [j.posted ? 'Posted' : 'Found', j.posted ? ago(j.posted) : j.seen ? ago(j.seen) : ''], ['Read from', esc(j.source)],
+    ].map(([k, v, cls]) => `<div class="${v ? cls || '' : 'm-none'}"><dt>${k}</dt><dd>${v || 'Not stated'}</dd></div>`).join('')}</dl>
     ${j.exp_ok ? '' : `<div class="warn">This posting asks for <b>${j.min_years}+ years</b> of experience, more than the ${esc(expShort(state.results?.prefs?.yoe ?? 0).toLowerCase())} you told us. You can still apply, but expect it to be filtered.</div>`}
     <div class="jd-actions${ctx.me ? ' signed' : ''}">
       <a class="btn primary" href="${esc(j.url)}" target="_blank" rel="noopener">Apply on ${esc(j.source === 'Company site' ? 'the company site' : j.source)} ↗</a>
@@ -1266,7 +1188,7 @@ function jobPanelHTML(j, tab, ctx) {
 function duoHTML(now, after, afterLabel) {
   return `<div class="score-duo">
     <div><b style="color:${tierColor(now)}">${now}</b><span>Your resume now</span></div>
-    <span class="duo-arrow" aria-hidden="true">→</span>
+    <span class="duo-arrow">${ARROW}</span>
     <div><b style="color:${tierColor(after)}">${after}</b><span>${esc(afterLabel)}</span></div></div>`;
 }
 function partsHTML(now, after) {
@@ -1276,13 +1198,14 @@ function partsHTML(now, after) {
       <span role="cell" class="pv"><i style="--w:${Math.max(0, (now?.[k] || 0) / max * 100)}%"></i><b>${now?.[k] ?? 0}</b>/${max}</span>
       ${after ? `<span role="cell" class="pv after"><i style="--w:${Math.max(0, (after[k] || 0) / max * 100)}%"></i><b>${after[k] ?? 0}</b>/${max}</span>` : '<span></span>'}</div>`).join('')}</div>`;
 }
+const ARROW = '<svg class="to" viewBox="0 0 24 12" width="24" height="12" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><path d="M0 6h22M17 1l5 5-5 5"/></svg><span class="sr-only"> to </span>';
 const chipsHTML = (xs, cls = '') => xs.map(s => `<span class="chip ${cls}">${esc(s)}</span>`).join('');
 
 function aiAllowance(ctx) {
   const u = ctx.ai?.usage || ctx.profile?.ai || state.results?.ai;
   if (!ctx.me || !u) return `Free accounts get ${ctx.cfg?.limits?.free_ai ?? 1} a day.`;
   const t = new Date(u.resets_at * 1000).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
-  return u.left ? `${u.left} of ${u.limit} left today · resets at midnight (${t})` : `All ${u.limit} used today · more at midnight (${t})`;
+  return u.left ? `${u.left} of ${u.limit} left today. Resets at midnight (${t}).` : `All ${u.limit} used today. More at midnight (${t}).`;
 }
 
 function scoreTabHTML(j, ctx) {
@@ -1291,9 +1214,9 @@ function scoreTabHTML(j, ctx) {
       <p class="hint" style="margin:10px 0 0">How well your resume reads to this posting, the way an applicant tracking system and a recruiter read it.${j.partial ? ' This site lists only the job’s skills, so the score uses those.' : ''}</p></div>
     <div class="jd-sec">${partsHTML(j.parts, j.potential_parts)}
       <p class="hint" style="margin:10px 0 0">A rewrite puts the job title in your headline, names skills your resume already shows, and fixes the basics it can. It can’t add skills or experience you don’t have, so those stay as they are.</p></div>
-    <div class="jd-sec"><h4>Keywords you have · ${j.matched.length}</h4><div class="chips">${chipsHTML(j.matched) || '<span class="hint">None detected yet.</span>'}</div></div>
-    ${j.can_add.length ? `<div class="jd-sec"><h4>Your resume shows these but doesn’t name them · ${j.can_add.length}</h4><div class="chips">${chipsHTML(j.can_add, 'add')}</div><p class="hint" style="margin:8px 0 0">The rewrite names them, because your work already shows them.</p></div>` : ''}
-    <div class="jd-sec"><h4>Keywords you don’t have · ${j.missing.filter(m => !j.can_add.includes(m)).length}</h4><div class="chips">${chipsHTML(j.missing.filter(m => !j.can_add.includes(m)), 'miss') || '<span class="hint">None. Your resume covers every skill this posting names.</span>'}</div>
+    <div class="jd-sec"><h4>Keywords you have <i class="n">${j.matched.length}</i></h4><div class="chips">${chipsHTML(j.matched) || '<span class="hint">None detected yet.</span>'}</div></div>
+    ${j.can_add.length ? `<div class="jd-sec"><h4>Your resume shows these but doesn’t name them <i class="n">${j.can_add.length}</i></h4><div class="chips">${chipsHTML(j.can_add, 'add')}</div><p class="hint" style="margin:8px 0 0">The rewrite names them, because your work already shows them.</p></div>` : ''}
+    <div class="jd-sec"><h4>Keywords you don’t have <i class="n">${j.missing.filter(m => !j.can_add.includes(m)).length}</i></h4><div class="chips">${chipsHTML(j.missing.filter(m => !j.can_add.includes(m)), 'miss') || '<span class="hint">None. Your resume covers every skill this posting names.</span>'}</div>
       ${j.missing.length ? '<p class="hint" style="margin:8px 0 0">We never add these. If you do know one, add it to your resume first.</p>' : ''}</div>
     <div class="jd-sec ai-cta">${ctx.ai?.status === 'done' ? `<button class="btn primary" data-act="go-ai">See your resume for this job</button>`
       : `<button class="btn primary" data-act="write">Write my resume for this job</button>`}
@@ -1324,7 +1247,7 @@ function jobAboutHTML(j, r) {
       <p class="exp-big">${esc(j.min_years == null ? 'Not stated in the posting' : j.min_years === 0 ? 'New grads OK' : `${j.min_years}+ years`)}</p>
       ${r.experience_line ? `<blockquote>“${esc(r.experience_line)}”<cite>From the posting</cite></blockquote>` : ''}</div>
     ${visaHTML(j)}
-    <div class="jd-sec"><h4>Job description · ${esc(j.company)}</h4>
+    <div class="jd-sec"><h4>Job description</h4>
       ${r.partial ? `<p class="hint">${esc(j.source)} shows the full description only on its own site. Here are the skills it lists. <a href="${esc(j.url)}" target="_blank" rel="noopener" class="linkish">Read the full posting ↗</a></p>` : ''}
       <div class="jd-text">${body || '<p class="hint">The company hasn’t published a description here. Open the posting to read it.</p>'}</div>
       <p class="hint" style="margin-top:14px">From the original posting. <a class="linkish" href="${esc(j.url)}" target="_blank" rel="noopener">Open it ↗</a></p></div>`;
@@ -1369,7 +1292,7 @@ function aiProgressHTML(r, busy) {
     <ol class="ai-steps">${stages.map((s, i) => {
       const st = i < r.stage ? 'done' : i === r.stage && busy ? 'now' : 'wait';
       return `<li class="${st}"><span class="dot" aria-hidden="true"></span>${esc(s)}<span class="sr-only">${st === 'done' ? ', done' : st === 'now' ? ', in progress' : ''}</span></li>`; }).join('')}</ol>
-    ${r.score_after != null && r.stage ? `<p class="hint">Score so far: <b>${r.score_before}</b> → <b>${r.score_after}</b></p>` : '<p class="hint">Each step takes a few seconds. You can keep browsing other jobs.</p>'}</div>`;
+    ${r.score_after != null && r.stage ? `<p class="hint">Score so far: <b>${r.score_before}</b> ${ARROW} <b>${r.score_after}</b></p>` : '<p class="hint">Each step takes a few seconds. You can keep browsing other jobs.</p>'}</div>`;
 }
 
 function aiUpsell(msg, pro) {
@@ -1391,7 +1314,7 @@ function aiDoneHTML(r, j) {
         <a class="btn" href="/resume?id=${r.id}">Open full page</a><button class="btn ghost" data-act="builder">Edit in the builder</button></div></div>
     ${r.to_fill_in?.length ? `<div class="jd-sec"><h4>Add these yourself</h4><ul class="plain">${r.to_fill_in.map(f => `<li>${esc(f)}</li>`).join('')}</ul></div>` : ''}
     ${r.changes?.length ? `<div class="jd-sec"><h4>What changed</h4><ul class="plain">${r.changes.map(f => `<li>${esc(f)}</li>`).join('')}</ul>
-      ${pairs.length ? `<details class="diff"><summary>Line by line · ${pairs.length}</summary>${pairs.map(([a, b]) => `<div class="dl">${a ? `<del>${esc(a)}</del>` : ''}<ins>${esc(b)}</ins></div>`).join('')}</details>` : ''}</div>` : ''}
+      ${pairs.length ? `<details class="diff"><summary>See all ${pairs.length} line by line</summary>${pairs.map(([a, b]) => `<div class="dl">${a ? `<del>${esc(a)}</del>` : ''}<ins>${esc(b)}</ins></div>`).join('')}</details>` : ''}</div>` : ''}
     ${r.referral ? block('aiRef', 'Referral request (LinkedIn)', r.referral) + block('aiMail', 'Cold email', r.email) : state.me?.pro ? '' : `<div class="jd-sec fix-mini"><h4>Referral message and cold email</h4>
       <p class="hint">Pro writes both with every AI resume, for the same job, from the same facts.</p><button class="btn sm primary" data-act="buy" data-plan="sprint">Get a pass</button></div>`}`;
 }
@@ -1424,7 +1347,6 @@ addEventListener('resize', () => requestAnimationFrame(fitMini));
 
 /* ------------------------------------------------------------------ the AI resumes someone has */
 async function renderResumes() {
-  Scene.setMode('app');
   view.innerHTML = skeleton();
   let d; try { d = await api('/api/ai-resumes'); } catch (e) { return authFail(e); }
   const u = d.usage;
@@ -1432,28 +1354,27 @@ async function renderResumes() {
   const done = new Set(d.items.map(x => x.job_key));
   const res = u.left ? await api('/api/results').catch(() => null) : null;
   const next = (res?.jobs || []).filter(j => !done.has(j.key) && j.exp_ok !== false).sort((a, b) => b.score - a.score).slice(0, 4);
-  view.innerHTML = `<div class="app wrap page-in" style="max-width:920px">
+  view.innerHTML = `<div class="app wrap page-in mid">
     <div class="app-head"><div><h1>AI resumes</h1><div class="sub">${u.left ? `${u.left} of ${u.limit} left today` : `All ${u.limit} used today`}, resets at midnight. ${u.pro ? '' : `Pro writes ${state.config?.limits?.pro_ai ?? 25} a day.`}</div></div>
       <div class="right"><a class="btn sm primary" href="/my-jobs">Find a job to write one for</a></div></div>
     ${d.items.length ? `<div class="panel res-list">${d.items.map(x => `<a class="res-row" href="/resume?id=${x.id}">
-        ${logoHTML(x.company)}<span style="min-width:0"><span class="jtitle">${esc(x.title)}</span><span class="jsub">${esc(x.company)} · ${new Date(x.created * 1000).toLocaleDateString('en-US', { day: 'numeric', month: 'short' })}${x.status === 'done' ? '' : ' · not finished'}</span></span>
-        <span class="res-score"><b style="color:${tierColor(x.score_before)}">${x.score_before}</b> → <b style="color:${tierColor(x.score_after ?? x.score_before)}">${x.score_after ?? '–'}</b></span></a>`).join('')}</div>`
+        ${logoHTML(x.company)}<span style="min-width:0"><span class="jtitle">${esc(x.title)}</span><span class="jsub">${bits(esc(x.company), new Date(x.created * 1000).toLocaleDateString('en-US', { day: 'numeric', month: 'short' }), x.status !== 'done' && 'Not finished')}</span></span>
+        <span class="res-score"><b style="color:${tierColor(x.score_before)}">${x.score_before}</b> ${ARROW} <b style="color:${tierColor(x.score_after ?? x.score_before)}">${x.score_after ?? '–'}</b></span></a>`).join('')}</div>`
       : `<div class="empty-card"><h2>No AI resumes yet</h2><p>Open any job in your results and choose <b>Write my resume for this job</b>. It appears here with its PDF.</p><a class="btn primary" href="/my-jobs">See my jobs</a></div>`}
     ${next.length ? `<h2 class="res-next">Your best matches without one yet</h2>
       <div class="panel res-list">${next.map(j => `<a class="res-row" href="/my-jobs?job=${encodeURIComponent(j.key)}&tab=ai">
-        ${logoHTML(j.company)}<span style="min-width:0"><span class="jtitle">${esc(j.title)}</span><span class="jsub">${esc(j.company)}${j.location ? ' · ' + esc(j.location) : ''}</span></span>
-        <span class="res-score"><b style="color:${tierColor(j.score)}">${j.score}</b>${j.potential > j.score ? ` → <b style="color:${tierColor(j.potential)}">${j.potential}</b>` : ''}</span></a>`).join('')}</div>` : ''}
+        ${logoHTML(j.company)}<span style="min-width:0"><span class="jtitle">${esc(j.title)}</span><span class="jsub">${bits(esc(j.company), j.location && esc(j.location))}</span></span>
+        <span class="res-score"><b style="color:${tierColor(j.score)}">${j.score}</b>${j.potential > j.score ? ` ${ARROW} <b style="color:${tierColor(j.potential)}">${j.potential}</b>` : ''}</span></a>`).join('')}</div>` : ''}
   </div>`;
 }
 
 async function renderResume(q) {
-  Scene.setMode('app');
   view.innerHTML = skeleton();
   let r; try { r = await api(`/api/ai-resume/${encodeURIComponent(q?.get('id') || '')}`); } catch (e) { return e.status === 401 ? authFail(e) : (view.innerHTML = `<div class="app wrap"><div class="empty-card"><h2>That resume isn’t here</h2><p>${esc(e.message)}</p><a class="btn" href="/resumes">All AI resumes</a></div></div>`); }
   if (r.status === 'done' && r.resume && !r.resume.fit) { try { r = await fitResume(r); } catch {} }
   if (!r.resume) { view.innerHTML = `<div class="app wrap"><div class="empty-card"><h2>Still being written</h2><p>Open the job to finish it.</p><a class="btn primary" href="/my-jobs?job=${encodeURIComponent(r.job_key)}&tab=ai">Open the job</a></div></div>`; return; }
   view.innerHTML = `<div class="app wrap page-in res-page">
-    <div class="app-head"><div><h1>${esc(r.title)}</h1><div class="sub">${esc(r.company)}${r.location ? ' · ' + esc(r.location) : ''} · score <b>${r.score_before}</b> → <b>${r.score_after}</b>${r.status === 'done' ? '' : ' · not finished'}</div></div>
+    <div class="app-head"><div><h1>${esc(r.title)}</h1><div class="sub">${bits(esc(r.company), r.location && esc(r.location), `Score <b>${r.score_before}</b> ${ARROW} <b>${r.score_after}</b>`, r.status !== 'done' && 'Not finished')}</div></div>
       <div class="right"><button class="btn sm primary" id="pdf">Download PDF</button><button class="btn sm" id="tex">Download .tex</button><button class="btn sm" id="bld">Edit in the builder</button>
         ${r.url ? `<a class="btn sm" href="${esc(r.url)}" target="_blank" rel="noopener">Apply ↗</a>` : ''}</div></div>
     <div class="res-grid">
@@ -1534,7 +1455,6 @@ const resumeTeX = R => R.tex || TeX.fromResume(R);
 const fileBase = R => ((R.basics?.name || 'Resume').trim().replace(/[^\w\- ]+/g, '').replace(/\s+/g, '_') || 'Resume') + '_Resume';
 
 async function renderBuilder() {
-  Scene.setMode('app');
   view.innerHTML = skeleton();
   let R, imported = '';
   try {
@@ -1551,7 +1471,7 @@ async function renderBuilder() {
     <div class="app-head"><div><h1>Resume builder</h1>
       <div class="sub">Typeset in LaTeX as you type, in the Jake’s Resume format recruiters know. Saved automatically.</div></div>
       <div class="right"><span class="hint" id="saveState"></span>
-        <button class="btn sm" id="texDl" title="Download the LaTeX source">⬇ .tex</button>
+        <button class="btn sm" id="texDl" title="Download the LaTeX source">Download .tex</button>
         <button class="btn sm" id="overleaf" title="Open this LaTeX as a new Overleaf project">Open in Overleaf</button>
         <button class="btn sm" id="pdf">Download PDF</button>
         <button class="btn sm primary" id="useIt">Use this for my job search</button></div></div>
@@ -1596,7 +1516,7 @@ async function renderBuilder() {
     ? `<textarea class="input" id="bf-${path}" data-p="${path}" rows="${opts.rows || 4}" placeholder="${esc(opts.ph || '')}">${esc(v)}</textarea>`
     : `<input class="input" id="bf-${path}" data-p="${path}" value="${esc(v)}" placeholder="${esc(opts.ph || '')}">`}</div>`;
   // An entry is headed by what it is ("SDE Intern · Zeta Labs"), so a long list reads at a glance.
-  const ITEM_TITLE = { education: it => it.school || it.degree, experience: it => [it.role, it.company].filter(Boolean).join(' · '),
+  const ITEM_TITLE = { education: it => it.school || it.degree, experience: it => [it.role, it.company].filter(Boolean).join(', '),
                        projects: it => it.name, skills: it => it.group, extras: it => it.title };
   const itemTitle = (key, it) => (ITEM_TITLE[key](it) || '').replace(/\*\*/g, '').trim() || 'New entry';
   const tools = (key, i) => `<button type="button" class="icon-btn" data-up="${key}:${i}" title="Move up" aria-label="Move up">↑</button>
@@ -1609,8 +1529,8 @@ async function renderBuilder() {
   function drawForm() {
     const b = R.basics;
     form.innerHTML = `<fieldset id="formFs" ${R.tex ? 'disabled' : ''}>` +
-      sec('basics', 'Basics', `<div class="two">${fld('basics.name', 'Full name', b.name)}${fld('basics.role', 'Headline (optional)', b.role, { ph: 'Software Engineer · Full-Stack Developer' })}</div>
-        <div class="two">${fld('basics.email', 'Email', b.email)}${fld('basics.phone', 'Phone', b.phone, { ph: '+91 98765 43210' })}</div>
+      sec('basics', 'Basics', `<div class="two">${fld('basics.name', 'Full name', b.name)}${fld('basics.role', 'Headline (optional)', b.role, { ph: 'Full-stack engineer' })}</div>
+        <div class="two">${fld('basics.email', 'Email', b.email)}${fld('basics.phone', 'Phone', b.phone, { ph: '(555) 010-0144' })}</div>
         <div class="two">${fld('basics.location', 'Location', b.location, { ph: 'New York, NY' })}${fld('basics.links', 'Links', b.links, { ph: 'github.com/you · linkedin.com/in/you' })}</div>`) +
       sec('summary', 'Summary', fld('summary', '2–3 sentences: who you are, what you build, one proof point', R.summary, { area: true, rows: 3, ph: 'Frontend developer who builds fast React apps; cut load time 35% at Zeta Labs…' })) +
       listSec('education', 'Education', (it, i) => `
@@ -1784,10 +1704,10 @@ async function renderBuilder() {
     fit();
     const w = lastOut.warnings;
     $('#texStatus').className = 'tex-status ' + (w.length ? 'warn' : pages > 1 ? 'warn' : 'ok');
-    const fitNote = !m ? '' : m.status === 'ok' || m.status === 'tight' ? ` <span>· fills the page${m.status === 'tight' ? ', tightly: cutting a line or two would read better' : ''}</span>`
+    const fitNote = !m ? '' : m.status === 'ok' || m.status === 'tight' ? ` <span>Fills the page${m.status === 'tight' ? ', tightly: cutting a line or two would read better' : ''}</span>`
       : m.status === 'long' ? ` <span>(about ${m.lines} ${m.lines === 1 ? 'line' : 'lines'} too long even at the tightest spacing: trim a bullet or two)</span>`
       : ` <span>(about ${m.lines} ${m.lines === 1 ? 'line' : 'lines'} short of a full page: add a project or more detail)</span>`;
-    $('#texStatus').innerHTML = `${w.length ? `⚠ ${w.length} ${w.length === 1 ? 'warning' : 'warnings'}` : '✓ Typeset'} · ${pages} ${pages === 1 ? 'page' : 'pages'}`
+    $('#texStatus').innerHTML = `${w.length ? `${w.length} ${w.length === 1 ? 'warning' : 'warnings'}, ` : ''}${pages} ${pages === 1 ? 'page' : 'pages'}`
       + `${pages > 1 && !m ? ' <span>(recruiters expect one; trim bullets or projects)</span>' : fitNote}${w.length ? ' <span>Show log</span>' : ''}`;
     if (m && (m.status === 'long' || m.status === 'short')) $('#texStatus').className = 'tex-status warn';
     $('#texLog').innerHTML = w.map(x => `<button type="button" data-line="${x.line}">${esc(x.msg)}</button>`).join('');
@@ -1824,7 +1744,7 @@ async function renderBuilder() {
     const low = new Set(skills.map(s => s.toLowerCase()));
     const gaps = (state.matches?.gaps || []).slice(0, 6).map(g => g[0]).filter(g => !low.has(g.toLowerCase()));
     $('#ats').innerHTML = `<h3>ATS readiness</h3>
-      <div class="score-line"><b style="font:700 26px Geist">${score}%</b><div class="meter"><i style="width:${score}%"></i></div></div>
+      <div class="score-line"><b>${score}%</b><div class="meter"><i style="width:${score}%"></i></div></div>
       <ul>${checks.map(([ok, t]) => `<li><b style="color:${ok ? 'var(--hi)' : 'var(--o)'}">${ok ? '✓' : '!'}</b>${esc(t)}</li>`).join('')}</ul>
       <p class="hint" style="margin:12px 0 0">The PDF keeps real, selectable text, so applicant tracking systems read every word.</p>
       ${gaps.length ? `<p class="hint" style="margin:10px 0 0">Employers matching you also ask for: ${gaps.map(g => `<span class="chip miss">${esc(g)}</span>`).join(' ')}. Add them if you genuinely know them.</p>` : ''}`;
@@ -1840,7 +1760,7 @@ async function renderBuilder() {
     $('#bMatch').innerHTML = `<h3 id="bMatchH">Match a job</h3>
       <p class="hint">Pick one of your jobs, or paste a job description, to see which of its keywords your resume names.</p>
       <div class="m-pick"><select class="input" id="mJob" aria-label="One of your jobs"><option value="">${picks?.length ? 'Choose one of your jobs…' : picks ? 'No jobs yet: run a search first' : 'Loading your jobs…'}</option>
-        ${(picks || []).map((j, i) => `<option value="${i}">${esc(j.title)} · ${esc(j.company)}</option>`).join('')}</select>
+        ${(picks || []).map((j, i) => `<option value="${i}">${esc(j.title)}, ${esc(j.company)}</option>`).join('')}</select>
         <button type="button" class="linkish" id="mPasteBtn" aria-expanded="false" aria-controls="mPaste">Paste a description</button></div>
       <div id="mPaste" hidden><label class="sr-only" for="mPasteTxt">Job description</label>
         <textarea class="input" id="mPasteTxt" rows="5" placeholder="Paste the job description…"></textarea>
@@ -1936,15 +1856,14 @@ async function fitResume(r) {
 
 /* ------------------------------------------------------------------ tracker */
 async function renderTracker() {
-  Scene.setMode('app');
   view.innerHTML = skeleton();
   let items;
   try { await migrateLocalTracker(); items = (await api('/api/tracker')).items; } catch (e) { return authFail(e); }
   const by = Object.fromEntries(STATUSES.map(([s]) => [s, items.filter(i => i.status === s)]));
   const week = items.filter(i => i.status !== 'saved' && Date.now() / 1000 - i.updated < 7 * 86400).length;
   view.innerHTML = `<div class="app wrap page-in">
-    <div class="app-head"><div><h1>Application <span class="grad-text">tracker</span></h1>
-      <div class="sub">${items.length ? `${items.length} ${items.length === 1 ? 'job' : 'jobs'} tracked · ${week} moved forward this week` : 'Track jobs from your matches with “I applied” or the status menu.'}</div></div>
+    <div class="app-head"><div><h1>Application tracker</h1>
+      <div class="sub">${items.length ? `${items.length} ${items.length === 1 ? 'job' : 'jobs'} tracked, ${week} moved forward this week` : 'Track jobs from your matches with “I applied” or the status menu.'}</div></div>
       <div class="right"><a class="btn sm primary" href="/my-jobs">Find more jobs</a></div></div>
     ${items.length ? `<div class="board">${STATUSES.map(([s, t]) => `<section class="col col-${s}"><h3>${t}<i>${by[s].length}</i></h3>
       ${by[s].map(cardHTML).join('') || '<p class="col-empty">Nothing here yet.</p>'}</section>`).join('')}</div>`
@@ -1952,7 +1871,7 @@ async function renderTracker() {
   </div>`;
   function cardHTML(i) {
     return `<article class="tcard" data-k="${esc(i.job_key)}">
-      <div class="tc-top">${logoHTML(i.company, false, i.domain)}<div style="min-width:0"><div class="jtitle">${esc(i.title)}</div><div class="jsub">${esc(i.company)}${i.location ? ' · ' + esc(i.location) : ''}</div></div></div>
+      <div class="tc-top">${logoHTML(i.company, false, i.domain)}<div style="min-width:0"><div class="jtitle">${esc(i.title)}</div><div class="jsub">${bits(esc(i.company), i.location && esc(i.location))}</div></div></div>
       <textarea class="input note" rows="2" placeholder="Notes: referral from…, interview on…" data-note>${esc(i.note || '')}</textarea>
       <div class="tc-foot"><select class="input" data-status aria-label="Status">${STATUSES.map(([v, t]) => `<option value="${v}" ${i.status === v ? 'selected' : ''}>${t}</option>`).join('')}<option value="">Remove</option></select>
         ${i.open ? `<a class="btn sm ghost" href="${esc(i.url)}" target="_blank" rel="noopener">Posting ↗</a>` : '<span class="hint">Posting closed</span>'}
@@ -1977,15 +1896,14 @@ async function renderTracker() {
 
 /* ------------------------------------------------------------------ drives */
 async function renderDrives() {
-  Scene.setMode('app');
   view.innerHTML = skeleton();
   const { drives } = await api('/api/drives').catch(() => ({ drives: [] }));
   const me = state.me, today = new Date(new Date().toDateString());
   const left = d => { if (!d) return ['Rolling / no deadline listed', '']; const n = Math.round((new Date(d) - today) / 864e5);
     const date = new Date(d).toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric' });
     return [n === 0 ? 'Closes today' : n === 1 ? 'Closes tomorrow' : n <= 30 ? `Closes in ${n} days` : `Apply by ${date}`, n <= 3 ? 'soon' : '']; };
-  view.innerHTML = `<div class="app wrap page-in" style="max-width:1000px">
-    <div class="app-head"><div><h1>Off-campus <span class="grad-text">drives</span></h1>
+  view.innerHTML = `<div class="app wrap page-in" style="--w:1000px">
+    <div class="app-head"><div><h1>Off-campus drives</h1>
       <div class="sub">Mass-hiring drives for freshers, with eligible batches, CTC and deadlines. Always confirm details on the official link.</div></div></div>
     ${me?.admin ? `<details class="panel admin-add"><summary>Add a drive (admins only)</summary>
       <form id="driveForm" class="drive-form">
@@ -1999,16 +1917,15 @@ async function renderDrives() {
         <input class="input wide" name="notes" placeholder="Notes (exam, eligibility, how to apply)" maxlength="300">
         <button class="btn primary" type="submit">Add drive</button>
       </form></details>` : ''}
-    ${drives.length ? `<div class="drives">${drives.map(d => { const [l, cls] = left(d.deadline); return `<article class="drive" data-spot>
+    ${drives.length ? `<div class="drives">${drives.map(d => { const [l, cls] = left(d.deadline); return `<article class="drive">
         <div class="tc-top">${logoHTML(d.company, true)}<div style="min-width:0"><h3>${esc(d.role)}</h3><div class="co">${esc(d.company)}</div></div></div>
-        <div class="jd-meta">${d.batches ? `<span>${esc(d.batches)} batch</span>` : ''}${d.location ? `<span>📍 ${esc(d.location)}</span>` : ''}${d.ctc ? `<span>CTC ${esc(d.ctc)}</span>` : ''}<span class="dl ${cls}">${l}</span></div>
+        <div class="jd-meta">${d.batches ? `<span>${esc(d.batches)} batch</span>` : ''}${d.location ? `<span>${esc(d.location)}</span>` : ''}${d.ctc ? `<span>CTC ${esc(d.ctc)}</span>` : ''}<span class="dl ${cls}">${l}</span></div>
         ${d.notes ? `<p class="hint">${esc(d.notes)}</p>` : ''}
         <div class="tc-foot"><a class="btn sm primary" href="${esc(d.url)}" target="_blank" rel="noopener">Official link ↗</a>
           ${me?.admin ? `<button class="btn sm ghost" data-del="${d.id}">Delete</button>` : ''}</div>
       </article>`; }).join('')}</div>`
       : `<div class="empty-card"><h2>No open drives listed right now</h2><p>New drives are added as companies announce them. Meanwhile, search for openings that fit your resume.</p>${me ? '<a class="btn primary" href="/my-jobs">See my jobs</a>' : '<a class="btn primary" href="/start">Start with my resume</a>'}</div>`}
   </div>`;
-  tiltify();
   $('#driveForm')?.addEventListener('submit', async e => {
     e.preventDefault();
     try { await api('/api/admin/drives', { method: 'POST', json: Object.fromEntries(new FormData(e.target)) }); toast('Drive added'); renderDrives(); }
@@ -2022,19 +1939,18 @@ async function renderDrives() {
 
 /* ------------------------------------------------------------------ Resume Fix (delivered) */
 async function renderFix() {
-  Scene.setMode('app');
   view.innerHTML = skeleton();
   let k;
   try { k = await api('/api/fix'); } catch (e) {
     if (e.status === 401) return authFail(e);
-    view.innerHTML = `<div class="app wrap page-in" style="max-width:760px"><div class="empty-card"><h2>${esc(e.message)}</h2>
+    view.innerHTML = `<div class="app wrap page-in" style="--w:760px"><div class="empty-card"><h2>${esc(e.message)}</h2>
       <p>We email you as soon as it’s done, within 48 hours of your payment being confirmed.</p><a class="btn primary" href="/billing">See my orders</a></div></div>`;
     return;
   }
   store.set('oo.fixSeen', true);
   const copyBlock = (id, title, text) => `<div class="jd-sec"><div class="sec-head"><h4>${esc(title)}</h4><button class="btn sm ghost" data-copy="#${id}">Copy</button></div><div class="copybox" id="${id}">${esc(text)}</div></div>`;
   view.innerHTML = `<div class="app wrap page-in fix-page">
-    <div class="app-head"><div><h1>Your <span class="grad-text">Resume Fix</span></h1>
+    <div class="app-head"><div><h1>Your Resume Fix</h1>
       <div class="sub">Rewritten for the role you asked for, with jobs to send it to and messages to get referred.</div></div>
       ${k.resume ? `<div class="right"><button class="btn sm primary" id="loadFix">Open in builder & download PDF</button></div>` : ''}</div>
     ${k.note ? `<div class="panel fix-note"><p>${esc(k.note).replace(/\n/g, '<br>')}</p></div>` : ''}
@@ -2046,13 +1962,13 @@ async function renderFix() {
           <p class="hint">Numbers make a resume. We left gaps rather than guess yours.</p></div>` : ''}
       </div>
       <div>
-        <div class="panel"><h3>Apply to these first · ${k.shortlist.length}</h3>
+        <div class="panel"><h3>Apply to these first <i class="n">${k.shortlist.length}</i></h3>
           <div class="fix-jobs">${k.shortlist.map(j => `<div class="fix-job">${logoHTML(j.company)}<div style="min-width:0"><div class="jtitle">${esc(j.title)}</div>
-            <div class="jsub">${esc(j.company)}${j.location ? ' · ' + esc(j.location) : ''}</div></div>
+            <div class="jsub">${bits(esc(j.company), j.location && esc(j.location))}</div></div>
             <span class="pill" style="--t:${tierColor(j.score)}">${j.score}</span>
             ${j.open ? `<a class="btn sm" href="${esc(j.url)}" target="_blank" rel="noopener">Apply ↗</a>` : '<span class="hint">Closed</span>'}</div>`).join('')}</div></div>
         ${k.referrals?.length ? `<div class="panel"><h3>Referral messages</h3><p class="hint">Find an engineer at the company on LinkedIn, replace [Name], and send.</p>
-          ${k.referrals.map((r, i) => copyBlock(`ref${i}`, `${r.company} · ${r.title}`, r.message)).join('')}</div>` : ''}
+          ${k.referrals.map((r, i) => copyBlock(`ref${i}`, `${r.company}, ${r.title}`, r.message)).join('')}</div>` : ''}
       </div>
     </div></div>`;
   const fit = () => { const sh = $('#fixSheet'); if (sh) $('#fixInner').style.transform = `scale(${sh.clientWidth / 794})`; };
@@ -2071,12 +1987,11 @@ async function renderFix() {
 const SEARCH_ICON = '<svg viewBox="0 0 16 16" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="7" cy="7" r="5"/><path d="m11 11 3.5 3.5"/></svg>';
 
 async function renderCompanies(qs) {
-  Scene.setMode('app');
   const S = { q: qs?.get('q') || '', loc: qs?.get('loc') ?? store.get('oo.coLoc', ''), cat: qs?.get('cat') || '' };
   const placeLabel = l => l || 'All of the US';
   view.innerHTML = `<div class="app wrap page-in companies-page">
     <div class="app-head"><div><h1>Companies</h1>
-      <div class="sub" id="coSub">Open jobs straight from the companies’ own career sites, Google, Amazon and Microsoft included, with the experience each asks for.</div></div></div>
+      <div class="sub" id="coSub">Every company we read, stamped with the new H-1B petitions USCIS approved for it. Open jobs come straight from its own careers site.</div></div></div>
     <form class="co-search" id="coForm" role="search" aria-label="Search companies">
       <div class="co-seg co-seg-q"><label for="coQ">Company</label>
         <input id="coQ" type="search" placeholder="Google, Stripe, Databricks…" value="${esc(S.q)}" autocomplete="off" spellcheck="false"></div>
@@ -2107,22 +2022,22 @@ async function renderCompanies(qs) {
     const where = S.loc === 'Remote' ? 'remote' : `in ${S.loc || 'the US'}`;
     const open = r.companies.filter(c => c.jobs).length;
     $('#coCount').innerHTML = S.q ? `${fmtN(r.matched)} ${r.matched === 1 ? 'company matches' : 'companies match'} “${esc(S.q)}”`
-      : `${fmtN(open)} ${open === 1 ? 'company has' : 'companies have'} open jobs ${esc(where)} · ${fmtN(r.tracked)} tracked live`;
+      : `${fmtN(open)} ${open === 1 ? 'company has' : 'companies have'} open jobs ${esc(where)}`;
     $('#coCats').innerHTML = [{ name: '', companies: 0 }, ...r.categories].map(c =>
       `<button type="button" class="co-cat" data-cat="${esc(c.name)}" aria-pressed="${S.cat === c.name}">${esc(c.name || 'All')}</button>`).join('');
     const card = c => {
-      const jobsLine = c.tracked ? (c.jobs ? `<b>${fmtN(c.jobs)}</b> open ${c.jobs === 1 ? 'job' : 'jobs'} ${esc(where)}${c.fresher_jobs ? ` · <b>${fmtN(c.fresher_jobs)}</b> say new grads OK` : ''}`
-        : `No openings ${esc(where)} right now${c.jobs_all ? ` · ${fmtN(c.jobs_all)} elsewhere in the US` : ''}`)
+      const jobsLine = c.tracked ? (c.jobs ? `<b>${fmtN(c.jobs)}</b> open ${c.jobs === 1 ? 'job' : 'jobs'} ${esc(where)}${c.fresher_jobs ? `, <b>${fmtN(c.fresher_jobs)}</b> open to new grads` : ''}`
+        : `No openings ${esc(where)} right now${c.jobs_all ? `, ${fmtN(c.jobs_all)} elsewhere in the US` : ''}`)
         : 'Its jobs are on its own careers site, which has no public feed we can read.';
+      const sure = [c.everify && `<span title="${esc(EV_TIP.replace('Only companies', 'Enrolled'))}">E-Verify</span>`,
+        c.cap_exempt && `<span title="${esc(c.cap_exempt.why + ' Usually cap-exempt: an H-1B without the lottery.')}">No lottery</span>`].filter(Boolean);
       return `<article class="co-card ${c.tracked && c.jobs ? '' : 'quiet'}">
+        <div class="co-stamp">${c.h1b?.new > 0 && window.Stamp ? `<span title="${esc(h1bTitle(c.h1b, c.name))}">${Stamp.svg(c)}</span>` : '<p>No H-1B record found</p>'}</div>
         <div class="tc-top">${logoHTML(c.name, true, c.domain)}<div style="min-width:0"><h3>${esc(c.name)}</h3><span class="co-kind">${esc(c.category)}</span></div></div>
         <p class="co-line">${jobsLine}</p>
-        ${c.h1b?.new > 0 || c.everify || c.cap_exempt ? `<p class="co-line co-h1b">${[
-          c.cap_exempt ? `<span title="${esc(c.cap_exempt.why + ' Usually cap-exempt: an H-1B without the lottery.')}">Cap-exempt</span>` : '',
-          c.h1b?.new > 0 ? `<span title="${esc(h1bTitle(c.h1b, c.name))}">${h1bShort(c.h1b)}</span>` : '',
-          c.everify ? `<span title="${esc(EV_TIP.replace('Only companies', 'Enrolled'))}">E-Verify</span>` : ''].filter(Boolean).join(' · ')}${c.h1b?.new > 0 || c.everify ? ' <span class="hint">· USCIS</span>' : ''}</p>` : ''}
+        ${sure.length ? `<p class="jtags co-sure">${sure.map(x => x.replace('<span', '<span class="tagx ok"')).join('')}</p>` : ''}
         <div class="tc-foot">${c.tracked && c.jobs ? `<button class="btn sm" data-co="${esc(c.name)}">See ${fmtN(c.jobs)} ${c.jobs === 1 ? 'job' : 'jobs'}</button>` : ''}
-          ${c.careers ? `<a class="btn sm ${c.tracked && c.jobs ? 'ghost' : ''}" href="${esc(c.careers)}" target="_blank" rel="noopener">Careers site ↗</a>` : ''}</div>
+          ${c.careers ? `<a class="btn sm ${c.tracked && c.jobs ? 'ghost' : ''}" href="${esc(c.careers)}" target="_blank" rel="noopener">Careers site</a>` : ''}</div>
       </article>`;
     };
     const none = S.q && !r.matched ? `<article class="co-card co-none"><h3>We don’t track “${esc(S.q)}” yet</h3>
@@ -2193,14 +2108,18 @@ async function openCompany(name, loc) {
     const ok = j => j.fits !== false;
     const rows = r.jobs.filter(j => !fitsOnly || ok(j));
     $('#modalCard').innerHTML = `<button class="icon-btn x" data-close aria-label="Close">✕</button>
-      <h2>${esc(name)} <small class="hint">· ${r.jobs.length} open ${loc === 'Remote' ? 'remote' : `in ${esc(loc || 'the US')}`}</small></h2>
-      ${r.h1b ? `<p class="co-h1b-full">H-1B approvals (USCIS): ${r.h1b.years.map(y => `<b>${fmtN(y.new)}</b> new, ${fmtN(y.continuing)} extensions in FY${y.fy}`).join(' · ')}. Past filings, not a promise. <a class="linkish" href="${H1B_SRC}" target="_blank" rel="noopener">Source ↗</a></p>` : ''}
+      <div class="co-top"><div><h2>${esc(name)}</h2><p class="m">${r.jobs.length} open ${loc === 'Remote' ? 'remote' : `in ${esc(loc || 'the US')}`}</p></div>
+        ${r.h1b && window.Stamp ? Stamp.svg({ name, h1b: r.h1b.years.find(y => y.new) || null }) : ''}</div>
+      ${r.h1b ? `<table class="tbl co-years"><thead><tr><th scope="col">H-1B approvals (USCIS)</th>${r.h1b.years.map(y => `<th scope="col" class="num">FY${y.fy}</th>`).join('')}</tr></thead><tbody>
+        <tr><th scope="row">New petitions</th>${r.h1b.years.map(y => `<td class="num"><b>${fmtN(y.new)}</b></td>`).join('')}</tr>
+        <tr><th scope="row">Extensions and transfers</th>${r.h1b.years.map(y => `<td class="num">${fmtN(y.continuing)}</td>`).join('')}</tr></tbody></table>
+        <p class="hint">Past filings, not a promise. <a class="linkish" href="${H1B_SRC}" target="_blank" rel="noopener">See the USCIS data</a></p>` : ''}
       ${r.cap_exempt ? `<p class="co-h1b-full">${esc(r.cap_exempt.why)} Usually cap-exempt: it can file an H-1B without the lottery. How a role is filed is its call, so ask early.</p>` : ''}
       ${r.everify ? `<p class="co-h1b-full">Enrolled in E-Verify, so its jobs can count toward a STEM OPT extension. <a class="linkish" href="${EV_SRC}" target="_blank" rel="noopener">Source ↗</a></p>` : ''}
-      ${yoe != null ? `<label class="switch inline"><input type="checkbox" id="coFits" ${fitsOnly ? 'checked' : ''}><span></span><div>Only jobs that fit my experience (${yoe} yrs) · ${r.jobs.filter(ok).length}</div></label>`
+      ${yoe != null ? `<label class="switch inline"><input type="checkbox" id="coFits" ${fitsOnly ? 'checked' : ''}><span></span><div>Only the ${r.jobs.filter(ok).length} that fit my experience (${yoe} yrs)</div></label>`
         : '<p class="hint">Sign in and add your resume to see your fit score for each job.</p>'}
       <div class="co-jobs">${rows.map(j => `<div class="co-job">
-        <div style="min-width:0"><div class="jtitle">${esc(j.title)}</div><div class="jsub">${esc(j.location)}${j.posted ? ' · ' + ago(j.posted) : ''}</div>
+        <div style="min-width:0"><div class="jtitle">${esc(j.title)}</div><div class="jsub">${bits(j.location && esc(j.location), j.posted && ago(j.posted))}</div>
           <div class="jtags">${expTag({ ...j, exp_ok: yoe == null ? null : ok(j) })}${j.skills.map(s => `<span class="chip">${esc(s)}</span>`).join('')}</div></div>
         ${j.score != null ? `<span class="pill" style="--t:${tierColor(j.score)}" title="Fit with your resume">${j.score}</span>` : ''}
         <a class="btn sm" href="${esc(j.url)}" target="_blank" rel="noopener">Apply ↗</a></div>`).join('') || '<p class="hint">None of these fit your experience. Untick the filter to see them all.</p>'}</div>`;
@@ -2211,13 +2130,15 @@ async function openCompany(name, loc) {
 
 /* ------------------------------------------------------------------ login page (email or Google) */
 async function loadConfig() { if (!state.config) state.config = await api('/api/config').catch(() => ({ google: false })); return state.config; }
+// Beside the form: a visa page with the stamps the landing page opens with.
+const authSide = () => !window.Stamp ? '' : `<div class="auth-side" aria-hidden="true"><svg class="pp-waves" viewBox="0 0 640 700" preserveAspectRatio="none"><path d="${Stamp.waves({ w: 640, h: 700, lines: 30, amp: 44, seed: 1.4, cycles: 1.4 })}" fill="none" stroke="currentColor" vector-effect="non-scaling-stroke"/></svg>
+  ${(BOOT.h1b || []).slice(0, 4).map(c => `<div class="pp-stamp">${Stamp.svg(c)}</div>`).join('')}</div>`;
 const googleBtn = (label, next = '') => `<a class="btn lg google-btn" href="/api/auth/google${next ? '?next=' + encodeURIComponent(next) : ''}"><svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.6 5.4 2.7 13.3l7.9 6.1C12.5 13.6 17.8 9.5 24 9.5z"/><path fill="#4285F4" d="M46.1 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.4c-.5 2.9-2.2 5.3-4.6 6.9l7.4 5.8c4.3-4 6.9-9.9 6.9-17.2z"/><path fill="#FBBC05" d="M10.6 28.6c-.5-1.4-.8-3-.8-4.6s.3-3.2.8-4.6l-7.9-6.1C1 16.6 0 20.2 0 24s1 7.4 2.7 10.7l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.4-5.8c-2.1 1.4-4.8 2.3-8.5 2.3-6.2 0-11.5-4.1-13.4-9.9l-7.9 6.1C6.6 42.6 14.6 48 24 48z"/></svg>${label}</a>`;
 
 async function renderLogin(q, kind) {
-  Scene.setMode('app');
   if (state.me) { OO.go('/my-jobs'); return; }
   const cfg = await loadConfig(), signup = kind === 'signup';
-  view.innerHTML = `<div class="app wrap page-in" style="max-width:460px"><div class="panel narrow login-card">
+  view.innerHTML = `<div class="auth page-in"><div class="panel narrow login-card">
     <h1 class="h-sm">${signup ? 'Create your free account' : 'Log in to Offerava'}</h1>
     <p class="m">${signup ? 'Upload your resume and see jobs that fit your experience.' : 'Your matches, tracker and resume are waiting.'}</p>
     ${q?.get('error') === 'google' ? '<div class="warn" style="margin:0 0 14px">Google sign-in didn’t complete. Try again, or use your email below.</div>' : ''}
@@ -2229,9 +2150,9 @@ async function renderLogin(q, kind) {
       <div class="err" id="lpErr"></div>
       <button class="btn primary lg" type="submit">${signup ? 'Create account' : 'Log in'}</button>
     </form>
-    <div class="alt">${signup ? 'Already have an account? <a href="/login">Log in</a>' : 'New here? <a href="/signup">Create an account</a> · <a data-auth="forgot">Forgot password?</a>'}</div>
+    <div class="alt">${signup ? 'Already have an account? <a href="/login">Log in</a>' : 'New here? <a href="/signup">Create an account</a> <a data-auth="forgot">Forgot password?</a>'}</div>
     ${signup ? '<p class="fine">By signing up you agree to our <a href="/legal#terms" target="_blank">terms</a> and <a href="/legal#privacy" target="_blank">privacy policy</a>.</p>' : ''}
-  </div></div>`;
+  </div>${authSide()}</div>`;
   $('#lpForm').onsubmit = async e => {
     e.preventDefault(); const btn = $('button[type=submit]', e.target); btn.disabled = true; $('#lpErr').textContent = '';
     try { await api(signup ? '/api/signup' : '/api/login', { method: 'POST', json: Object.fromEntries(new FormData(e.target)) }); await loadMe(); state.profile = null; OO.go('/my-jobs'); }
@@ -2241,8 +2162,7 @@ async function renderLogin(q, kind) {
 
 /* ------------------------------------------------------------------ password reset + email verification */
 function renderReset(q) {
-  Scene.setMode('app');
-  view.innerHTML = `<div class="app wrap page-in" style="max-width:460px"><div class="panel narrow">
+  view.innerHTML = `<div class="auth solo page-in"><div class="panel narrow">
     <h1 class="h-sm">Choose a new password</h1>
     <form id="rsForm" class="stack-form"><input class="input" name="password" type="password" minlength="8" required placeholder="New password (8+ characters)" autocomplete="new-password">
       <div class="err" id="rsErr"></div><button class="btn primary lg" type="submit">Save and log in</button></form></div></div>`;
@@ -2255,16 +2175,14 @@ function renderReset(q) {
 }
 
 async function renderVerify(q) {
-  Scene.setMode('app');
-  view.innerHTML = `<div class="app wrap page-in" style="max-width:460px"><div class="panel narrow" id="vf"><div class="spinner" style="margin:20px auto"></div></div></div>`;
+  view.innerHTML = `<div class="auth solo page-in"><div class="panel narrow" id="vf"><div class="spinner" style="margin:20px auto"></div></div></div>`;
   try { await api('/api/verify', { method: 'POST', json: { token: q.get('t') || '' } }); await loadMe();
-    $('#vf').innerHTML = `<h1 class="h-sm">Email confirmed ✓</h1><p class="m">You’ll now get job alerts (with Pro) and can reset your password by email.</p><a class="btn primary" href="/my-jobs">Go to my jobs</a>`; }
+    $('#vf').innerHTML = `<h1 class="h-sm">Email confirmed</h1><p class="m">You’ll now get job alerts (with Pro) and can reset your password by email.</p><a class="btn primary" href="/my-jobs">Go to my jobs</a>`; }
   catch (err) { $('#vf').innerHTML = `<h1 class="h-sm">That link didn’t work</h1><p class="m">${esc(err.message)}</p>${state.me ? '<a class="btn" href="/settings">Send a new link from Settings</a>' : ''}`; }
 }
 
 /* ------------------------------------------------------------------ billing */
 async function renderBilling(q) {
-  Scene.setMode('app');
   const [, invite] = await Promise.all([loadPlans(), api('/api/referral').catch(() => null)]);
   const me = state.me, until = me.pro_until ? new Date(me.pro_until * 1000) : null;
   view.innerHTML = `<div class="app wrap page-in">
@@ -2302,7 +2220,6 @@ async function renderBilling(q) {
     try { await navigator.clipboard.writeText(f.value); } catch { f.select(); document.execCommand('copy'); }
     toast('Invite link copied');
   });
-  reveals(); tiltify();
   if (q?.has?.('invite')) $('#invite')?.scrollIntoView({ block: 'center' });
   // Back from Dodo's checkout (/billing/return sends them here), or a pass picked before signing in.
   if (q?.get?.('paid')) confirmPaid(q.get('paid'), q.has('failed'));
@@ -2354,7 +2271,7 @@ function ordersHTML(orders) {
     : o.delivered ? 'Delivered ✓ Check your inbox (and spam) for your rewritten resume.'
     : `In progress. Your rewritten resume arrives by email by ${new Date((o.created + 172800) * 1000).toLocaleDateString('en-US', { weekday: 'short', day: 'numeric', month: 'short' })}.`;
   return `<div class="panel orders"><h3>Your orders</h3>${orders.map(o => `<div class="order-row">
-    <div><b>${esc(o.plan_name)}</b> · ${money(o.amount, o.currency)}</div><p class="hint">${line(o)}</p></div>`).join('')}</div>`;
+    <div><b>${esc(o.plan_name)}</b> ${money(o.amount, o.currency)}</div><p class="hint">${line(o)}</p></div>`).join('')}</div>`;
 }
 
 /* On load: a visitor from an invite link hears who sent it (once), and an inviter hears when a friend's plan added days. */
@@ -2369,7 +2286,7 @@ async function inviteArrived() {
   const code = inviteCode();
   if (!code) return;
   try { state.invite = await api('/api/invite/' + code); } catch { return; }
-  const plans = $('.lp-plans');
+  const plans = $('.lx-passes');
   if (plans?.isConnected && !$('.invite-note', plans)) plans.insertAdjacentHTML('afterbegin', inviteNote());
   if (store.get('oo.invited', '') !== code) {
     store.set('oo.invited', code);
@@ -2449,8 +2366,8 @@ async function checkout(plan, notes) {
     if (o.mode === 'free') { closeModal(); await afterPayment(plan); route(); return; }
     if (o.mode === 'dodo') { leaving = true; location.href = o.checkout_url; return; }  // Dodo's page; back via /billing/return
     if (o.mode === 'demo') {
-      openModal(`<h2>Demo checkout</h2><p class="m">${esc(o.plan_name)} · ${money(o.amount, o.currency)}<br>No real money moves in demo mode.</p>
-        <button class="btn primary lg" id="demoPay" style="width:100%">Pretend to pay</button>`);
+      openModal(`<h2>Demo checkout</h2><p class="m">${esc(o.plan_name.replace(' · ', ', '))} for ${money(o.amount, o.currency)}. No real money moves in demo mode.</p>
+        <button class="btn primary lg" id="demoPay" style="width:100%;margin-top:22px">Pretend to pay</button>`);
       $('#demoPay').onclick = async () => {
         closeModal();
         try { await api('/api/billing/demo', { method: 'POST', json: { order_id: o.order_id } }); await afterPayment(plan); route(); }
@@ -2469,19 +2386,18 @@ async function checkout(plan, notes) {
 
 /* ------------------------------------------------------------------ settings */
 function renderSettings() {
-  Scene.setMode('app');
   if (!state.plans) { loadPlans().then(renderSettings); return; }  // the plan panel quotes the live free-match limit
   const me = state.me, yr = new Date().getFullYear();
   const years = Array.from({ length: 12 }, (_, i) => yr - 6 + i);
-  view.innerHTML = `<div class="app wrap page-in" style="max-width:760px">
-    <div class="app-head"><div><h1>Account</h1><div class="sub">${esc(me.email)} ${me.verified ? '<span class="tagx ok">✓ confirmed</span>' : me.features?.email ? '<span class="tagx bad">not confirmed</span>' : ''}</div></div></div>
+  view.innerHTML = `<div class="app wrap page-in" style="--w:800px">
+    <div class="app-head"><div><h1>Account</h1><div class="sub">${esc(me.email)} ${me.verified ? '<span class="tagx ok">Confirmed</span>' : me.features?.email ? '<span class="tagx bad">not confirmed</span>' : ''}</div></div></div>
     <div class="settings">
       <form class="panel" id="setForm"><h3>Profile</h3>
-        <div class="field"><label>Name</label><input class="input" name="name" value="${esc(me.name || '')}" maxlength="100"></div>
+        <div class="field"><label for="stName">Name</label><input class="input" id="stName" name="name" value="${esc(me.name || '')}" maxlength="100"></div>
         <div class="two">
-          <div class="field"><label>Graduation year (batch)</label><select class="input" name="grad_year"><option value="">Not set</option>${years.map(y => `<option ${me.grad_year === y ? 'selected' : ''}>${y}</option>`).join('')}</select>
+          <div class="field"><label for="stYear">Graduation year (batch)</label><select class="input" id="stYear" name="grad_year"><option value="">Not set</option>${years.map(y => `<option ${me.grad_year === y ? 'selected' : ''}>${y}</option>`).join('')}</select>
             <span class="hint">Used to show which jobs are open to your batch.</span></div>
-          <div class="field"><label>Years of work experience</label><input class="input" name="yoe" type="number" step="0.5" min="0" max="40" value="${me.yoe ?? 0}">
+          <div class="field"><label for="stYoe">Years of work experience</label><input class="input" id="stYoe" name="yoe" type="number" step="0.5" min="0" max="40" value="${me.yoe ?? 0}">
             <span class="hint">Internships don’t count. New grads: 0.</span></div>
         </div>
         <label class="switch"><input type="checkbox" name="alerts" ${me.alerts ? 'checked' : ''}><span></span>
@@ -2489,11 +2405,11 @@ function renderSettings() {
         <button class="btn primary" type="submit">Save</button>
       </form>
       <div class="panel"><h3>Your job search</h3><p class="m">${me.prefs?.titles?.length
-          ? `${esc(listWords(me.prefs.titles))} · ${esc(placeLine({ titles: me.prefs.titles, cities: me.prefs.cities || [], work: me.prefs.work?.length ? me.prefs.work : ['remote', 'hybrid', 'onsite'] }))}`
+          ? `${esc(listWords(me.prefs.titles))}. ${esc(placeLine({ titles: me.prefs.titles, cities: me.prefs.cities || [], work: me.prefs.work?.length ? me.prefs.work : ['remote', 'hybrid', 'onsite'] }))}`
           : 'You haven’t searched yet.'}</p>
         <a class="btn sm" href="/start?step=role">${me.prefs?.titles?.length ? 'Change the search' : 'Set up my search'}</a></div>
-      <div class="panel plan-panel ${me.pro ? 'is-pro' : ''}"><h3>Your plan · ${me.pro ? '<span class="pro-pill">PRO</span>' : 'Free'}</h3>
-        <p class="m">${me.pro ? `Pro until ${new Date(me.pro_until * 1000).toLocaleDateString('en-US', { day: 'numeric', month: 'long', year: 'numeric' })} · ${Math.ceil((me.pro_until - Date.now() / 1000) / 86400)} days left.` : me.pro_until ? `Your Pro ended on ${fmtDate(me.pro_until)}. You’re on the free plan.` : 'You’re on the free plan.'}</p>
+      <div class="panel plan-panel ${me.pro ? 'is-pro' : ''}"><h3>Your plan: ${me.pro ? 'Pro' : 'Free'}</h3>
+        <p class="m">${me.pro ? `Pro until ${new Date(me.pro_until * 1000).toLocaleDateString('en-US', { day: 'numeric', month: 'long', year: 'numeric' })}, ${Math.ceil((me.pro_until - Date.now() / 1000) / 86400)} days left.` : me.pro_until ? `Your Pro ended on ${fmtDate(me.pro_until)}. You’re on the free plan.` : 'You’re on the free plan.'}</p>
         <ul class="entitle">${COMPARE({ ...me.limits, free_matches: state.plans?.limits?.free_matches }).map(([f, a, b]) => {
           const yours = me.pro ? b : a, locked = !me.pro && (a === '–' || a !== b && a !== '✓');
           return `<li class="${a === '–' && !me.pro ? 'off' : ''}"><span>${esc(f)}</span><b>${esc(yours === '✓' ? 'Included' : yours === '–' ? 'Pro only' : yours)}</b>${locked ? '<i class="lock-chip">Pro: ' + esc(b === '✓' ? 'included' : b) + '</i>' : ''}</li>`; }).join('')}</ul>
@@ -2529,7 +2445,6 @@ const fmtN = n => (n || 0).toLocaleString('en-US');
 const pct = (a, b) => b ? Math.round(a / b * 1000) / 10 + '%' : '–';
 
 async function renderAdmin(days = 30) {
-  Scene.setMode('app');
   if (!state.me?.admin) { OO.go('/my-jobs'); return; }
   view.innerHTML = skeleton();
   let d, q;
@@ -2545,10 +2460,10 @@ async function renderAdmin(days = 30) {
   const when = ts => new Date(ts * 1000).toLocaleString('en-US', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
   view.innerHTML = `<div class="app wrap page-in">
-    <div class="app-head"><div><h1>Dashboard</h1><div class="sub">${fmtN(d.totals.users)} users · ${fmtN(d.totals.pro)} on Pro · ${fmtUSD(d.totals.revenue)} lifetime revenue${d.totals.revenue_inr ? ` (plus ${fmtINR(d.totals.revenue_inr)} before the US switch)` : ''}${d.totals.waitlist ? ` · ${fmtN(d.totals.waitlist)} waiting for passes` : ''}</div></div>
+    <div class="app-head"><div><h1>Dashboard</h1><div class="sub">${fmtN(d.totals.users)} users, ${fmtN(d.totals.pro)} on Pro, ${fmtUSD(d.totals.revenue)} lifetime revenue${d.totals.revenue_inr ? ` (plus ${fmtINR(d.totals.revenue_inr)} before the US switch)` : ''}${d.totals.waitlist ? ` · ${fmtN(d.totals.waitlist)} waiting for passes` : ''}</div></div>
       <div class="right"><div class="tabs" id="range">${[7, 30, 90].map(n => `<button data-d="${n}" class="${n === days ? 'on' : ''}">${n} days</button>`).join('')}</div></div></div>
 
-    <section class="panel queue"><h3>Needs you · ${q.orders.length}</h3>
+    <section class="panel queue"><h3>Needs you <i class="n">${q.orders.length}</i></h3>
       ${q.orders.length ? q.orders.map(o => `<div class="qrow">
         <div style="min-width:0"><b>${esc(o.email)}</b> · ${esc(o.plan_name)} · ${fmtINR(o.amount)} <span class="hint">${when(o.created)}</span>
           <div class="hint">${o.status === 'claimed' ? `UTR <code>${esc(o.payment_id)}</code>. Find it in your bank app before approving.${o.early ? ' Pro is already on for them; “Not received” takes those days back.' : ''}` : `Paid. Deliver by ${when(o.created + 172800)}.`}</div>
@@ -2572,7 +2487,7 @@ async function renderAdmin(days = 30) {
       ${[['Visitors', fmtN(P.visitors), `${fmtN(T.visitors)} today`],
          ['Signups', fmtN(P.signups), `${pct(P.signups, P.visitors)} of visitors`],
          ['First 50 uploaders who paid', `${F.paid} / ${F.of}`, F.of < F.target ? `${F.target - F.of} more uploads to a full read` : F.paid ? `${pct(F.paid, F.of)} paid` : '0 of 50: change the offer'],
-         ['Revenue', fmtUSD(P.revenue), `${fmtN(P.buyers)} paying · ${fmtUSD(T.revenue)} today`]]
+         ['Revenue', fmtUSD(P.revenue), `${fmtN(P.buyers)} paying, ${fmtUSD(T.revenue)} today`]]
         .map(([l, v, s]) => `<div class="tile"><span>${l}</span><b>${v}</b><small>${s}</small></div>`).join('')}
     </div>
 
@@ -2583,15 +2498,15 @@ async function renderAdmin(days = 30) {
     </div>
 
     <div class="admin-grid">
-      <section class="panel"><h3>Conversion funnel · last ${days} days</h3>
+      <section class="panel"><h3>Conversion funnel, last ${days} days</h3>
         <div class="funnel">${funnel.map(([l, v], i) => `<div class="frow"><span>${l}</span>
           <div class="ftrack"><div class="ffill" style="width:${funnel[0][1] ? Math.max(2, v / funnel[0][1] * 100) : 0}%"></div></div>
           <b>${fmtN(v)}</b><small>${i ? pct(v, funnel[i - 1][1]) : ''}</small></div>`).join('')}</div>
         <p class="hint" style="margin:12px 0 0">People, not clicks: a guest who uploads and later signs up counts once. The % on each step is conversion from the step above; the biggest drop is where to focus.</p></section>
-      <section class="panel"><h3>Channels · what each one brought</h3>
+      <section class="panel"><h3>What each channel brought</h3>
         ${table(d.funnel.channels, [['First came from', r => esc(r.name)], ...CH_COLS.map(([l, k]) => [l, r => `${fmtN(r[k])}${k !== 'visited' && r.visited ? `<small class="hint"> ${pct(r[k], r.visited)}</small>` : ''}`, 1])])}
         <p class="hint" style="margin:6px 0 0">Each person is credited to where their first visit came from: its <code>utm_source</code>, else the referring site. Tag every link you post (<code>?utm_source=reddit_f1visa</code>) or it lands in direct.</p>
-        <h3 style="margin-top:18px">SEO pages · ${fmtN(d.seo_views)} views</h3>
+        <h3 style="margin-top:18px">SEO pages, ${fmtN(d.seo_views)} views</h3>
         ${table(d.seo_pages || [], [['Page', r => `<a href="${esc(r.name)}" target="_blank" rel="noopener">${esc(r.name)}</a>`], ['Views', r => fmtN(r.n), 1]])}
         <p class="hint" style="margin:6px 0 0">People only, crawlers left out. Clicks through to the app show up above as <code>seo</code>.</p></section>
       <section class="panel"><h3>Where visitors come from</h3>
@@ -2655,22 +2570,22 @@ async function drawCoupons() {
   const link = c => `${location.origin}/?code=${encodeURIComponent(c)}&utm_source=code_${encodeURIComponent(c.toLowerCase())}`;
   const live = c => !c.expires || c.expires * 1000 > Date.now();
   el.innerHTML = `<h3>Coupon codes</h3>
-    ${coupons.length ? `<table class="tbl"><thead><tr><th>Code</th><th class="num">Off</th><th class="num">Used</th><th>Plans</th><th>Expires</th><th></th></tr></thead><tbody>
+    ${coupons.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Code</th><th class="num">Off</th><th class="num">Used</th><th>Plans</th><th>Expires</th><th></th></tr></thead><tbody>
       ${coupons.map(c => `<tr class="${live(c) ? '' : 'dead'}"><td><b>${esc(c.code)}</b>${c.note ? `<div class="hint">${esc(c.note)}</div>` : ''}</td><td class="num">${c.pct}%</td>
         <td class="num">${c.used}${c.max_uses ? ' / ' + c.max_uses : ''}</td><td>${esc(c.plans || 'all')}</td>
         <td>${c.expires ? new Date(c.expires * 1000).toLocaleDateString('en-US', { day: 'numeric', month: 'short' }) : 'never'}</td>
-        <td>${live(c) ? `<button class="btn sm ghost" data-link="${esc(link(c.code))}">Copy link</button><button class="btn sm ghost" data-end="${esc(c.code)}">End</button>` : 'ended'}</td></tr>`).join('')}</tbody></table>`
+        <td>${live(c) ? `<button class="btn sm ghost" data-link="${esc(link(c.code))}">Copy link</button><button class="btn sm ghost" data-end="${esc(c.code)}">End</button>` : 'ended'}</td></tr>`).join('')}</tbody></table></div>`
       : '<p class="hint">No codes yet. A code in a WhatsApp link (e.g. <code>?code=CU50</code>) shows the discounted price as soon as someone opens it.</p>'}
     <form class="coupon-form" id="couponForm">
-      <input class="input" name="code" required pattern="[A-Za-z0-9-]{3,24}" placeholder="CODE, e.g. CU50" aria-label="Code">
-      <input class="input" name="pct" type="number" min="1" max="100" value="50" required aria-label="Percent off" title="% off (100 = free)">
-      <input class="input" name="max_uses" type="number" min="0" value="50" aria-label="Max uses" title="Max uses (0 = unlimited)">
-      <input class="input" name="days" type="number" min="0" step="1" value="7" aria-label="Days valid" title="Days valid (0 = forever)">
-      <select class="input" name="plans" aria-label="Plans"><option value="">All plans</option>${plans.map(p => `<option>${esc(p)}</option>`).join('')}</select>
-      <input class="input" name="note" maxlength="200" placeholder="Note, e.g. CU WhatsApp launch">
-      <button class="btn primary" type="submit">Create</button>
+      <label class="field"><span>Code</span><input class="input" name="code" required pattern="[A-Za-z0-9-]{3,24}" placeholder="CU50"></label>
+      <label class="field"><span>Percent off</span><input class="input" name="pct" type="number" min="1" max="100" value="50" required></label>
+      <label class="field"><span>Most uses (0 for no limit)</span><input class="input" name="max_uses" type="number" min="0" value="50"></label>
+      <label class="field"><span>Days it works (0 for always)</span><input class="input" name="days" type="number" min="0" step="1" value="7"></label>
+      <label class="field"><span>Plans</span><select class="input" name="plans"><option value="">All plans</option>${plans.map(p => `<option>${esc(p)}</option>`).join('')}</select></label>
+      <label class="field"><span>Note to yourself</span><input class="input" name="note" maxlength="200" placeholder="CU WhatsApp launch"></label>
+      <button class="btn primary" type="submit">Create code</button>
     </form>
-    <p class="hint" style="margin:8px 0 0">% off · max uses (0 = unlimited) · days valid (0 = forever). 100% off unlocks without payment, so cap its uses.</p>`;
+    <p class="hint" style="margin:12px 0 0">A code for 100% off unlocks a pass without payment, so limit its uses.</p>`;
   $('#couponForm').onsubmit = async e => {
     e.preventDefault(); const f = Object.fromEntries(new FormData(e.target));
     try {
@@ -2784,7 +2699,7 @@ function barStart() {
 }
 function barDone() { routeBar.classList.replace('go', 'done'); barT = setTimeout(() => routeBar.classList.remove('done'), 600); }
 
-// The page being left steps back (site.css #view.leaving) and stays out of sight until the next page puts something in
+// The page being left steps back (ui.css #view.leaving) and stays out of sight until the next page puts something in
 // the view, so a page that loads before it draws never shows the old one again. Not between the landing page's parts.
 const screenOf = b => (b && (PUBLIC[b] || PRIVATE[b]) ? b : '/');
 let leaveT = 0;
@@ -2804,7 +2719,7 @@ async function route() {
   const changed = lastBase !== null && base !== lastBase;
   const away = changed && screenOf(base) !== screenOf(lastBase);
   lastBase = base;
-  if (changed) { barStart(); window.Stars?.warp(); }
+  if (changed) barStart();
   if (away) await leave();
   try { await routeTo(h); } finally { if (changed) barDone(); }
 }
@@ -2828,18 +2743,16 @@ async function routeTo(h) {
   if (path !== '/' && !path.startsWith('/#') && !OO.APP.includes(path)) return renderNotFound();
   if (!$('.lx')) await renderLanding();
   const anchor = path.startsWith('/#') ? path.slice(2) : '';
-  // on the landing page, the glide (glide.js) carries the page there and settles it, as a wheel turn would
   const smooth = matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
   const el = anchor && $('#' + CSS.escape(anchor));
-  if (el) OO.glide ? OO.glide.toEl(el) : el.scrollIntoView({ behavior: smooth });
-  else if (path === '/') OO.glide ? OO.glide.to(0) : scrollTo({ top: 0, behavior: smooth });
+  if (el) el.scrollIntoView({ behavior: smooth });
+  else if (path === '/') scrollTo({ top: 0, behavior: smooth });
 }
 addEventListener('oo:route', route);
 
 // An address that isn't a page (the server answers it with a 404): say so, and offer the ways in.
 function renderNotFound() {
   stopLandingFX(); stopLandingFX = () => {};
-  Scene.setMode('app');
   document.title = 'Page not found · Offerava';
   scrollTo(0, 0);
   const me = state.me;

@@ -62,7 +62,8 @@ either, the workflow falls back to calling the site's own `/api/cron/refresh`, w
 | Resume Fix delivery kit (retired; finishes old India orders) | `fulfil.py` |
 | Abandoned-checkout, Pro-expiring and win-back emails | `lifecycle.py` |
 | Vercel entrypoint, daily cron, 2nd refresh via GitHub Actions | `api/index.py`, `vercel.json`, `.github/workflows/refresh.yml` |
-| Frontend (no build step) + three.js scene | `static/` |
+| Frontend, no build step: the shared look (type, colour, buttons, bar, footer), the app's screens, the pages the server draws, the H-1B stamps | `static/base.css`, `ui.css`, `pages.css`, `stamp.js` |
+| Frontend: the landing page, the app, its palette and shortcuts, the LaTeX preview | `static/landing.js`, `app.js`, `ux.js`, `latex.js` |
 | CLI for personal use | `main.py` (`--cached` matches instantly from the pool) |
 
 Matching runs against the cached pool, so a user's matches come back in milliseconds.

@@ -127,10 +127,12 @@ async def _database_down(request: Request, exc: DatabaseDown):
     headers = {"Retry-After": "300", "Cache-Control": "no-store"}
     if request.url.path.startswith("/api/"):
         return JSONResponse({"detail": DB_DOWN_MSG}, status_code=503, headers=headers)
-    return HTMLResponse(f"<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'>"
-                        f"<title>Offerava</title><body style='font:16px/1.6 system-ui;background:#05060a;color:#e8e9ee;"
-                        f"max-width:34em;margin:18vh auto;padding:0 24px'><h1 style='font-weight:600'>Back shortly</h1>"
-                        f"<p>{html.escape(DB_DOWN_MSG)}</p><p><a style='color:#9cadff' href='/'>Home page</a></p>",
+    return HTMLResponse(f"<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
+                        f"<title>Offerava is back shortly</title><link rel=stylesheet href='/static/base.css'>"
+                        f"<body style='background:var(--rose)'><main class=wrap style='padding:16vh 0'>"
+                        f"<h1 class=display style='font-size:clamp(40px,7vw,96px)'>Back shortly</h1>"
+                        f"<p style='max-width:52ch;margin:24px 0 32px;font-size:18px'>{html.escape(DB_DOWN_MSG)}</p>"
+                        f"<a class='btn primary lg' href='/'>Go to the home page</a></main></html>",
                         status_code=503, headers=headers)
 mimetypes.add_type("font/woff2", ".woff2")  # the LaTeX preview's Computer Modern fonts; not in every mimetypes table
 app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
@@ -2114,8 +2116,7 @@ SUPPORT_EMAIL = os.environ.get("SUPPORT_EMAIL", "support@offerava.com")
 @app.get("/legal", response_class=HTMLResponse)
 def legal():
     page = (HERE / "static" / "legal.html").read_text(encoding="utf-8")
-    page = (page.replace("<!--BAR-->", growth.bar()).replace("<!--CLOSE-->", growth.close())
-            .replace("/*BAR_CSS*/", growth.FONTS + growth.BAR_CSS))
+    page = _versioned(page.replace("<!--HEAD-->", growth.HEAD).replace("<!--BAR-->", growth.bar()).replace("<!--CLOSE-->", growth.close()))
     return HTMLResponse(page.replace("support@offerava.com", html.escape(SUPPORT_EMAIL)), headers=SHARED_CACHE)
 
 
@@ -2477,7 +2478,7 @@ def admin_stats(days: int = 30, user=Depends(current_user)):
 @app.get("/jobs", response_class=HTMLResponse)
 def seo_index(request: Request):
     _seo_hit(request)
-    return growth.render_page(None)
+    return _versioned(growth.render_page(None))
 
 
 @app.get("/jobs/{slug}", response_class=HTMLResponse)
@@ -2485,13 +2486,13 @@ def seo_page(slug: str, request: Request):
     if slug not in growth.categories():
         raise HTTPException(404)
     _seo_hit(request)
-    return growth.render_page(slug)
+    return _versioned(growth.render_page(slug))
 
 
 @app.get("/h1b", response_class=HTMLResponse)
 def seo_h1b_index(request: Request):
     _seo_hit(request)
-    return growth.render_h1b_index()
+    return _versioned(growth.render_h1b_index())
 
 
 @app.get("/h1b/{slug}", response_class=HTMLResponse)
@@ -2499,7 +2500,7 @@ def seo_h1b_company(slug: str, request: Request):
     if slug not in growth.h1b_companies():
         raise HTTPException(404)
     _seo_hit(request)
-    return growth.render_h1b_company(slug)
+    return _versioned(growth.render_h1b_company(slug))
 
 
 @app.get("/sitemap.xml")
@@ -2551,7 +2552,7 @@ def sample(response: Response):
     text = SAMPLE_RESUME
     skills = set(extract_skills(text))
     # The last three weeks' openings for the roles this sample would search for, best fits first, one per company;
-    # a few weaker fits too, so the orbit shows a spread of distances.
+    # a few weaker fits too, so the list shows a spread of scores.
     roles = ["Software Engineer", "Full Stack Developer", "Frontend Developer", "Backend Developer", "Data Analyst"]
     since = time.strftime("%Y-%m-%d", time.gmtime(time.time() - 21 * 86400))
     # Each card on the page links to its posting, and the page says that's on the employer's own site: so not the
@@ -2576,7 +2577,7 @@ def sample(response: Response):
                     "company": j.company[:40], "domain": _domain_of(j.company, j.url), "where": metro[0] if metro else
                     ("Remote" if livesearch.workplace(j) == "remote" else j.location.split(",")[0][:24]),
                     "posted": (j.posted or "")[:10], "source": livesearch.source_label(j),
-                    "salary": j.extra.get("salary", ""), "sponsor": j.extra.get("sponsor", ""),
+                    "salary": j.extra.get("salary", ""), "sponsor": j.extra.get("sponsor", ""), "h1b": h1b.for_job(j),
                     "score": s["score"], "after": pot["score"],
                     "parts": s["parts"], "after_parts": pot["parts"], "matched": s["matched"][:6],
                     "missing": s["missing"][:4], "can_add": pot["can_add"][:4]})
@@ -2614,8 +2615,8 @@ _LOGO_DOMAIN = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,2
 
 @app.get("/api/logo")
 def logo(d: str = Query("", max_length=100)):
-    """A company's logo from the same origin, so the landing page's 3D scene can draw it into a WebGL texture (Google's
-    favicon service sends no CORS header). Unknown sites get a 16 px globe back from Google: that's a 1 px image here,
+    """A company's logo from the same origin, for anything that has to read its pixels (Google's favicon service sends no
+    CORS header). Unknown sites get a 16 px globe back from Google: that's a 1 px image here,
     and the card keeps the company's initials. The CDN keeps each answer for a month."""
     d = d.strip().lower()
     if not _LOGO_DOMAIN.fullmatch(d):
@@ -2662,6 +2663,9 @@ _INDEX = _versioned((HERE / "static" / "index.html").read_text(encoding="utf-8")
                                               growth.SITE_URL + "/")))
 
 
+# The stamps already on the landing page's passport when it opens: the employers with the most new H-1B approvals.
+_STAMPS = [{"name": c["name"], "h1b": {"fy": c["fy"], "new": c["new"]}} for c in h1b.ranked()[:4]]
+
 # The app's screens, each at its own address (static/index.html's OO.APP). The public ones are their own page for
 # search engines; the rest (behind a login, or one-off links) point them at the home page.
 APP_PATHS = {"my-jobs", "start", "companies", "drives", "reset", "verify", "login", "signup", "tracker", "builder",
@@ -2677,7 +2681,7 @@ def spa(path: str):
     # What the landing page would otherwise ask the API for before it could draw anything. Nothing here is about the
     # visitor, so the page stays the same for everyone and the CDN can serve it (a deploy clears the CDN's copy).
     cfg = public_config()
-    boot = json.dumps({"config": cfg, "plans": _plans(None)}, separators=(",", ":")).replace("<", "\\u003c")
+    boot = json.dumps({"config": cfg, "plans": _plans(None), "h1b": _STAMPS}, separators=(",", ":")).replace("<", "\\u003c")
     page = _INDEX.replace("<!--BOOT-->", f"<script>window.OO_BOOT={boot}</script>")
     if path in PUBLIC_PATHS:
         page = page.replace(f'<link rel="canonical" href="{growth.SITE_URL}/">',
