@@ -261,8 +261,7 @@
     async function search(text) {
       const mine = ++ask, d = await ctx.api('/api/companies?q=' + encodeURIComponent(text));
       if (mine !== ask || !view.isConnected) return null;
-      const t = text.toLowerCase();
-      return (d?.companies || []).sort((a, b) => (b.name.toLowerCase().startsWith(t) - a.name.toLowerCase().startsWith(t)) || ((b.h1b?.new || 0) - (a.h1b?.new || 0)));
+      return d?.companies || [];  // best match first
     }
     q.addEventListener('input', () => {
       clearTimeout(timer);
@@ -291,9 +290,9 @@
       if (!r) return;
       const c = r.find(c => c.name.toLowerCase() === text.toLowerCase()) || r[0];
       if (c) return choose(c);
-      // not one we follow: that says nothing about its record, so there's nothing to stamp
+      // no approval under that name: it may file under another one, so there's nothing to stamp
       setMrz(null);
-      said.innerHTML = `<p>We don’t follow <b>${esc(text)}</b> yet, so we can’t say either way. USCIS lists every employer in its data hub.</p>
+      said.innerHTML = `<p>USCIS has no H-1B approval for an employer called <b>${esc(text)}</b> in the last five years. It may file under another legal name, so ask the recruiter.</p>
         <a href="https://www.uscis.gov/tools/reports-and-studies/h-1b-employer-data-hub" target="_blank" rel="noopener">Look it up at USCIS</a>`;
     }
     $('#ppForm').addEventListener('submit', e => {
