@@ -427,6 +427,12 @@ _by_key: dict[str, tuple[float, Job | None]] = {}  # jobs outside the pool (live
 _lock_get = threading.Lock()
 
 
+def peek(key: str) -> Job | None:
+    """A pool job as it is in memory, without reading its full text (get() does, one query each)."""
+    pool()
+    return _index.get(key)
+
+
 def get(key: str) -> Job | None:
     pool()
     if key in _closed:

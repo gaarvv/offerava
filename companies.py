@@ -109,8 +109,9 @@ def directory(cfg: dict) -> dict[str, dict]:
     """name -> {name, careers, kind, tracked}. Tracked boards win over the static list for the same company."""
     out = {key(n): {"name": n, "careers": url, "kind": kind, "tracked": False} for n, url, kind in DIRECTORY}
     for spec in cfg.get("career_sites", []):  # Big Tech career sites we read directly (sources.CAREER_SITES)
+        parts = spec.split("|")  # "oracle|host|site|country|name|how to read it": the name isn't last
         name = {"amazon": "Amazon", "google": "Google", "microsoft": "Microsoft", "apple": "Apple", "ibm": "IBM",
-                "atlassian": "Atlassian"}.get(spec, spec.split("|")[-1])
+                "atlassian": "Atlassian"}.get(spec, parts[4] if parts[0] == "oracle" and len(parts) > 4 else parts[-1])
         prev = out.get(key(name), {})
         out[key(name)] = {"name": name, "careers": prev.get("careers", ""), "kind": prev.get("kind", "Tracked live"), "tracked": True}
     for field, kind in KIND_BY_BOARD.items():
