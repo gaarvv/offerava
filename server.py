@@ -1746,7 +1746,8 @@ def _found(j, copies: int) -> dict:
             "domain": _domain_of(j.company, j.url), "url": j.url, "posted": (j.posted or "")[:10],
             "where": metro[0] if metro else "Remote" if remote else (j.location or "").split(",")[0][:28],
             "places": copies, "remote": remote, "salary": j.extra.get("salary", ""), "sponsor": j.extra.get("sponsor", ""),
-            "min_years": j.extra.get("min_years"), "skills": j.extra.get("skills", [])[:8], "h1b": h1b.record(j.company)}
+            "min_years": j.extra.get("min_years"), "level": j.extra.get("level", ""), "skills": j.extra.get("skills", [])[:8],
+            "h1b": h1b.record(j.company)}
 
 
 # ----------------------------------------------------------------------------- per-job tools
