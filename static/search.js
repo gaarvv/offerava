@@ -16,7 +16,7 @@ const mac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
 const get = url => fetch(url, { credentials: 'same-origin' }).then(r => (r.ok ? r.json() : null)).catch(() => null);
 const ago = d => { const n = Math.round((Date.now() - new Date(d)) / 864e5); return !d ? '' : n < 1 ? 'today' : n === 1 ? 'yesterday' : n < 45 ? `${n} days ago` : `${Math.round(n / 30)} months ago`; };
-const years = y => (y == null ? 'Not stated' : y === 0 ? 'New grads welcome' : `${y}+ years`);
+const years = j => j.min_years > 0 ? `${j.min_years}+ years` : j.level === 'intern' ? 'Internship' : j.level === 'fresher' || j.min_years === 0 ? 'New grads welcome' : 'Not stated';
 const VISA = { yes: 'Says it sponsors', no: 'Says it won’t sponsor', citizen: 'Citizens or green card holders only' };
 const tone = s => (s >= 70 ? 'hi' : s >= 50 ? 'mid' : 'lo');
 const logo = (name, domain) => window.OO_logoHTML ? window.OO_logoHTML(name, false, domain) : '';
@@ -105,7 +105,7 @@ function openSearch(text = '') {
     const s = scores.get(j.key);
     return `<li class="sx-job"><button type="button" class="sx-row" aria-expanded="false" data-k="${esc(j.key)}">
       ${logo(j.company, j.domain)}<span class="sx-what"><b>${esc(j.title)}</b><span>${esc(j.company)}${j.where ? `, ${esc(j.where)}` : ''}${j.places > 1 ? ` and ${many(j.places - 1, 'more place')}` : ''}</span></span>
-      <span class="sx-side">${j.sponsor === 'no' || j.sponsor === 'citizen' ? '<span class="sx-no">Won’t sponsor</span>' : j.min_years === 0 ? 'New grads welcome' : j.salary ? esc(j.salary) : ''}<small>${esc(ago(j.posted))}</small></span>
+      <span class="sx-side">${j.sponsor === 'no' || j.sponsor === 'citizen' ? '<span class="sx-no">Won’t sponsor</span>' : years(j) === 'New grads welcome' ? 'New grads welcome' : j.salary ? esc(j.salary) : ''}<small>${esc(ago(j.posted))}</small></span>
       ${s != null ? `<span class="sx-score tone-${tone(s)}" title="Your score out of 100">${s}</span>` : ''}${CHEV}</button><div class="sx-slip" hidden></div></li>`;
   };
   const coLine = c => c.jobs ? `${many(c.jobs, 'job')} open` : c.city ? `${c.city}, ${c.state}` : 'No openings right now';
@@ -182,7 +182,7 @@ function openSearch(text = '') {
     remember();
     row.setAttribute('aria-expanded', 'true'); box.hidden = false;
     const s = scores.get(j.key), site = /^https?:\/\//.test(j.url || '') ? j.url : '';
-    const facts = [['Where', j.where], ['Posted', ago(j.posted)], ['Experience', years(j.min_years)], ['Pay', j.salary || 'Not stated'], ['Visa', VISA[j.sponsor] || 'Doesn’t say']];
+    const facts = [['Where', j.where], ['Posted', ago(j.posted)], ['Experience', years(j)], ['Pay', j.salary || 'Not stated'], ['Visa', VISA[j.sponsor] || 'Doesn’t say']];
     box.innerHTML = `<dl>${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v || 'Not stated')}</dd></div>`).join('')}</dl>
       <div class="sx-paper"><div><p class="sx-quote" hidden></p>${j.skills?.length ? `<p class="sx-skills">Asks for ${j.skills.map(x => `<button type="button" data-look="${esc(x)}">${esc(x)}</button>`).join('')}</p>` : ''}
         <div class="sx-acts">${site ? `<a class="btn primary" href="${esc(site)}" target="_blank" rel="noopener">Apply on ${esc(j.company)}’s site</a>` : ''}

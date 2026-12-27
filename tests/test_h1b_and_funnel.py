@@ -169,6 +169,8 @@ def test_find_reads_places_and_skills_pages_and_narrows():
     more = _find(jobs, "data new york", offset=20)["jobs"]
     assert len(more) == 10 and not {j["key"] for j in more} & {j["key"] for j in r["jobs"]}
     assert [j["company"] for j in _find(jobs, "data engineer", newgrad=True)["jobs"]] == ["Austin Labs"]
+    # a new grad role that names no number of years still says who it's for: the page words it from the level
+    assert all(j["min_years"] == 0 or j["level"] in ("intern", "fresher") for j in _find(jobs, "data engineer", newgrad=True)["jobs"])
     assert {j["company"] for j in _find(jobs, "data engineer", record=True)["jobs"]} == {"Stripe"}
     # typed as the title of one posting and the place of another: the title comes first
     assert _find([_job("Data Engineer", location="Austin, TX"), _job("Austin Programme Lead")], "austin")["jobs"][0]["title"] == "Austin Programme Lead"
