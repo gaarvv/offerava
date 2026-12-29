@@ -20,7 +20,7 @@ os.environ.update(DB_PATH=os.path.join(tempfile.mkdtemp(prefix="oo-limits-"), "a
 for _k in ("AI_RESUMES_PER_DAY", "AI_RESUME_CEILING_USD", "AI_DAILY_BUDGET_USD", "AI_MONTHLY_BUDGET_USD",
            "AI_RESUMES_PER_PASS", "ANTHROPIC_RESUME_EFFORT", "ANTHROPIC_MODEL"):
     os.environ.pop(_k, None)
-os.environ["ANTHROPIC_RESUME_MODEL"] = "claude-opus-5-5"  # the dearest writer in use, so the limits are tested at their tightest
+os.environ["ANTHROPIC_RESUME_MODEL"] = "claude-sonnet-5-6"
 if os.environ.get("TEST_DB") == "mongo":
     import mongomock  # noqa: E402
     import db  # noqa: E402
@@ -73,7 +73,7 @@ class FakeClaude:
 
 CLAUDE = FakeClaude()
 resumeai._anthropic = lambda: CLAUDE
-ONE_CALL = (2000 * 4 + 6000 * 5 + 4000 * 20) / 1e6  # what a writer call costs with those numbers
+ONE_CALL = (2000 * 2 + 6000 * 2.5 + 4000 * 10) / 1e6  # what a writer call costs with those numbers
 
 
 def fresh():
@@ -198,10 +198,38 @@ def test_an_upload_from_before_the_pass_is_read_by_the_ai_once():
 
 
 # ----------------------------------------------------------------------------- resumes in a pass
-def test_a_pass_holds_fewer_dollars_than_it_sells_for():
+def test_a_pass_makes_money_even_used_to_its_limit():
     for k, p in payments.PLANS.items():
         if "resumes" in p:
-            assert p["resumes"] * aimeter.RESUME_CEILING < p["amount"] / 100, k
+            most_ai = (p["resumes"] + 2 * payments.REFERRAL_RESUMES) * aimeter.RESUME_CEILING  # an invited buyer, to the limit
+            assert most_ai < 0.8 * (p["amount"] - payments.fees(p["amount"])) / 100, (k, most_ai)
+
+
+def test_no_account_can_ever_cost_more_than_its_passes_paid_for():
+    """A pass's days times the daily cap is far more than its price, so failing on purpose every day must stop too."""
+    fresh()
+    c = person(upload=False)
+    ready(c)
+    pay, _ = _buy(c.uid, "sprint")
+    CLAUDE.fail = RuntimeError("a bad answer, which is billed")
+    real = aimeter.day
+    try:
+        for d in range(1, 15):
+            aimeter.day = lambda d=d: f"2099-01-{d:02d}"
+            for _ in range(13):
+                start(c)
+    finally:
+        aimeter.day = real
+    cap = 15 * aimeter.RESUME_CEILING
+    spent = aimeter.total(f"account:{c.uid}")[0]
+    assert cap - 0.25 < spent <= cap, spent
+    CLAUDE.fail = None
+    r = start(c)
+    assert r.status_code == 503 and "all the AI work" in r.json()["detail"], r.text
+    _buy(c.uid, "month")
+    assert start(c).status_code == 200                                     # another pass pays for more
+    payments.refund(pay)
+    assert abs(aimeter.allowance(c.uid) - 25 * aimeter.RESUME_CEILING) < 1e-9
 
 
 def _buy(uid, plan):
@@ -314,7 +342,7 @@ def test_an_error_from_claude_costs_nothing_and_a_timeout_stays_counted():
     assert abs(aimeter.total(aimeter.site_keys()[0])[0]) < 1e-9
     CLAUDE.fail = anthropic.APITimeoutError(request=req)
     start(c)
-    assert aimeter.total(aimeter.site_keys()[0])[0] > 0.3
+    assert aimeter.total(aimeter.site_keys()[0])[0] > 0.15
 
 
 def test_an_ordinary_resume_gets_every_pass_and_its_page_fit():
@@ -364,7 +392,7 @@ def test_the_site_budget_pauses_everyone_and_tells_the_admin_once():
     a, b = person(14), person(14)
     sent.clear()
     try:
-        aimeter._add(day, 0.79 * aimeter.DAILY_BUDGET)
+        aimeter._add(day, 0.795 * aimeter.DAILY_BUDGET)
         start(a)
         start(a, 1)
         assert len(sent) == 1 and sent[0][0] == "boss@offerava.test" and "today" in sent[0][1], sent

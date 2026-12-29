@@ -35,8 +35,8 @@ from db import conn, track
 
 # US passes, in cents. One-time payments: nothing renews. Orders keep the amount they were made at, so changing a price
 # here never touches an order already started (change the Dodo product's price to match).
-# "resumes": the AI resumes in the pass. Keep resumes x AI_RESUME_CEILING_USD (aimeter.py, $0.75) under the price, so that
-# even a pass used to the last resume, each at its ceiling, costs less than it sold for.
+# "resumes": the AI resumes in the pass. Keep resumes x AI_RESUME_CEILING_USD (aimeter.py, $0.40) under what's left of the
+# price after fees(), so that even a pass used to its limit makes money. tests/test_ai_limits.py checks it.
 PLANS = {
     "sprint": {"name": "Sprint · 2 weeks",  "amount": 1200, "days": 14, "currency": "USD", "resumes": 15},
     "month":  {"name": "Month · 30 days",   "amount": 1900, "days": 30, "currency": "USD", "resumes": 25},
@@ -61,6 +61,17 @@ SERVICE_PLANS = {k for k, v in PLANS.items() if v.get("service")}
 RESUME_FIX_MAX_OPEN = int(os.environ.get("RESUME_FIX_MAX_OPEN", "10"))
 ON_VERCEL = bool(os.environ.get("VERCEL"))
 DEMO = os.environ.get("DEMO_PAYMENTS") == "1" and not ON_VERCEL
+
+
+def fees(amount: int, refunded: bool = False) -> float:
+    """About what Dodo keeps of a sale, in cents, at its dearest usual rate: 4% + 40c, and 1.5% more for a card from
+    outside the US. A refund costs $1 and the fee isn't returned. (dodopayments.com/pricing, checked 2026-12-29.)"""
+    return (amount * 0.055 + 40 + (100 if refunded else 0)) if amount else 0.0
+
+
+def _had_pass(db, user_id: int, now: float) -> bool:
+    r = db.execute("SELECT pro_until FROM users WHERE id=?", (user_id,)).fetchone()
+    return bool(r) and (r["pro_until"] or 0) > now
 
 
 def resumes_in(plan: str) -> int:
@@ -192,6 +203,7 @@ def refund(payment_id: str) -> bool:
         if row:
             secs, now = PLANS[row["plan"]]["days"] * 86400, time.time()
             n = resumes_in(row["plan"])
+            aimeter.grant(row["user_id"], -n)
             db.execute("UPDATE users SET pro_until=CASE WHEN pro_until - ? > ? THEN pro_until - ? ELSE ? END, "
                        "ai_credits=CASE WHEN COALESCE(ai_credits, 0) > ? THEN ai_credits - ? ELSE 0 END WHERE id=?",
                        (secs, now, secs, now, n, n, row["user_id"]))
@@ -271,6 +283,7 @@ def _grant(order_id: str, payment_id: str) -> bool:
         now, days = time.time(), PLANS[row["plan"]]["days"]
         add = days * 86400 - row["early"]  # the early start on a UPI claim is part of the plan, not extra
         n = resumes_in(row["plan"])
+        aimeter.grant(row["user_id"], n, _had_pass(db, row["user_id"], now))
         until = db.execute(f"UPDATE users SET pro_until=(CASE WHEN pro_until > ? THEN pro_until ELSE ? END) + ?, {_ADD_RESUMES} "
                            "WHERE id=? RETURNING pro_until",
                            (now, now, add, now, n, n, row["user_id"])).fetchone()["pro_until"]
@@ -307,11 +320,15 @@ def _referral(db, buyer: int, now: float) -> dict | None:
                   (buyer,)).fetchone()[0] != 1:
         return None
     secs = REFERRAL_DAYS * 86400
+    aimeter.grant(buyer, REFERRAL_RESUMES)
+    inviter_had = _had_pass(db, r["referred_by"], now)
     db.execute("UPDATE users SET pro_until=pro_until + ?, ai_credits=ai_credits + ? WHERE id=?",
                (secs, REFERRAL_RESUMES, buyer))  # the grant just put it past now
     rewarded = db.execute("UPDATE users SET pro_until=(CASE WHEN pro_until > ? THEN pro_until ELSE ? END) + ?, "
                           f"{_ADD_RESUMES}, ref_paid=COALESCE(ref_paid, 0) + 1 WHERE id=? AND COALESCE(ref_paid, 0) < ? RETURNING id",
                           (now, now, secs, now, REFERRAL_RESUMES, REFERRAL_RESUMES, r["referred_by"], REFERRAL_MAX)).fetchone()
+    if rewarded:
+        aimeter.grant(r["referred_by"], REFERRAL_RESUMES, inviter_had)
     return {"inviter": r["referred_by"], "rewarded": bool(rewarded)}
 
 
@@ -497,6 +514,7 @@ def grant_manual(user_id: int, days: int, note: str = "", resumes: int | None = 
     resumes = min(days, 50) if resumes is None else resumes
     db = conn()
     now = time.time()
+    aimeter.grant(user_id, resumes, _had_pass(db, user_id, now))
     until = db.execute(f"UPDATE users SET pro_until=(CASE WHEN pro_until > ? THEN pro_until ELSE ? END) + ?, {_ADD_RESUMES} "
                        "WHERE id=? RETURNING pro_until",
                        (now, now, days * 86400, now, resumes, resumes, user_id)).fetchone()["pro_until"]

@@ -2517,6 +2517,12 @@ def admin_stats(days: int = 30, user=Depends(current_user)):
             f"SELECT {col} AS name, COUNT(DISTINCT visitor) AS visitors FROM events "
             f"WHERE kind='pageview' AND ts>=? AND {col}!='' GROUP BY {col} ORDER BY visitors DESC LIMIT 8", (since,))]
 
+    ai_cost = aimeter.report(since)
+    sales = [dict(r) for r in db.execute(f"SELECT amount, status FROM payments WHERE status IN ('paid','refunded') AND {usd} "
+                                         "AND amount>0 AND gateway='dodo' AND created>=?", (since,))]
+    ai_cost["fees"] = sum(payments.fees(s["amount"], s["status"] == "refunded") for s in sales) / 100
+    ai_cost["kept"] = sum(s["amount"] for s in sales if s["status"] == "paid") / 100 - ai_cost["fees"] - ai_cost["spent"]
+
     return {
         "today": window(1), "week": window(7), "period": window(days), "days": days, "series": series,
         "referrers": top("ref"), "pages": top("path"),
@@ -2531,7 +2537,7 @@ def admin_stats(days: int = 30, user=Depends(current_user)):
                    "revenue_inr": count(f"SELECT SUM(amount) FROM payments WHERE status='paid' AND NOT {usd}"),
                    "waitlist": count("SELECT COUNT(DISTINCT user_id) FROM events WHERE kind='pass_notify'")},
         "first_uploaders": _first_uploaders_paid(),
-        "funnel": _funnel(since), "ai": aimeter.report(since),
+        "funnel": _funnel(since), "ai": ai_cost,
         "seo_pages": [dict(r) for r in db.execute(
             "SELECT path AS name, COUNT(*) AS n FROM events WHERE kind='seo_view' AND ts>=? "
             "GROUP BY path ORDER BY n DESC LIMIT 12", (since,))],

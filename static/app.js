@@ -2543,7 +2543,7 @@ function renderSettings() {
 
 /* ------------------------------------------------------------------ admin dashboard */
 const fmtINR = paise => '₹' + Math.round(paise / 100).toLocaleString('en-US');
-const usd = n => '$' + n.toFixed(2);  // dollars, for what the AI costs
+const usd = n => (n < 0 ? '−$' : '$') + Math.abs(n).toFixed(2);  // dollars, for what the AI costs
 const fmtUSD = cents => '$' + Math.round(cents / 100).toLocaleString('en-US');
 const fmtN = n => (n || 0).toLocaleString('en-US');
 const pct = (a, b) => b ? Math.round(a / b * 1000) / 10 + '%' : '–';
@@ -2615,7 +2615,10 @@ async function renderAdmin(days = 30) {
         <h3 style="margin-top:18px">SEO pages · ${fmtN(d.seo_views)} views</h3>
         ${table(d.seo_pages || [], [['Page', r => `<a href="${esc(r.name)}" target="_blank" rel="noopener">${esc(r.name)}</a>`], ['Views', r => fmtN(r.n), 1]])}
         <p class="hint" style="margin:6px 0 0">People only, crawlers left out. Clicks through to the app show up above as <code>seo</code>.</p></section>
-      <section class="panel"><h3>AI spend</h3>
+      <section class="panel"><h3>Profit and AI spend</h3>
+        ${table([[`Sales, last ${days} days`, usd(d.ai.kept + d.ai.fees + d.ai.spent)], ['Dodo’s fees, about', usd(-d.ai.fees)], ['AI', usd(-d.ai.spent)],
+          ['Left after both', `<b>${usd(d.ai.kept)}</b>`]], [['', r => r[0]], ['', r => r[1], 1]])}
+        <h3 style="margin-top:18px">AI spend</h3>
         ${table([['Today', `${usd(d.ai.today)} of ${usd(d.ai.daily_budget)}`], ['This month', `${usd(d.ai.month)} of ${usd(d.ai.monthly_budget)}`],
           [`AI resumes, last ${days} days`, fmtN(d.ai.resumes)], ['Average cost of one', d.ai.resumes ? usd(d.ai.per_resume) : '–'], ['Dearest one', d.ai.resumes ? usd(d.ai.dearest) : '–']],
           [['', r => r[0]], ['', r => r[1], 1]])}

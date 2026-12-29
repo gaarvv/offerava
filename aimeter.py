@@ -1,13 +1,15 @@
 """What the AI costs, who it's for, and when it stops. Every paid model call in the app goes through call() here.
 
-Four limits, from the one a person sees to the one nobody should ever reach:
+The limits, from the one a person sees to the one nobody should ever reach:
 
     resumes in the pass   users.ai_credits: each pass comes with a number of AI resumes (payments.PLANS), one is taken
                           when a resume starts and given back if its first draft fails
     resumes a day         AI_RESUMES_PER_DAY, so one account can't use a whole pass (then ask for a refund) in an hour
     dollars per resume    AI_RESUME_CEILING_USD: a resume that runs long stops being polished instead of costing more.
                           Pass size x this ceiling is less than the pass's price, so a pass costs less than it made
-    dollars per account   a day's resumes at that ceiling, failed attempts and uploads included
+    dollars per account   a day's resumes at that ceiling, failed attempts and uploads included; and over its whole life,
+                          the resumes it was ever given (bought, invited, gifted) at that ceiling. This one is what
+                          keeps every sale profitable: nobody can use more AI than their passes paid for
     dollars for the site  AI_DAILY_BUDGET_USD and AI_MONTHLY_BUDGET_USD: past either, the AI pauses for everyone
 
 A call nobody is paying for is refused: call() raises unless the code around it said whose it is with on_behalf().
@@ -28,7 +30,7 @@ from db import conn
 from sources import log
 
 PER_DAY = int(os.environ.get("AI_RESUMES_PER_DAY", "5"))
-RESUME_CEILING = float(os.environ.get("AI_RESUME_CEILING_USD", "0.75"))
+RESUME_CEILING = float(os.environ.get("AI_RESUME_CEILING_USD", "0.40"))  # Sonnet 5.6 measured at $0.16-0.22
 USER_DAILY = PER_DAY * RESUME_CEILING  # everything one account can spend in a day, failed attempts and uploads included
 DAILY_BUDGET = float(os.environ.get("AI_DAILY_BUDGET_USD", "15"))
 MONTHLY_BUDGET = float(os.environ.get("AI_MONTHLY_BUDGET_USD", "150"))
@@ -199,7 +201,7 @@ def call(model: str, prompt_tokens: int, max_out: int, unbilled: tuple = ()):
 
 def _hold(user_id: int, resume: str, usd: float) -> list[str]:
     d, m = site_keys()
-    limits = [(f"user:{user_id}:{d[4:]}", USER_DAILY), (d, DAILY_BUDGET), (m, MONTHLY_BUDGET)]
+    limits = [(f"account:{user_id}", allowance(user_id)), (f"user:{user_id}:{d[4:]}", USER_DAILY), (d, DAILY_BUDGET), (m, MONTHLY_BUDGET)]
     if resume:
         limits.insert(0, (f"resume:{resume}", RESUME_CEILING))
     done = []
@@ -212,6 +214,10 @@ def _hold(user_id: int, resume: str, usd: float) -> list[str]:
             _add(x, -usd, -1)
         if k.startswith("resume:"):
             raise Spent("This resume has reached its limit of AI work.")
+        if k.startswith("account:"):
+            log(f"ai meter: account {user_id} has used all the AI its passes paid for (${limit:.2f})")
+            raise AIBusy("Your pass has used all the AI work it comes with. Email us if you still have AI resumes left, "
+                         "and we’ll sort it out.", retry_in=86400, daily=True)
         if k.startswith("user:"):
             raise AIBusy("Your account has used all its AI work for today. It’s back after midnight Eastern time.",
                          retry_in=_to_midnight(), daily=True)
@@ -242,6 +248,21 @@ def _tell(key: str, pct: int, spent: float, limit: float) -> None:
 def credits(user_id: int) -> int:
     r = conn().execute("SELECT ai_credits FROM users WHERE id=?", (user_id,)).fetchone()
     return 0 if not r else LEGACY_CREDITS if r["ai_credits"] is None else r["ai_credits"]
+
+
+def grant(user_id: int, n: int, legacy: bool = False) -> None:
+    """Count n AI resumes toward all the account was ever given (negative for a refund). `legacy`: it has a running pass
+    from before passes had a number."""
+    key = f"allow:{user_id}"
+    if legacy and not conn().execute("SELECT 1 FROM ai_spend WHERE k=?", (key,)).fetchone():
+        n += LEGACY_CREDITS
+    _add(key, calls=n)
+
+
+def allowance(user_id: int) -> float:
+    """The most this account may ever cost, in dollars."""
+    r = conn().execute("SELECT calls FROM ai_spend WHERE k=?", (f"allow:{user_id}",)).fetchone()
+    return max(0, r["calls"] if r else LEGACY_CREDITS) * RESUME_CEILING
 
 
 def _slots(user_id: int) -> str:
@@ -288,6 +309,7 @@ def report(since: float) -> dict:
     for uid, usd in sorted(by.items(), key=lambda x: -x[1])[:5]:
         u = db.execute("SELECT email FROM users WHERE id=?", (uid,)).fetchone()
         top.append({"email": u["email"] if u else f"#{uid}", "usd": round(usd, 4)})
-    return {"today": total(d)[0], "month": total(m)[0], "daily_budget": DAILY_BUDGET, "monthly_budget": MONTHLY_BUDGET,
+    spent = sum(r["usd"] for r in db.execute("SELECT usd FROM ai_spend WHERE k LIKE 'day:%' AND updated>=?", (since,)))
+    return {"spent": spent, "today": total(d)[0], "month": total(m)[0], "daily_budget": DAILY_BUDGET, "monthly_budget": MONTHLY_BUDGET,
             "resumes": len(rows), "per_resume": sum(r["usd"] for r in rows) / len(rows) if rows else 0.0,
             "dearest": max((r["usd"] for r in rows), default=0.0), "ceiling": RESUME_CEILING, "top": top}
