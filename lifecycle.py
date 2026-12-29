@@ -84,8 +84,8 @@ def send_due() -> dict:
             continue
         day = _day(r["pro_until"])
         if emailer.send(r["email"], f"Your Offerava Pro ends on {day}",
-                        f"<p>Hi {_first(r['name'])}, your Pro ends on <b>{day}</b>. After that, job alerts stop and "
-                        "tailoring goes back to the free limit.</p>"
+                        f"<p>Hi {_first(r['name'])}, your Pro ends on <b>{day}</b>. After that, job alerts and AI "
+                        "resumes stop. The ones you have stay in your account.</p>"
                         f"<p>Still applying? A Season pass (3 months) is {_price('season')}, and a 2-week Sprint "
                         f"is {_price('sprint')}. Buying now adds to the days you have left.</p>"
                         + emailer.button(f"{SITE_URL}/billing?utm_source=email_expiring", "Extend Pro")):

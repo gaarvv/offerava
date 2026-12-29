@@ -18,6 +18,7 @@ os.environ.update(GEMINI_API_KEY="test", AI_PROVIDER="gemini", DISABLE_SCHEDULER
 from google.genai import errors  # noqa: E402
 from pydantic import BaseModel  # noqa: E402
 
+import aimeter  # noqa: E402
 import resumeai  # noqa: E402
 
 
@@ -53,7 +54,8 @@ def _run(answers, write=True):
     resumeai.time.sleep = slept.append
     try:
         try:
-            return resumeai._ask_gemini("system", ["text"], Out, write=write), fake.calls, slept
+            with aimeter.on_behalf(1):
+                return resumeai._ask_gemini("system", ["text"], Out, write=write), fake.calls, slept
         except resumeai.AIBusy as e:
             return e, fake.calls, slept
     finally:
@@ -101,10 +103,11 @@ def test_a_retired_model_is_skipped_and_other_errors_are_not_hidden():
 
 def test_the_server_says_it_was_busy_and_that_nothing_was_counted():
     """Through the API: the first draft can't start, so the person gets 503 with the reason, a Retry-After, and
-    today's allowance untouched."""
+    their pass still has the resume."""
     import time
     from fastapi.testclient import TestClient
     import livesearch
+    import payments
     import server
     from sources import Job
     busy = resumeai.AIBusy("The AI writer is busy right now. Try again in a minute.", retry_in=40)
@@ -117,6 +120,7 @@ def test_the_server_says_it_was_busy_and_that_nothing_was_counted():
     try:
         c = TestClient(server.app)
         assert c.post("/api/signup", json={"email": "ana@uni.test", "password": "correct-horse-1", "name": "Ana Ruiz"}).status_code == 200
+        payments.grant_manual(server.conn().execute("SELECT id FROM users").fetchone()["id"], 14)
         cv = ("Ana Ruiz\nana@uni.test | (555) 010-0199\n\nEXPERIENCE\nSoftware Intern, Ledgerline. 2025\n"
               "- Built a React dashboard used by 40 agents\n\nSKILLS\nPython, React, TypeScript, PostgreSQL\n")
         assert c.post("/api/profile/resume", files={"file": ("ana.txt", cv.encode(), "text/plain")}).status_code == 200
@@ -128,7 +132,7 @@ def test_the_server_says_it_was_busy_and_that_nothing_was_counted():
         assert "busy right now" in r.json()["detail"] and "wasn’t counted" in r.json()["detail"], r.json()
         assert r.headers.get("retry-after") == "40", dict(r.headers)
         after = c.get("/api/ai-resumes").json()["usage"]
-        assert after["left"] == before["left"] and after["left"] > 0, (before, after)
+        assert after == before and after["left"] == 5 and after["credits"] == 14, (before, after)
     finally:
         resumeai._ask_gemini, livesearch.search = real_ask, real_search
 

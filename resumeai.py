@@ -11,8 +11,10 @@
     quick_tailor(...)      the no-API version: reorders and re-headlines the resume for the job, invents nothing
 
 On Claude, the resume model is ANTHROPIC_RESUME_MODEL (default Claude Opus 5.5) and reading an upload uses
-ANTHROPIC_MODEL (default Claude Haiku 5.5): it runs for every visitor who uploads, signed in or not. On Gemini (the
-free tier, while the flow is being tested), both use GEMINI_MODEL, then GEMINI_FALLBACK_MODELS when it's busy.
+ANTHROPIC_MODEL (default Claude Haiku 5.5). On Gemini, both use GEMINI_MODEL, then GEMINI_FALLBACK_MODELS when it's busy.
+
+Both are for accounts with a pass: every call goes through aimeter.call(), which refuses one made for nobody and stops at
+the limits. Everyone else's uploads are read by the rules here, which is what the free search and scores run on.
 """
 import collections
 import functools
@@ -23,7 +25,9 @@ import time
 
 from pydantic import BaseModel
 
+import aimeter
 import livesearch
+from aimeter import AIBusy  # noqa: F401  (the server catches it as resumeai.AIBusy)
 from skills import LOW_SIGNAL, extract_skills
 from sources import log
 
@@ -89,8 +93,25 @@ def _inline_refs(schema: dict) -> dict:
     return walk(schema)
 
 
+PDF_PAGES = 8  # a longer file isn't sent as it is, only its text: every page is billed as text and as a picture
+
+
+def _prompt_tokens(system: str, blocks: list) -> int:
+    return aimeter.tokens(system, *(b for b in blocks if isinstance(b, str))) + sum(
+        5000 * PDF_PAGES for b in blocks if isinstance(b, tuple))
+
+
+def _short_pdf(pdf: bytes) -> bool:
+    try:
+        import io
+        from pypdf import PdfReader
+        return len(PdfReader(io.BytesIO(pdf)).pages) <= PDF_PAGES
+    except Exception:  # noqa: BLE001 - can't count its pages: the text we did get from it will do
+        return False
+
+
 def _ask(kind: str, system: str, blocks: list, schema: type[BaseModel]) -> BaseModel:
-    """One structured call to whichever AI is set up. kind: "read" (cheap, every upload) or "write" (the resume).
+    """One structured call to whichever AI is set up. kind: "read" (cheap, an upload) or "write" (the resume).
     blocks: text, or ("pdf", bytes) for the uploaded file itself; the first block is the part every pass of one
     resume shares, so Claude caches it. Raises RuntimeError with a message fit for the person."""
     if provider() == "gemini":
@@ -106,24 +127,19 @@ def _ask(kind: str, system: str, blocks: list, schema: type[BaseModel]) -> BaseM
             content.append({"type": "text", "text": b})
         if i == 0 and kind == "write":
             content[-1]["cache_control"] = {"type": "ephemeral"}  # the same for every pass of one resume
-    r = _anthropic().beta.messages.parse(
-        model=model, max_tokens=16000, output_config={"effort": "low" if kind == "read" else WRITE_EFFORT},
-        system=[{"type": "text", "text": system}], messages=[{"role": "user", "content": content}],
-        output_format=schema, **_fallback(model))
+    client = _anthropic()
+    import anthropic
+    with aimeter.call(model, _prompt_tokens(system, blocks), 16000, unbilled=(anthropic.APIStatusError,)) as spend:
+        r = client.beta.messages.parse(
+            model=model, max_tokens=16000, output_config={"effort": "low" if kind == "read" else WRITE_EFFORT},
+            system=[{"type": "text", "text": system}], messages=[{"role": "user", "content": content}],
+            output_format=schema, **_fallback(model))
+        spend.claude(r)
     if r.stop_reason == "refusal" or r.parsed_output is None:
         raise RuntimeError("The AI writer declined this one.")
     if r.stop_reason == "max_tokens":
         raise RuntimeError("The AI writer ran out of room. Try again.")
     return r.parsed_output
-
-
-class AIBusy(RuntimeError):
-    """The AI couldn't take the request: busy for a moment, or out of today's allowance (daily). The message is for
-    the person; retry_in is seconds until trying again makes sense."""
-
-    def __init__(self, message: str, retry_in: int = 60, daily: bool = False):
-        super().__init__(message)
-        self.retry_in, self.daily = retry_in, daily
 
 
 def _quota_hint(e) -> tuple[float, bool]:
@@ -178,8 +194,11 @@ def _ask_gemini(system: str, blocks: list, schema: type[BaseModel], write: bool 
             if model in out or model in gone or time.time() - t0 > 150:  # Vercel stops a request at 300 s
                 continue
             try:
-                r = _gemini().models.generate_content(model=model, contents=[types.Content(role="user", parts=parts)],
-                                                      config=config)
+                with aimeter.call(model, _prompt_tokens(system, blocks), config.max_output_tokens,
+                                  unbilled=(errors.APIError,)) as spend:
+                    r = _gemini().models.generate_content(model=model, contents=[types.Content(role="user", parts=parts)],
+                                                          config=config)
+                    spend.gemini(r)
                 break
             except (errors.APIError, httpx.TimeoutException, httpx.TransportError) as e:
                 code = getattr(e, "code", 0)
@@ -1232,7 +1251,7 @@ def understand(text: str, pdf: bytes | None = None, ai: bool = True) -> dict:
     ai=False is the instant rule-based reading alone."""
     if ai and ai_enabled():
         try:
-            if pdf:  # the file itself: the AI reads the layout, not the broken text PDF extraction gives
+            if pdf and _short_pdf(pdf):  # the file itself: the AI reads the layout, not the broken text PDF extraction gives
                 blocks = [("pdf", pdf), "Read the attached resume. Its text as extracted from the PDF follows for "
                           "reference; it can have glued or split words, so where they differ, trust the PDF. One "
                           "exception: links. Where the page shows only a label (\"LinkedIn\", \"GitHub\", \"Live\"), the "

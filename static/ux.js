@@ -37,7 +37,7 @@ const PAGES = [
   ['/builder', 'Resume builder', 'Build and edit your resume, typeset on one page.'],
   ['/resumes', 'AI resumes', 'The resumes written for the jobs you picked.'],
   ['/tracker', 'Application tracker', 'Every application, from saved to applied, interview and offer.'],
-  ['/#pricing', 'Pricing', 'Searching is free. Passes add tailored resumes, paid once.'],
+  ['/#pricing', 'Pricing', 'Searching is free. Passes add AI resumes, paid once.'],
   ['/#faq', 'Questions', 'Where the jobs come from, how scores work, and what the AI changes.'],
   ['/billing', 'Billing', 'Your pass, and when it ends.'],
   ['/settings', 'Settings', 'Your profile, alerts and account.'],

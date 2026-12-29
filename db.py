@@ -73,6 +73,7 @@ CREATE TABLE IF NOT EXISTS ai_resumes (
     updated REAL, stage INTEGER, status TEXT, data TEXT, score_before INTEGER, score_after INTEGER, extra TEXT
 );
 CREATE INDEX IF NOT EXISTS ai_resumes_user ON ai_resumes(user_id, created);
+CREATE TABLE IF NOT EXISTS ai_spend (k TEXT PRIMARY KEY, usd REAL, calls INTEGER, updated REAL);
 """
 
 # Columns added after launch: (table, column, type). Applied on startup if missing.
@@ -86,6 +87,7 @@ MIGRATIONS = [
     ("users", "ref_code", "TEXT"),       # their invite code (/r/<code>), made the first time they open the invite panel
     ("users", "referred_by", "INTEGER"), # the user whose invite link they signed up through
     ("users", "ref_paid", "INTEGER DEFAULT 0"),  # invited friends who bought a plan and earned them days
+    ("users", "ai_credits", "INTEGER"),  # AI resumes left in their pass (aimeter.py); NULL: never had one since passes had a number
     ("payments", "notes", "TEXT"),          # Resume Fix intake (target role) or why Pro was gifted
     ("payments", "delivered", "REAL DEFAULT 0"),
     ("payments", "coupon", "TEXT"),

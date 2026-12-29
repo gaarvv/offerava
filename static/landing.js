@@ -50,11 +50,11 @@
 
   const PLANS = [
     { id: 'free', name: 'Free', price: '$0', per: 'forever', note: 'No card' },
-    { id: 'sprint', name: 'Sprint', price: '$12', per: '2 weeks', note: '86¢ a day' },
-    { id: 'month', name: 'Month', price: '$19', per: '30 days', note: '63¢ a day' },
-    { id: 'season', name: 'Season', price: '$39', per: '3 months', note: '43¢ a day', hot: 'Most popular' },
+    { id: 'sprint', name: 'Sprint', price: '$12', per: '2 weeks', note: '86¢ a day', resumes: 15 },
+    { id: 'month', name: 'Month', price: '$19', per: '30 days', note: '63¢ a day', resumes: 25 },
+    { id: 'season', name: 'Season', price: '$39', per: '3 months', note: '43¢ a day', resumes: 50, hot: 'Most popular' },
   ];
-  const PRO = ['Up to 25 tailored resumes a day', 'A referral note and cold email with each', 'Email when a strong new match posts', 'Everything in Free'];
+  const PRO = ['A referral note and cold email with each', 'Email when a strong new match posts', 'Everything in Free'];
 
   const FAQ = [
     ['Who is Offerava for?', 'International students in the US on F-1, OPT or STEM OPT who want a tech job at a company that sponsors H-1Bs. Anyone can use it, and every filter works for everyone; the sponsorship ones are what we built it around.'],
@@ -66,6 +66,7 @@
     ['I’m on STEM OPT. Can I tell which employers use E-Verify?', 'Yes. A STEM OPT extension is only allowed at an employer enrolled in E-Verify, so every company we track is checked against USCIS’s public E-Verify Employer Search, and one switch shows only the enrolled ones. A company can enroll some offices and not others, so ask the employer for its E-Verify company ID before you fill in your Form I-983. If we found no enrollment, it may be enrolled under another legal name.'],
     ['Is there a way around the H-1B lottery?', 'Sometimes. Universities, nonprofits affiliated with them (such as teaching hospitals) and nonprofit research institutes can usually file an H-1B outside the yearly cap, so without the lottery and at any time of year. We check these employers by hand, mark their jobs Cap-exempt, and one switch shows only those. How a role is filed is the employer’s call, so ask early. A cap-exempt H-1B doesn’t carry over: moving to a regular company later goes through the lottery.'],
     ['What will the AI change on my resume, and what won’t it touch?', 'It rewords your points in the posting’s language where they’re true, puts the most relevant work first and fits it to one page. It never changes your employers, titles, dates or school, never adds a skill you don’t show, and never invents a number. Anything it can’t confirm is flagged for you.'],
+    ['How many resumes does a pass write?', 'Sprint comes with 15, Month with 25 and Season with 50, and you can write up to {DAY} a day. Each is written for one job you pick and checked three times. If one fails to write, it isn’t counted. Buying another pass adds its resumes to the ones you have left; what’s unused ends with the pass.'],
     ['Does anything renew?', 'No. Every pass is a one-time payment for a fixed number of days. When it ends you’re back on Free, and there’s nothing to cancel.'],
     ['Is my resume shared with anyone?', 'No. It’s used to score jobs for you and, when you ask, to write a version for a job. It’s never sold or shown to employers.'],
   ];
@@ -107,7 +108,7 @@
 
   function render(ctx) {
     const { view, esc, cta, cfg, openAuth } = ctx;
-    const free = cfg?.limits?.free_ai ?? 1;
+    const perDay = cfg?.limits?.ai_per_day ?? 5;
     const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
     const fine = matchMedia('(pointer: fine)').matches;
     const root = document.documentElement;
@@ -206,18 +207,18 @@
 
     <section class="lx-sec lx-pricing" id="pricing" data-nav="light" data-stop><div class="lx-wrap">
       <div class="lx-head"><h2 data-split>Pay for the weeks you’re searching.</h2>
-        <p class="lx-fade">Searching, scores and filters are free. A pass adds tailored resumes for as long as it lasts, then ends on its own. One-time payment, nothing to cancel.</p></div>
-      <div class="lx-plans lx-list">${PLANS.map((p, i) => planCard(p, free, esc, i)).join('')}</div>
+        <p class="lx-fade">Searching, scores and filters are free. A pass adds AI resumes for as long as it lasts, then ends on its own. One-time payment, nothing to cancel.</p></div>
+      <div class="lx-plans lx-list">${PLANS.map((p, i) => planCard(p, perDay, esc, i)).join('')}</div>
     </div></section>
 
     <section class="lx-sec lx-faq" id="faq" data-nav="light" data-stop><div class="lx-wrap lx-faq-grid">
       <h2 data-split>Questions</h2>
-      <div class="lx-faq-list lx-list">${FAQ.map(([q, a], i) => `<details style="--i:${i}"><summary>${esc(q)}</summary><p>${esc(a.replace('fiscal {FY}', cfg?.h1b_fy ? `fiscal ${cfg.h1b_fy}` : 'its latest full fiscal year'))}</p></details>`).join('')}</div>
+      <div class="lx-faq-list lx-list">${FAQ.map(([q, a], i) => `<details style="--i:${i}"><summary>${esc(q)}</summary><p>${esc(a.replace('{DAY}', perDay).replace('fiscal {FY}', cfg?.h1b_fy ? `fiscal ${cfg.h1b_fy}` : 'its latest full fiscal year'))}</p></details>`).join('')}</div>
     </div></section>
 
     <section class="lx-close" data-nav="dark" data-stop><div class="lx-wrap">
       <h2 data-split>Spend your OPT days where H-1Bs get approved.</h2>
-      <p class="lx-fade">Upload your resume and see today’s openings scored against it, each with its company’s H-1B record. Free, and no account needed until you want a resume written.</p>
+      <p class="lx-fade">Upload your resume and see today’s openings scored against it, each with its company’s H-1B record. Free, with no account and no card.</p>
       <a class="btn primary lg lx-fade" href="${esc(cta[0])}" data-cta>${esc(cta[1])}</a>
     </div></section>
     </div>`;
@@ -434,9 +435,10 @@
       <figcaption>${live ? 'Live: one of today’s openings, scored against a sample new grad’s resume.' : 'An example score.'} Green: on the resume. Blue: your work shows it, a rewrite can name it. Amber: missing, and stays missing.</figcaption>`;
   }
 
-  function planCard(p, free, esc, i = 0) {
+  function planCard(p, perDay, esc, i = 0) {
     const isFree = p.id === 'free';
-    const items = isFree ? ['Every job and every score', 'Visa filters: H-1B record, E-Verify, cap-exempt', `${free} tailored resume${free === 1 ? '' : 's'} a day`, 'Resume builder and job tracker'] : PRO;
+    const items = isFree ? ['Every job and every score', 'Visa filters: H-1B record, E-Verify, cap-exempt', 'What a rewrite could add to each score', 'Resume builder and job tracker']
+      : [`${p.resumes} AI resumes, up to ${perDay} a day`, ...PRO];
     return `<div class="lx-plan${p.hot ? ' hot' : ''}" style="--i:${i}">
       ${p.hot ? `<span class="lx-plan-tag">${esc(p.hot)}</span>` : ''}
       <h3>${esc(p.name)}</h3>

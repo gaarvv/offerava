@@ -17,6 +17,7 @@ import time
 from pydantic import BaseModel, ValidationError
 
 import ai
+import aimeter
 import ats
 import jobstore
 from scorer import rank
@@ -141,14 +142,17 @@ def rewrite(resume: str, notes: str, name: str, email: str, jobs: list[dict]) ->
     """Raises anthropic errors or RuntimeError; the caller reports them to the admin."""
     import anthropic
     client = anthropic.Anthropic(max_retries=2, timeout=300)
-    response = client.messages.parse(
-        model=FIX_MODEL,
-        max_tokens=16000,
-        output_config={"effort": "medium"},
-        system=SYSTEM,
-        messages=[{"role": "user", "content": _user_prompt(resume, notes, name, email, jobs)}],
-        output_format=Rewrite,
-    )
+    prompt = _user_prompt(resume, notes, name, email, jobs)
+    with aimeter.call(FIX_MODEL, aimeter.tokens(SYSTEM, prompt), 16000, unbilled=(anthropic.APIStatusError,)) as spend:
+        response = client.messages.parse(
+            model=FIX_MODEL,
+            max_tokens=16000,
+            output_config={"effort": "medium"},
+            system=SYSTEM,
+            messages=[{"role": "user", "content": prompt}],
+            output_format=Rewrite,
+        )
+        spend.claude(response)
     if response.stop_reason == "refusal" or response.parsed_output is None:
         raise RuntimeError("The AI declined this one. Use the paste-in prompt instead.")
     return response.parsed_output

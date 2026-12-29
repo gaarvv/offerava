@@ -30,14 +30,17 @@ from urllib.parse import quote, urlencode
 
 import requests
 
+import aimeter
 from db import conn, track
 
 # US passes, in cents. One-time payments: nothing renews. Orders keep the amount they were made at, so changing a price
 # here never touches an order already started (change the Dodo product's price to match).
+# "resumes": the AI resumes in the pass. Keep resumes x AI_RESUME_CEILING_USD (aimeter.py, $0.75) under the price, so that
+# even a pass used to the last resume, each at its ceiling, costs less than it sold for.
 PLANS = {
-    "sprint": {"name": "Sprint · 2 weeks",  "amount": 1200, "days": 14, "currency": "USD"},
-    "month":  {"name": "Month · 30 days",   "amount": 1900, "days": 30, "currency": "USD"},
-    "season": {"name": "Season · 3 months", "amount": 3900, "days": 90, "currency": "USD", "hot": True},
+    "sprint": {"name": "Sprint · 2 weeks",  "amount": 1200, "days": 14, "currency": "USD", "resumes": 15},
+    "month":  {"name": "Month · 30 days",   "amount": 1900, "days": 30, "currency": "USD", "resumes": 25},
+    "season": {"name": "Season · 3 months", "amount": 3900, "days": 90, "currency": "USD", "resumes": 50, "hot": True},
     # India (₹, in paise), retired on 2026-11-22 with the move to the US. Kept so orders made before the switch can
     # still be confirmed, delivered and shown on receipts.
     "pro_week":    {"name": "Sprint · 7 days",            "amount": 4900,  "days": 7,   "currency": "INR", "retired": True},
@@ -49,12 +52,24 @@ PLANS = {
     "pro_month":   {"name": "Pro · Monthly",   "amount": 19900, "days": 30, "currency": "INR", "retired": True},
     "pro_quarter": {"name": "Pro · 3 Months",  "amount": 49900, "days": 90, "currency": "INR", "retired": True},
 }
+for _p in os.environ.get("AI_RESUMES_PER_PASS", "").replace(" ", "").split(","):  # e.g. sprint=20,month=35,season=80
+    if re.fullmatch(r"\w+=\d+", _p) and _p.split("=")[0] in PLANS:
+        PLANS[_p.split("=")[0]]["resumes"] = int(_p.split("=")[1])
 PUBLIC_PLANS = {k: v for k, v in PLANS.items() if not v.get("retired")}
 USD_PLANS = tuple(k for k, v in PLANS.items() if v["currency"] == "USD")
 SERVICE_PLANS = {k for k, v in PLANS.items() if v.get("service")}
 RESUME_FIX_MAX_OPEN = int(os.environ.get("RESUME_FIX_MAX_OPEN", "10"))
 ON_VERCEL = bool(os.environ.get("VERCEL"))
 DEMO = os.environ.get("DEMO_PAYMENTS") == "1" and not ON_VERCEL
+
+
+def resumes_in(plan: str) -> int:
+    return PLANS.get(plan, {}).get("resumes", aimeter.LEGACY_CREDITS)
+
+
+# Adding a pass's AI resumes: on top of what's left while Pro is running, from zero once it has ended. Takes (now, n, n)
+# and goes in the same UPDATE as pro_until, so it reads the end date from before this pass.
+_ADD_RESUMES = f"ai_credits=CASE WHEN pro_until > ? THEN COALESCE(ai_credits, {aimeter.LEGACY_CREDITS}) + ? ELSE ? END"
 
 
 def currency(plan: str) -> str:
@@ -167,7 +182,8 @@ def dodo_webhook(body: bytes, headers) -> bool:
 
 
 def refund(payment_id: str) -> bool:
-    """A pass refunded on Dodo: its days come off the buyer's Pro (never below now) and it stops counting as revenue."""
+    """A pass refunded on Dodo: its days and its AI resumes come off the buyer's Pro (never below now, or below none) and
+    it stops counting as revenue."""
     db = conn()
     db.execute("BEGIN IMMEDIATE")
     try:
@@ -175,8 +191,10 @@ def refund(payment_id: str) -> bool:
                          "AND gateway IN ('dodo','dodo_test') RETURNING user_id, plan", (payment_id,)).fetchone()
         if row:
             secs, now = PLANS[row["plan"]]["days"] * 86400, time.time()
-            db.execute("UPDATE users SET pro_until=CASE WHEN pro_until - ? > ? THEN pro_until - ? ELSE ? END WHERE id=?",
-                       (secs, now, secs, now, row["user_id"]))
+            n = resumes_in(row["plan"])
+            db.execute("UPDATE users SET pro_until=CASE WHEN pro_until - ? > ? THEN pro_until - ? ELSE ? END, "
+                       "ai_credits=CASE WHEN COALESCE(ai_credits, 0) > ? THEN ai_credits - ? ELSE 0 END WHERE id=?",
+                       (secs, now, secs, now, n, n, row["user_id"]))
         db.execute("COMMIT")
     except Exception:
         db.execute("ROLLBACK")
@@ -252,8 +270,10 @@ def _grant(order_id: str, payment_id: str) -> bool:
             return bool(exists)
         now, days = time.time(), PLANS[row["plan"]]["days"]
         add = days * 86400 - row["early"]  # the early start on a UPI claim is part of the plan, not extra
-        until = db.execute("UPDATE users SET pro_until=(CASE WHEN pro_until > ? THEN pro_until ELSE ? END) + ? WHERE id=? "
-                           "RETURNING pro_until", (now, now, add, row["user_id"])).fetchone()["pro_until"]
+        n = resumes_in(row["plan"])
+        until = db.execute(f"UPDATE users SET pro_until=(CASE WHEN pro_until > ? THEN pro_until ELSE ? END) + ?, {_ADD_RESUMES} "
+                           "WHERE id=? RETURNING pro_until",
+                           (now, now, add, now, n, n, row["user_id"])).fetchone()["pro_until"]
         ref = _referral(db, row["user_id"], now) if row["status"] == "paid" and row["amount"] > 0 else None
         if ref:
             until += REFERRAL_DAYS * 86400
@@ -273,6 +293,7 @@ def _grant(order_id: str, payment_id: str) -> bool:
 # Invites: someone who signs up through a friend's link and buys their first plan gets REFERRAL_DAYS more Pro, and so
 # does the friend, for up to REFERRAL_MAX buyers each. Only real payments count, so fake accounts earn nothing.
 REFERRAL_DAYS = float(os.environ.get("REFERRAL_DAYS", "7"))
+REFERRAL_RESUMES = int(os.environ.get("REFERRAL_RESUMES", "3"))   # the AI resumes that come with those days, for each
 REFERRAL_MAX = int(os.environ.get("REFERRAL_MAX", "10"))
 
 
@@ -286,10 +307,11 @@ def _referral(db, buyer: int, now: float) -> dict | None:
                   (buyer,)).fetchone()[0] != 1:
         return None
     secs = REFERRAL_DAYS * 86400
-    db.execute("UPDATE users SET pro_until=pro_until + ? WHERE id=?", (secs, buyer))  # the grant just put it past now
+    db.execute("UPDATE users SET pro_until=pro_until + ?, ai_credits=ai_credits + ? WHERE id=?",
+               (secs, REFERRAL_RESUMES, buyer))  # the grant just put it past now
     rewarded = db.execute("UPDATE users SET pro_until=(CASE WHEN pro_until > ? THEN pro_until ELSE ? END) + ?, "
-                          "ref_paid=COALESCE(ref_paid, 0) + 1 WHERE id=? AND COALESCE(ref_paid, 0) < ? RETURNING id",
-                          (now, now, secs, r["referred_by"], REFERRAL_MAX)).fetchone()
+                          f"{_ADD_RESUMES}, ref_paid=COALESCE(ref_paid, 0) + 1 WHERE id=? AND COALESCE(ref_paid, 0) < ? RETURNING id",
+                          (now, now, secs, now, REFERRAL_RESUMES, REFERRAL_RESUMES, r["referred_by"], REFERRAL_MAX)).fetchone()
     return {"inviter": r["referred_by"], "rewarded": bool(rewarded)}
 
 
@@ -469,12 +491,15 @@ def mark_delivered(order_id: str) -> bool:
                                (time.time(), order_id)).fetchone())
 
 
-def grant_manual(user_id: int, days: int, note: str = "") -> None:
-    """Free days for groups, goodwill or support. Logged as a 0 payment so it shows on the dashboard."""
+def grant_manual(user_id: int, days: int, note: str = "", resumes: int | None = None) -> None:
+    """Free days for groups, goodwill or support, with about one AI resume a day (50 at most) unless told how many.
+    Logged as a 0 payment so it shows on the dashboard."""
+    resumes = min(days, 50) if resumes is None else resumes
     db = conn()
     now = time.time()
-    until = db.execute("UPDATE users SET pro_until=(CASE WHEN pro_until > ? THEN pro_until ELSE ? END) + ? WHERE id=? "
-                       "RETURNING pro_until", (now, now, days * 86400, user_id)).fetchone()["pro_until"]
+    until = db.execute(f"UPDATE users SET pro_until=(CASE WHEN pro_until > ? THEN pro_until ELSE ? END) + ?, {_ADD_RESUMES} "
+                       "WHERE id=? RETURNING pro_until",
+                       (now, now, days * 86400, now, resumes, resumes, user_id)).fetchone()["pro_until"]
     db.execute("INSERT INTO payments(user_id, order_id, plan, amount, status, created, notes, paid_at, valid_until) "
                "VALUES(?,?,?,?,?,?,?,?,?)",
                (user_id, f"gift_{user_id}_{int(now * 1000)}", f"gift_{days}d", 0, "gift", now, note[:300], now, until))

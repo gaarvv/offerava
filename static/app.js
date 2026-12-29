@@ -116,7 +116,7 @@ function renderNav() {
        <button class="btn sm ghost nav-account" id="logout">Log out</button>
        ${me.pro ? '<span class="pro-pill">Pro</span>' : `<a class="btn sm primary" href="/billing">Get a pass${GO}</a>`}`
     : `<button class="btn sm ghost nav-account" data-auth="login">Log in</button>${store.get('oo.resume', false)
-      // a visitor whose resume is already on file: the next step is the free account that writes AI resumes
+      // a visitor whose resume is already on file: the next step is a free account, which keeps it and their search
       ? `<button type="button" class="btn sm primary" data-auth="signup"><span class="cta-long">Create a free account</span><span class="cta-short">Sign up free</span>${GO}</button>`
       : `<a class="btn sm primary" href="/start"><span class="cta-long">Score my resume</span><span class="cta-short">Score resume</span>${GO}</a>`}`;
   $('#logout')?.addEventListener('click', logout);
@@ -214,15 +214,15 @@ function closeModal() { $('#modal').hidden = true; document.body.style.overflow 
 $('#modal').addEventListener('click', e => { if (e.target.closest('[data-close]')) closeModal(); });
 addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#modal').hidden) closeModal(); });
 
-/* opts.why: 'ai' when it's for an AI resume; opts.next: the page to land on (Google sign-in comes back there);
+/* opts.why: 'pass' when it's to buy one; opts.next: the page to land on (Google sign-in comes back there);
    opts.after: what to do after an email sign-in instead of going to next. */
 function openAuth(kind, swap, opts = {}) {
   if (kind === 'forgot') return openForgot(swap);
   const signup = kind === 'signup', next = opts.next || (OO.here().startsWith('/my-jobs') ? OO.here() : '/my-jobs');
-  const free = state.config?.limits?.free_ai ?? 1;
+  const buying = opts.why === 'pass', soon = state.plans?.mode === 'disabled' && !state.coupon;
   openModal(`
-    <h2>${signup ? (opts.why === 'ai' ? 'Create a free account for your AI resume' : 'Create your free account') : 'Welcome back'}</h2>
-    <p class="m">${signup ? `Free accounts get ${aiResumes(free)} a day, each written for the job you pick. Your resume and search come with you. No card needed.` : 'Log in to see your jobs and AI resumes.'}</p>
+    <h2>${signup ? (buying ? 'Create an account for your pass' : 'Create your free account') : 'Welcome back'}</h2>
+    <p class="m">${signup ? (buying && soon ? 'We’ll email you there when passes go on sale. Your resume and search come with you.' : buying ? 'Your pass is tied to it. Checkout is the next step, and your resume and search come with you.' : 'It keeps your resume, your search and your saved jobs on every device. No card needed.') : 'Log in to see your jobs and AI resumes.'}</p>
     ${signup ? inviteNote() : ''}
     ${state.config?.google ? `${googleBtn('Continue with Google', next)}<div class="or"><span>or with email</span></div>` : ''}
     <form id="authForm">
@@ -270,30 +270,33 @@ function openForgot(swap) {
 
 /* ------------------------------------------------------------------ landing */
 const FAQ = cfg => {
-  const free = cfg?.limits?.free_ai ?? 1, pro = cfg?.limits?.pro_ai ?? 25, viaGoogle = (cfg?.sources || []).includes('JSearch');
+  const viaGoogle = (cfg?.sources || []).includes('JSearch');
   return [
   ['Where do the jobs come from?', `When you search, we look on ${sourcesLine(cfg)}. ${viaGoogle ? 'Indeed and Naukri listings come through Google Jobs.' : 'Naukri and Indeed block automated searches, so their listings only show up when the same opening is posted on one of these.'} Every listing links to the original posting, and you apply there. We keep only openings whose title matches what you asked for, in the places and the way you want to work.`],
   ['How is the score worked out?', 'It’s how well your resume reads to that one posting: the posting’s skills that are on your resume (up to 55 points), its job title on your resume (15), the experience it asks for against yours (20), and resume basics like contact details, sections, action verbs and numbers (10). Each job shows its parts.'],
   ['What does the AI change, and what won’t it touch?', 'It writes a headline and summary for the job, rewords your points in the posting’s language where they’re true, puts the most relevant work first, names skills your work already shows, and keeps it to one page. It never changes your employers, job titles, dates, education or contact details, never adds a skill you don’t show, and never invents a number. Anything it can’t confirm from your original is flagged for you.'],
   ['What does “checked three times” mean?', 'After the first draft, the resume goes through three more passes, each fed the results of rule-based checks: a recruiter-style review for relevance, a keyword and format pass for applicant tracking systems, and a fact check of every line against your original resume, with a proofread.'],
   ['Will it always be one page?', 'Yes, and a full one. We typeset every AI resume and measure it. If it runs long, the writer cuts the points this job cares least about; if it comes up short, it brings back what your original says that fits the job. Then the spacing is tuned so the text ends at the bottom margin. If your original simply has less than a page to say, we tell you what to add.'],
-  ['Do I need an account?', `Not to search or see scores. AI resumes need a free account (email or Google): ${free} a day, reset at midnight US Eastern time. Your uploaded resume and search move to the account when you sign up.`],
-  ['What’s free and what’s Pro?', `Free: job search across every source, a score for every job, ${aiResumes(free)} a day, the LaTeX builder, the tracker and drives. Pro: up to ${pro} AI resumes a day, a referral message and cold email with each one, and an email when a new strong match is posted, for as many days as your plan says. Nothing renews by itself.`],
+  ['Do I need an account?', 'Not to search or see scores. A free account (email or Google) keeps your resume, your search and your saved jobs, and a pass is tied to it. What you uploaded moves to the account when you sign up.'],
+  ['What’s free and what’s Pro?', `Free: job search across every source, a score for every job, the LaTeX builder, the tracker and drives. Pro: resumes written by AI for the job you pick (${passRange()} with a pass, up to ${perDay()} a day), a referral message and cold email with each one, and an email when a new strong match is posted, for as many days as your plan says. Nothing renews by itself.`],
   ['Is my resume shared with anyone?', 'No. It’s only used to find and score jobs for you and, when you ask, to write a version for a job. It is never sold or shown to employers.'],
   ['Why LaTeX?', 'Most tech resumes that get shortlisted are made in LaTeX: clean type, a tight one-page layout, and text every applicant tracking system can read. You get that without installing anything, and the .tex file opens as is on Overleaf.'],
   ['Do plans renew automatically?', 'No. Every plan is a one-time payment for a fixed period. Nothing renews, so there’s nothing to cancel.'],
   ['What is Resume Fix?', 'A done-for-you rewrite checked by a person. Tell us the role you’re applying for, and within 48 hours we email you your resume rewritten for it, a shortlist of open jobs that fit, and referral messages for the best ones. It includes 30 days of Pro.'],
   ['Which payment methods work?', 'UPI, cards, net banking and wallets via Razorpay.'],
 ]; };
-const aiLimits = () => ({ free: state.config?.limits?.free_ai ?? 1, pro: state.config?.limits?.pro_ai ?? 25 });
+// AI resumes come with a pass: each has its own number (payments.PLANS), and there's a most-a-day for everyone.
+const perDay = () => state.config?.limits?.ai_per_day ?? 5;
+const passes = () => (state.plans?.plans || []).filter(p => p.resumes);
+const passRange = () => { const n = passes().map(p => p.resumes); return n.length ? `${Math.min(...n)} to ${Math.max(...n)}` : '15 to 50'; };
 const aiResumes = n => `${n} AI resume${n === 1 ? '' : 's'}`;
-const PLAN_FEATURES = () => [`Up to ${aiLimits().pro} tailored resumes a day`, 'A referral note and cold email with each', 'Email when a strong new match posts', 'Everything in Free'];
-const FREE_FEATURES = () => ['Every job and every score', 'Visa filters: H-1B record, E-Verify, cap-exempt', `${aiResumes(aiLimits().free)} a day`, 'Resume builder and job tracker'];
+const PLAN_FEATURES = p => [`${p?.resumes ? aiResumes(p.resumes) : 'AI resumes'}, up to ${perDay()} a day`, 'A referral note and cold email with each', 'Email when a strong new match posts', 'Everything in Free'];
+const FREE_FEATURES = () => ['Every job and every score', 'Visa filters: H-1B record, E-Verify, cap-exempt', 'What a rewrite could add to each score', 'Resume builder and job tracker'];
 // One source for every Free vs Pro comparison on the site: [feature, free, pro].
 const COMPARE = () => [
   ['Job search: job sites and company career pages, filtered to your titles, places and experience', '✓', '✓'],
   ['A score for every job, and how far a rewrite can take it', '✓', '✓'],
-  ['AI resume written for one job: a draft and three checks, as a PDF', `${aiLimits().free} a day`, `${aiLimits().pro} a day`],
+  [`AI resume written for one job: a draft and three checks, as a PDF (up to ${perDay()} a day)`, '–', `${passRange()} a pass`],
   ['Referral message and cold email with each AI resume', '–', '✓'],
   ['LaTeX resume builder with PDF, .tex and Overleaf export', '✓', '✓'],
   ['Application tracker & off-campus drives', '✓', '✓'],
@@ -325,10 +328,11 @@ const priceHTML = p => priceOf(p) === p.amount ? money(p.amount, p.currency) : `
 const inviteCode = () => (document.cookie.match(/(?:^|; )oo_ref=([a-z2-9]{6})(?:;|$)/) || [])[1];
 const refDays = () => state.config?.limits?.referral_days ?? 7;
 const daysOf = d => `${d} day${d === 1 ? '' : 's'}`;
+const refBonus = (d = refDays()) => `${daysOf(d)} of Pro and ${aiResumes(state.config?.limits?.referral_resumes ?? 3)}`;
 function inviteNote() {
   const i = state.me ? state.me.invite : state.invite;
   if (!i) return '';
-  return `<p class="invite-note">${i.name ? esc(i.name) : 'A friend'} invited you. ${state.me ? 'We add' : 'Create a free account, and we add'} ${daysOf(i.days)} of Pro to the first plan you buy.</p>`;
+  return `<p class="invite-note">${i.name ? esc(i.name) : 'A friend'} invited you. ${state.me ? 'We add' : 'Create a free account, and we add'} ${refBonus(i.days)} to the first plan you buy.</p>`;
 }
 
 function invitePanelHTML(r) {
@@ -339,7 +343,7 @@ function invitePanelHTML(r) {
     : 'No one has joined with your link yet.';
   return `<section class="panel invite" id="invite" aria-labelledby="inviteH">
     <h3 id="inviteH">Invite a friend and you both get ${d} of Pro</h3>
-    <p>When a friend signs up with your link and buys any plan, we add ${d} of Pro to theirs and ${d} to yours, for up to ${r.max} friends.</p>
+    <p>When a friend signs up with your link and buys any plan, we add ${refBonus(r.days)} to theirs and to yours, for up to ${r.max} friends.</p>
     <div class="invite-row"><label class="sr-only" for="inviteLink">Your invite link</label>
       <input class="input" id="inviteLink" readonly value="${esc(link)}" spellcheck="false">
       <button class="btn" type="button" id="inviteCopy">Copy link</button>
@@ -349,8 +353,8 @@ function invitePanelHTML(r) {
 
 function pricingHTML() {
   return `${inviteNote()}<div class="pricing">
-    ${planCard({ name: 'Free', amount: 0 }, FREE_FEATURES(), ['Referral notes and cold emails', 'Job alerts'])}
-    ${state.plans.plans.map(p => planCard(p, PLAN_FEATURES(), [], p.hot ? 'Most popular' : '')).join('')}
+    ${planCard({ name: 'Free', amount: 0 }, FREE_FEATURES(), ['AI resumes', 'Referral notes and cold emails', 'Job alerts'])}
+    ${state.plans.plans.map(p => planCard(p, PLAN_FEATURES(p), [], p.hot ? 'Most popular' : '')).join('')}
   </div>${resumeFixHTML()}`;
 }
 
@@ -860,7 +864,7 @@ async function renderJobs(q) {
       </div>
       <div class="fpop" id="fpop" role="dialog" hidden></div>
     </div>
-    ${me ? '' : `<div class="nudge slim"><div><b>A free account writes ${aiResumes(cfg.limits?.free_ai ?? 1)} a day</b>, each one rewritten for the job you pick.</div><button class="btn sm primary" data-auth="signup">Create a free account</button></div>`}
+    ${me ? '' : `<div class="nudge slim"><div><b>Keep this search.</b> A free account saves it with your resume and your saved jobs, on every device.</div><button class="btn sm primary" data-auth="signup">Create a free account</button></div>`}
     <div class="jobs-layout">
       <section class="jobs-list" aria-label="Jobs">
         <div class="jl-head"><input type="search" class="input fsearch" id="q" placeholder="Search these jobs…" aria-label="Search these jobs" autocomplete="off">
@@ -1054,21 +1058,24 @@ async function renderJobs(q) {
                                                     comparing: cmp.includes(key) });
     if (open && innerWidth <= 900) $('#detail').classList.add('open');
     if (tab === 'ai') requestAnimationFrame(fitMini);
+    if (tab === 'ai' && !state.plans) loadPlans().then(() => { if (sel === key && tab === 'ai') select(key, false, 'ai'); });  // the passes, with prices
   }
 
   async function write(j) {
-    if (!state.me) return openAuth('signup', false, { why: 'ai', next: `/my-jobs?job=${encodeURIComponent(j.key)}&tab=ai&write=1`, after: () => { state.results = null; renderJobs(new URLSearchParams(`job=${encodeURIComponent(j.key)}&tab=ai&write=1`)); } });
+    if (!state.me?.pro) return select(j.key, false, 'ai');  // the tab says what a pass does and what it costs
     const pasted = ($('#jdPaste')?.value || '').trim();
     ai[j.key] = { starting: true }; select(j.key, false, 'ai');
     let r;
     try { r = await api('/api/ai-resume', { method: 'POST', json: { job_key: j.key, jd: pasted } }); }
-    catch (e) { ai[j.key] = { error: e.message, upgrade: e.status === 402, start: true }; if (sel === j.key) select(j.key, false, 'ai'); return; }
+    catch (e) {
+      if (e.status === 402 || e.status === 429) { await loadMe(); if (state.me) d.ai = state.me.ai; }  // the pass ended, or ran out in another tab
+      ai[j.key] = e.status === 402 ? null : { error: e.message, start: true }; if (sel === j.key) select(j.key, false, 'ai'); return; }
     await polish(j, r);
   }
   async function polish(j, r, finish = false) {
     if (busy.has(j.key)) return;
     busy.add(j.key);
-    if (r.usage) d.ai = r.usage;
+    if (r.usage) d.ai = state.me.ai = r.usage;
     ai[j.key] = r; aiByJob[j.key] = r; if (sel === j.key) select(j.key, false, 'ai');
     while (r.status !== 'done') {
       try { r = await api(`/api/ai-resume/${r.id}/next`, { method: 'POST', json: { finish } }); }
@@ -1076,7 +1083,7 @@ async function renderJobs(q) {
         if (e.status === 409) { await new Promise(ok => setTimeout(ok, 4000)); r = await api(`/api/ai-resume/${r.id}`).catch(() => r); if (r.status === 'busy') { r.status = 'running'; } continue; }
         r = { ...r, error: e.message };
       }
-      if (r.usage) d.ai = r.usage;
+      if (r.usage) d.ai = state.me.ai = r.usage;
       ai[j.key] = r; aiByJob[j.key] = r;
       if (r.error) break;
       if (sel === j.key && tab === 'ai') select(j.key, false, 'ai');
@@ -1185,8 +1192,9 @@ async function renderJobs(q) {
     if (act === 'go-ai') return select(sel, false, 'ai');
     if (act === 'continue' && cur?.id) return polish(j, { ...cur, error: '' });
     if (act === 'finish' && cur?.id) return polish(j, { ...cur, error: '' }, true);
-    if (act === 'signup' || act === 'login') return openAuth(act, false, { why: 'ai', next: `/my-jobs?job=${encodeURIComponent(j.key)}&tab=ai&write=1`, after: () => { state.results = null; renderJobs(new URLSearchParams(`job=${encodeURIComponent(j.key)}&tab=ai&write=1`)); } });
-    if (act === 'buy') return checkout(t.dataset.plan);
+    if (act === 'login') return openAuth(act, false, { next: `/my-jobs?job=${encodeURIComponent(j.key)}&tab=ai`, after: () => { state.results = null; renderJobs(new URLSearchParams(`job=${encodeURIComponent(j.key)}&tab=ai`)); } });
+    if (act === 'notify') { await notifyMe(''); return state.me && select(sel, false, 'ai'); }
+    if (act === 'buy') { store.set('oo.wantJob', { key: j.key, title: j.title, at: Date.now() }); return checkout(t.dataset.plan); }  // afterPayment comes back to it
     if (act === 'pdf' && cur?.resume) return printResume(cur.resume);
     if (act === 'tex' && cur?.resume) return downloadTeX(cur.resume);
     if (act === 'builder' && cur?.resume) return toBuilder(cur.resume);
@@ -1278,11 +1286,12 @@ function partsHTML(now, after) {
 }
 const chipsHTML = (xs, cls = '') => xs.map(s => `<span class="chip ${cls}">${esc(s)}</span>`).join('');
 
+const midnight = u => `midnight Eastern (${new Date(u.resets_at * 1000).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })} your time)`;
 function aiAllowance(ctx) {
-  const u = ctx.ai?.usage || ctx.profile?.ai || state.results?.ai;
-  if (!ctx.me || !u) return `Free accounts get ${ctx.cfg?.limits?.free_ai ?? 1} a day.`;
-  const t = new Date(u.resets_at * 1000).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
-  return u.left ? `${u.left} of ${u.limit} left today · resets at midnight (${t})` : `All ${u.limit} used today · more at midnight (${t})`;
+  const u = state.results?.ai || ctx.me?.ai;
+  if (!ctx.me?.pro || !u) return `AI resumes come with a pass${passes().length ? `, from ${money(Math.min(...passes().map(priceOf)))}` : ''}.`;
+  if (!u.credits) return 'You’ve used every AI resume in your pass.';
+  return `${aiResumes(u.credits)} left in your pass. ${u.left ? `You can write ${u.left}${u.used ? ' more' : ''} today.` : `More after ${midnight(u)}.`}`;
 }
 
 function scoreTabHTML(j, ctx) {
@@ -1332,17 +1341,13 @@ function jobAboutHTML(j, r) {
 
 function aiTabHTML(j, ctx) {
   const r = ctx.ai;
-  if (!ctx.me) return `<div class="tool-empty">
-      <h4>Create a free account to get this resume</h4>
-      <p>We rewrite your resume for <b>${esc(j.title)}</b> at ${esc(j.company)}, check it three more times, and give you a PDF to send. Free accounts get ${ctx.cfg?.limits?.free_ai ?? 1} a day. Your resume and this search come with you.</p>
-      <div class="auth-stack">${ctx.cfg?.google ? googleBtn('Continue with Google', `/my-jobs?job=${encodeURIComponent(j.key)}&tab=ai&write=1`) : ''}
-        <button class="btn ${ctx.cfg?.google ? '' : 'primary'} lg" data-act="signup">Sign up with email</button></div>
-      <p class="hint">Have an account? <button class="linkish" data-act="login">Log in</button></p></div>`;
+  if (!ctx.me?.pro && !r?.id && !r?.loading) return paywallHTML(j);
   if (!r || r.start || r.starting) {
-    if (r?.error) return r.upgrade ? aiUpsell(r.error) : `<div class="tool-empty"><p>${esc(r.error)}</p><button class="btn primary" data-act="write">Try again</button></div>`;
+    if (r?.error) return `<div class="tool-empty"><p>${esc(r.error)}</p><button class="btn primary" data-act="write">Try again</button></div>`;
     if (r?.starting) return aiProgressHTML({ stage: 0, of: ctx.cfg?.writer ? 4 : 1, stages: ctx.cfg?.writer ? AI_STAGES : ['Tailoring your resume'] }, true);
-    const u = ctx.ai?.usage || state.results?.ai;
-    if (u && !u.left) return aiUpsell(u.pro ? `That’s all ${u.limit} AI resumes for today. More at midnight.` : `You’ve used today’s ${u.limit} free AI resumes.`, u.pro);
+    const u = state.results?.ai || ctx.me.ai;
+    if (u && !u.credits) return paywallHTML(j, 'You’ve used every AI resume in your pass', 'Another pass adds its resumes and its days to what you have.');
+    if (u && !u.left) return `<div class="tool-empty"><h4>That’s ${u.limit} AI resumes today</h4><p>${aiResumes(u.credits)} left in your pass. You can write more after ${midnight(u)}.</p></div>`;
     return `<div class="tool-empty ai-start">
       <h4>Your resume, rewritten for this job</h4>
       <ol class="ai-plan">${(ctx.cfg?.writer ? AI_STAGES : ['Tailored to this job']).map(s => `<li>${esc(s)}</li>`).join('')}</ol>
@@ -1372,11 +1377,21 @@ function aiProgressHTML(r, busy) {
     ${r.score_after != null && r.stage ? `<p class="hint">Score so far: <b>${r.score_before}</b> → <b>${r.score_after}</b></p>` : '<p class="hint">Each step takes a few seconds. You can keep browsing other jobs.</p>'}</div>`;
 }
 
-function aiUpsell(msg, pro) {
-  return `<div class="tool-empty"><p>${esc(msg)}</p>
-    ${pro ? '' : `<button class="btn primary" data-act="buy" data-plan="sprint">Get ${state.config?.limits?.pro_ai ?? 25} a day with a pass</button>
-    <p class="hint">Or come back tomorrow for another. <a href="/billing" class="linkish">See all plans</a></p>
-    <p class="hint"><a href="/billing?invite=1" class="linkish">Invite a friend</a>: when they buy a plan, you both get ${daysOf(refDays())} of Pro.</p>`}</div>`;
+/* In place of the write button for anyone without a pass, or whose pass has no AI resumes left: what they'd get for this
+   job, and the passes to pick from. Picking one goes to sign-up first when needed, then checkout, then back to this job. */
+function paywallHTML(j, title = 'AI resumes come with a pass', note = '') {
+  const list = passes(), closed = state.plans?.mode === 'disabled' && !state.coupon, gain = j.potential > j.score;
+  const el = closed ? 'div' : 'button';  // before passes are on sale, a price list
+  const pick = p => `<${el} class="pass-pick"${closed ? '' : ` type="button" data-act="buy" data-plan="${p.id}" aria-label="Get ${esc(passName(p))}: ${aiResumes(p.resumes)}, ${PASS_LENGTH[p.id] || `${p.days} days`}, ${money(priceOf(p), p.currency)}"`}>
+      <span><b>${esc(passName(p))}</b><small>${aiResumes(p.resumes)}, ${PASS_LENGTH[p.id] || `${p.days} days`}</small></span><b class="pp-price">${priceHTML(p)}</b></${el}>`;
+  return `<div class="tool-empty ai-start paywall">
+    <h4>${esc(title)}</h4>
+    <p>${note ? esc(note) : `We rewrite your resume for <b>${esc(j.title)}</b> at ${esc(j.company)}${gain ? `, which can take your score from <b>${j.score}</b> to as high as <b>${j.potential}</b>` : ''}. It’s checked three more times and fitted to one page, and comes with a referral message and a cold email.`}</p>
+    ${!state.plans ? '<div class="spinner" style="margin:24px auto"></div>' : list.length ? `<div class="pass-picks">${list.map(pick).join('')}</div>` : ''}
+    ${!closed ? '' : store.get('oo.notified', false) ? '<p>Passes go on sale soon. We’ll email you when they do.</p>'
+      : '<p>Passes go on sale soon.</p><button type="button" class="btn primary" data-act="notify">Email me when they do</button>'}
+    <p class="hint">Paid once, never renews. Full refund within 7 days. Up to ${perDay()} AI resumes a day.</p>
+    ${state.me ? '' : '<p class="hint">Already have a pass? <button type="button" class="linkish" data-act="login">Log in</button></p>'}</div>`;
 }
 
 function aiDoneHTML(r, j) {
@@ -1393,7 +1408,7 @@ function aiDoneHTML(r, j) {
     ${r.changes?.length ? `<div class="jd-sec"><h4>What changed</h4><ul class="plain">${r.changes.map(f => `<li>${esc(f)}</li>`).join('')}</ul>
       ${pairs.length ? `<details class="diff"><summary>Line by line · ${pairs.length}</summary>${pairs.map(([a, b]) => `<div class="dl">${a ? `<del>${esc(a)}</del>` : ''}<ins>${esc(b)}</ins></div>`).join('')}</details>` : ''}</div>` : ''}
     ${r.referral ? block('aiRef', 'Referral request (LinkedIn)', r.referral) + block('aiMail', 'Cold email', r.email) : state.me?.pro ? '' : `<div class="jd-sec fix-mini"><h4>Referral message and cold email</h4>
-      <p class="hint">Pro writes both with every AI resume, for the same job, from the same facts.</p><button class="btn sm primary" data-act="buy" data-plan="sprint">Get a pass</button></div>`}`;
+      <p class="hint">With a pass, every AI resume comes with both, for the same job, from the same facts.</p><a class="btn sm primary" href="/billing">See passes</a></div>`}`;
 }
 
 /* Which bullets were rewritten: each new bullet next to the original it's closest to. */
@@ -1433,12 +1448,13 @@ async function renderResumes() {
   const res = u.left ? await api('/api/results').catch(() => null) : null;
   const next = (res?.jobs || []).filter(j => !done.has(j.key) && j.exp_ok !== false).sort((a, b) => b.score - a.score).slice(0, 4);
   view.innerHTML = `<div class="app wrap page-in" style="max-width:920px">
-    <div class="app-head"><div><h1>AI resumes</h1><div class="sub">${u.left ? `${u.left} of ${u.limit} left today` : `All ${u.limit} used today`}, resets at midnight. ${u.pro ? '' : `Pro writes ${state.config?.limits?.pro_ai ?? 25} a day.`}</div></div>
-      <div class="right"><a class="btn sm primary" href="/my-jobs">Find a job to write one for</a></div></div>
+    <div class="app-head"><div><h1>AI resumes</h1><div class="sub">${!u.pro ? `They come with a pass.${d.items.length ? ' The ones you have are yours to keep.' : ''}` : !u.credits ? 'You’ve used every one in your pass. Another pass adds more.'
+        : `${u.credits} left in your pass. ${u.left ? `You can write ${u.left}${u.used ? ' more' : ''} today.` : `More after ${midnight(u)}.`}`}</div></div>
+      <div class="right">${u.pro && u.credits ? '<a class="btn sm primary" href="/my-jobs">Find a job to write one for</a>' : '<a class="btn sm primary" href="/billing">See passes</a>'}</div></div>
     ${d.items.length ? `<div class="panel res-list">${d.items.map(x => `<a class="res-row" href="/resume?id=${x.id}">
         ${logoHTML(x.company)}<span style="min-width:0"><span class="jtitle">${esc(x.title)}</span><span class="jsub">${esc(x.company)} · ${new Date(x.created * 1000).toLocaleDateString('en-US', { day: 'numeric', month: 'short' })}${x.status === 'done' ? '' : ' · not finished'}</span></span>
         <span class="res-score"><b style="color:${tierColor(x.score_before)}">${x.score_before}</b> → <b style="color:${tierColor(x.score_after ?? x.score_before)}">${x.score_after ?? '–'}</b></span></a>`).join('')}</div>`
-      : `<div class="empty-card"><h2>No AI resumes yet</h2><p>Open any job in your results and choose <b>Write my resume for this job</b>. It appears here with its PDF.</p><a class="btn primary" href="/my-jobs">See my jobs</a></div>`}
+      : `<div class="empty-card"><h2>No AI resumes yet</h2><p>${u.pro ? 'Open any job in your results and choose <b>Write my resume for this job</b>. It appears here with its PDF.' : 'Each one is your resume rewritten for one job, checked three times and fitted to a page.'}</p>${u.pro ? '<a class="btn primary" href="/my-jobs">See my jobs</a>' : '<a class="btn" href="/my-jobs">See my jobs</a>'}</div>`}
     ${next.length ? `<h2 class="res-next">Your best matches without one yet</h2>
       <div class="panel res-list">${next.map(j => `<a class="res-row" href="/my-jobs?job=${encodeURIComponent(j.key)}&tab=ai">
         ${logoHTML(j.company)}<span style="min-width:0"><span class="jtitle">${esc(j.title)}</span><span class="jsub">${esc(j.company)}${j.location ? ' · ' + esc(j.location) : ''}</span></span>
@@ -2269,7 +2285,7 @@ async function renderBilling(q) {
   const me = state.me, until = me.pro_until ? new Date(me.pro_until * 1000) : null;
   view.innerHTML = `<div class="app wrap page-in">
     <div class="app-head"><div><h1>${me.pro ? 'You’re on Pro' : 'Pay for the weeks you’re searching'}</h1>
-      <div class="sub">${me.pro ? `Active until ${until.toLocaleDateString('en-US', { day: 'numeric', month: 'long', year: 'numeric' })}, ${Math.ceil((me.pro_until - Date.now() / 1000) / 86400)} days left. Buying again adds to it.` : 'One-time payment. Pro runs for the days you buy and stops by itself. Nothing auto-renews.'}</div></div></div>
+      <div class="sub">${me.pro ? `Active until ${until.toLocaleDateString('en-US', { day: 'numeric', month: 'long', year: 'numeric' })}, ${Math.ceil((me.pro_until - Date.now() / 1000) / 86400)} days left, with ${aiResumes(me.ai?.credits ?? 0)} to use. Buying again adds to both.` : 'One-time payment. Pro runs for the days you buy and stops by itself. Nothing auto-renews.'}</div></div></div>
     ${state.plans.mode === 'demo' ? `<div class="warn" style="margin-bottom:22px"><b>Demo mode.</b> No payment company is connected, so checkout pretends a card went through. Local development only.</div>` : ''}
     ${state.plans.test ? `<div class="warn" style="margin-bottom:22px"><b>Test checkout.</b> Pay with card 4242 4242 4242 4242, any future date and CVC 123. No real money moves.</div>` : ''}
     ${state.plans.mode === 'disabled' ? `<div class="nudge slim" style="margin-bottom:22px"><div><b>Passes go on sale in a few days.</b> ${store.get('oo.notified', false)
@@ -2362,7 +2378,7 @@ async function inviteArrived() {
   const me = state.me;
   if (me) {
     const key = 'oo.refpaid.' + me.email, seen = store.get(key, 0);
-    if (me.ref_paid > seen) toast(`A friend you invited bought a plan. We added ${daysOf(refDays() * (me.ref_paid - seen))} to your Pro.`);
+    if (me.ref_paid > seen) toast(`A friend you invited bought a plan. We added ${refBonus()} to your pass${me.ref_paid - seen > 1 ? ' for each' : ''}.`);
     store.set(key, me.ref_paid);
     return;
   }
@@ -2373,7 +2389,7 @@ async function inviteArrived() {
   if (plans?.isConnected && !$('.invite-note', plans)) plans.insertAdjacentHTML('afterbegin', inviteNote());
   if (store.get('oo.invited', '') !== code) {
     store.set('oo.invited', code);
-    toast(`${state.invite.name || 'A friend'} invited you. Your first plan comes with ${daysOf(state.invite.days)} of Pro extra.`);
+    toast(`${state.invite.name || 'A friend'} invited you. Your first plan comes with ${refBonus(state.invite.days)} extra.`);
   }
 }
 
@@ -2403,13 +2419,16 @@ async function afterPayment(plan) {
   // The pass may have been confirmed before this page even loaded (Dodo's return), so say what it adds and the end
   // date, rather than working out a difference.
   await loadMe();
+  state.results = null;  // it carries how many AI resumes are left
+  let want = store.get('oo.wantJob', null); store.set('oo.wantJob', null);  // the job they were on when they chose the pass
+  if (want && Date.now() - want.at > 86400e3) want = null;
   const me = state.me, service = plan === 'resume_fix', p = state.plans?.plans.find(x => x.id === plan);
   openModal(`<h2>${service ? 'Paid. Your Resume Fix is underway' : 'You’re on Pro'}</h2>
-    <p class="m">${p ? `${esc(passName(p))} adds ${PASS_LENGTH[p.id] || `${p.days} days`}. ` : ''}Pro is active until <b>${fmtDate(me.pro_until)}</b>, and it doesn’t renew by itself.</p>
+    <p class="m">${p ? `${esc(passName(p))} adds ${PASS_LENGTH[p.id] || `${p.days} days`}${p.resumes ? ` and ${aiResumes(p.resumes)}` : ''}. ` : ''}Pro is active until <b>${fmtDate(me.pro_until)}</b>, and it doesn’t renew by itself.</p>
     ${service ? `<p class="m">Your rewritten resume arrives by email by <b>${new Date(Date.now() + 172800e3).toLocaleDateString('en-US', { weekday: 'short', day: 'numeric', month: 'short' })}</b>, and shows up under Resume Fix here.</p>` : ''}
     <h3 class="perk-h">Unlocked now</h3>
-    <ul class="perk-list">${PLAN_FEATURES().map(f => `<li>${esc(f)}</li>`).join('')}</ul>
-    <div class="ob-actions"><a class="btn primary" href="/my-jobs" data-close>See my jobs</a><a class="btn" href="/billing" data-close>Receipt</a></div>`, false);
+    <ul class="perk-list">${PLAN_FEATURES(p).map(f => `<li>${esc(f)}</li>`).join('')}</ul>
+    <div class="ob-actions">${want ? `<a class="btn primary" href="/my-jobs?job=${encodeURIComponent(want.key)}&tab=ai" data-close>Back to ${esc(want.title)}</a>` : '<a class="btn primary" href="/my-jobs" data-close>See my jobs</a>'}<a class="btn" href="/billing" data-close>Receipt</a></div>`, false);
   party(140);
 }
 
@@ -2493,7 +2512,7 @@ function renderSettings() {
           : 'You haven’t searched yet.'}</p>
         <a class="btn sm" href="/start?step=role">${me.prefs?.titles?.length ? 'Change the search' : 'Set up my search'}</a></div>
       <div class="panel plan-panel ${me.pro ? 'is-pro' : ''}"><h3>Your plan · ${me.pro ? '<span class="pro-pill">PRO</span>' : 'Free'}</h3>
-        <p class="m">${me.pro ? `Pro until ${new Date(me.pro_until * 1000).toLocaleDateString('en-US', { day: 'numeric', month: 'long', year: 'numeric' })} · ${Math.ceil((me.pro_until - Date.now() / 1000) / 86400)} days left.` : me.pro_until ? `Your Pro ended on ${fmtDate(me.pro_until)}. You’re on the free plan.` : 'You’re on the free plan.'}</p>
+        <p class="m">${me.pro ? `Pro until ${new Date(me.pro_until * 1000).toLocaleDateString('en-US', { day: 'numeric', month: 'long', year: 'numeric' })} · ${Math.ceil((me.pro_until - Date.now() / 1000) / 86400)} days and ${aiResumes(me.ai?.credits ?? 0)} left.` : me.pro_until ? `Your Pro ended on ${fmtDate(me.pro_until)}. You’re on the free plan.` : 'You’re on the free plan.'}</p>
         <ul class="entitle">${COMPARE({ ...me.limits, free_matches: state.plans?.limits?.free_matches }).map(([f, a, b]) => {
           const yours = me.pro ? b : a, locked = !me.pro && (a === '–' || a !== b && a !== '✓');
           return `<li class="${a === '–' && !me.pro ? 'off' : ''}"><span>${esc(f)}</span><b>${esc(yours === '✓' ? 'Included' : yours === '–' ? 'Pro only' : yours)}</b>${locked ? '<i class="lock-chip">Pro: ' + esc(b === '✓' ? 'included' : b) + '</i>' : ''}</li>`; }).join('')}</ul>
@@ -2524,6 +2543,7 @@ function renderSettings() {
 
 /* ------------------------------------------------------------------ admin dashboard */
 const fmtINR = paise => '₹' + Math.round(paise / 100).toLocaleString('en-US');
+const usd = n => '$' + n.toFixed(2);  // dollars, for what the AI costs
 const fmtUSD = cents => '$' + Math.round(cents / 100).toLocaleString('en-US');
 const fmtN = n => (n || 0).toLocaleString('en-US');
 const pct = (a, b) => b ? Math.round(a / b * 1000) / 10 + '%' : '–';
@@ -2562,6 +2582,7 @@ async function renderAdmin(days = 30) {
         <form id="grantForm" class="grant-form">
           <input class="input" name="email" type="email" required placeholder="Their account email">
           <input class="input" name="days" type="number" min="1" max="400" value="30" required aria-label="Days">
+          <input class="input" name="resumes" type="number" min="0" max="200" placeholder="AI resumes (blank: one a day, 50 at most)" aria-label="AI resumes">
           <input class="input" name="note" maxlength="300" placeholder="Why, e.g. CU batch free month">
           <button class="btn primary" type="submit">Grant Pro</button>
         </form></details>
@@ -2594,6 +2615,12 @@ async function renderAdmin(days = 30) {
         <h3 style="margin-top:18px">SEO pages · ${fmtN(d.seo_views)} views</h3>
         ${table(d.seo_pages || [], [['Page', r => `<a href="${esc(r.name)}" target="_blank" rel="noopener">${esc(r.name)}</a>`], ['Views', r => fmtN(r.n), 1]])}
         <p class="hint" style="margin:6px 0 0">People only, crawlers left out. Clicks through to the app show up above as <code>seo</code>.</p></section>
+      <section class="panel"><h3>AI spend</h3>
+        ${table([['Today', `${usd(d.ai.today)} of ${usd(d.ai.daily_budget)}`], ['This month', `${usd(d.ai.month)} of ${usd(d.ai.monthly_budget)}`],
+          [`AI resumes, last ${days} days`, fmtN(d.ai.resumes)], ['Average cost of one', d.ai.resumes ? usd(d.ai.per_resume) : '–'], ['Dearest one', d.ai.resumes ? usd(d.ai.dearest) : '–']],
+          [['', r => r[0]], ['', r => r[1], 1]])}
+        <p class="hint" style="margin:6px 0 0">At either budget the AI pauses for everyone and you get an email, as you do at 80%. Change them with <code>AI_DAILY_BUDGET_USD</code> and <code>AI_MONTHLY_BUDGET_USD</code>.</p>
+        ${d.ai.top.length ? `<h3 style="margin-top:18px">Who used the most</h3>${table(d.ai.top, [['Account', r => esc(r.email)], ['Cost', r => usd(r.usd), 1]])}` : ''}</section>
       <section class="panel"><h3>Where visitors come from</h3>
         ${table(d.referrers, [['Referrer', r => esc(r.name)], ['Visitors', r => fmtN(r.visitors), 1]])}
 </section>
@@ -2628,7 +2655,7 @@ async function renderAdmin(days = 30) {
   };
   $('#grantForm').onsubmit = async e => {
     e.preventDefault(); const f = Object.fromEntries(new FormData(e.target));
-    try { await api('/api/admin/grant', { method: 'POST', json: { ...f, days: +f.days } }); toast(`Gave ${f.email} ${f.days} days of Pro`); e.target.reset(); }
+    try { await api('/api/admin/grant', { method: 'POST', json: { ...f, days: +f.days, resumes: f.resumes === '' ? null : +f.resumes } }); toast(`Gave ${f.email} ${f.days} days of Pro`); e.target.reset(); }
     catch (err) { toast(err.message); }
   };
   $$('.chart').forEach(el => barChart(el, d.series, el.dataset.k, el.dataset.money ? fmtUSD : fmtN));

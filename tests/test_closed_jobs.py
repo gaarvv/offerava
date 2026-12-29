@@ -205,7 +205,7 @@ def test_no_ai_resume_is_written_for_a_posting_that_has_closed():
     wrote, real = [], (sources.still_open, server._ai_usage, server.Actor, server._base_resume)
     try:
         sources.still_open = lambda j: False
-        server._ai_usage = lambda user: {"left": 1, "pro": False, "limit": 1}
+        server._ai_usage = lambda user: {"left": 1, "pro": True, "limit": 5, "credits": 9}
         server.Actor = Resume
         server._base_resume = lambda *a: wrote.append(a)
         try:

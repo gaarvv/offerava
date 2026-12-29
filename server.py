@@ -37,6 +37,7 @@ from pydantic import BaseModel, Field
 import ai
 import alerts
 import ats
+import aimeter
 import capexempt
 import companies
 import everify
@@ -58,13 +59,10 @@ from sources import log
 HERE = Path(__file__).parent
 CFG = json.loads((HERE / "config.json").read_text(encoding="utf-8"))
 FREE_ATS_PER_DAY = int(os.environ.get("FREE_ATS_PER_DAY", "3"))
-FREE_TAILORS = int(os.environ.get("FREE_TAILORS", "1"))       # lifetime trial of the Pro tailoring
 PRO_TAILORS_PER_DAY = int(os.environ.get("PRO_TAILORS_PER_DAY", "25"))  # cost guard
 FREE_MATCHES = int(os.environ.get("FREE_MATCHES", "10"))  # free plan: full details for the top N fitting jobs
-# One free AI resume a day shows what it does; Pro is for applying in earnest. Every visitor also draws on the same
-# AI quota, so free use is what makes paying users wait (Gemini free tier).
-FREE_AI_PER_DAY = int(os.environ.get("FREE_AI_RESUMES_PER_DAY", "1"))   # AI-written resumes, reset at midnight US Eastern
-PRO_AI_PER_DAY = int(os.environ.get("PRO_AI_RESUMES_PER_DAY", "25"))
+# Everything the AI does is part of a pass: free accounts and visitors never reach a model. How much of it a pass gets,
+# and what stops it, is in aimeter.py (payments.PLANS has the resumes in each pass).
 GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "")
 GOOGLE_CLIENT_SECRET = os.environ.get("GOOGLE_CLIENT_SECRET", "")
 TRACK_STATUSES = ("saved", "applied", "interview", "offer", "rejected")
@@ -177,6 +175,11 @@ def current_user(request: Request):
 
 def is_pro(user) -> bool:
     return (user["pro_until"] or 0) > time.time()
+
+
+def _need_pass(what: str) -> HTTPException:
+    """402: the page answers it with the passes and their prices."""
+    return HTTPException(402, f"{what} come with a pass. Passes are paid once and never renew.")
 
 
 def is_admin(user) -> bool:
@@ -433,7 +436,8 @@ def public_config() -> dict:
             "companies": companies, "db_down": down,
             "cities": list(livesearch.CITIES),
             "experience": livesearch.EXPERIENCE, "writer": resumeai.ai_enabled(), "h1b_fy": h1b.LATEST_FY, "support": SUPPORT_EMAIL,
-            "limits": {"free_ai": FREE_AI_PER_DAY, "pro_ai": PRO_AI_PER_DAY, "referral_days": payments.REFERRAL_DAYS}}
+            "limits": {"ai_per_day": aimeter.PER_DAY, "referral_days": payments.REFERRAL_DAYS,
+                       "referral_resumes": payments.REFERRAL_RESUMES}}
 
 
 @app.post("/api/logout")
@@ -545,9 +549,8 @@ def me(request: Request):
         "admin": is_admin(user), "grad_year": user["grad_year"], "verified": bool(user["verified"]),
         "alerts": user["alerts"] is None or bool(user["alerts"]),
         "prefs": json.loads(user["prefs"] or "{}"),
-        "limits": {"ats_per_day": FREE_ATS_PER_DAY, "free_tailors": FREE_TAILORS,
-                   "pro_tailors_per_day": PRO_TAILORS_PER_DAY},
-        "usage": _usage(user["id"]),
+        "limits": {"ats_per_day": FREE_ATS_PER_DAY, "pro_tailors_per_day": PRO_TAILORS_PER_DAY},
+        "usage": _usage(user["id"]), "ai": _ai_usage(user),
         "features": {"email": emailer.enabled(), "ai": ai.enabled()},
         "orders": _my_orders(user["id"]),
         "payments": _my_payments(user["id"]),
@@ -819,7 +822,7 @@ def _actor(request: Request, response: Response | None = None, create: bool = Fa
 
 
 def _ist_day_start(now: float | None = None) -> float:
-    """Midnight US Eastern today, when the daily AI allowance resets. (The name is from the India version.)"""
+    """Midnight US Eastern today, when the day's AI resumes reset. (The name is from the India version.)"""
     from datetime import datetime, timedelta, timezone
     now = time.time() if now is None else now
     try:
@@ -831,16 +834,14 @@ def _ist_day_start(now: float | None = None) -> float:
 
 
 def _ai_usage(user) -> dict:
-    """AI resumes written today (US Eastern): the free plan gets FREE_AI_PER_DAY, Pro PRO_AI_PER_DAY; both reset at midnight."""
-    if not user:
-        return {"signed_in": False, "used": 0, "limit": FREE_AI_PER_DAY, "left": 0, "pro": False,
-                "resets_at": _ist_day_start() + 86400}
-    start = _ist_day_start()
-    used = conn().execute("SELECT COUNT(*) FROM ai_resumes WHERE user_id=? AND created>=? AND status!='failed'",
-                          (user["id"], start)).fetchone()[0]
-    limit = PRO_AI_PER_DAY if is_pro(user) else FREE_AI_PER_DAY
-    return {"signed_in": True, "used": used, "limit": limit, "left": max(0, limit - used), "pro": is_pro(user),
-            "resets_at": start + 86400}
+    """The AI resumes this person can have written now. `credits` are left in the pass, `left` is how many of them today
+    (US Eastern) still allows. Without a pass, none."""
+    out = {"signed_in": bool(user), "pro": bool(user) and is_pro(user), "used": 0, "limit": aimeter.PER_DAY, "left": 0,
+           "credits": 0, "resets_at": _ist_day_start() + 86400}
+    if out["pro"]:
+        used, credits = aimeter.used_today(user["id"]), aimeter.credits(user["id"])
+        out.update(used=used, credits=credits, left=max(0, min(aimeter.PER_DAY - used, credits)))
+    return out
 
 
 def _understood(res: dict | None) -> dict | None:
@@ -857,7 +858,7 @@ def _understood(res: dict | None) -> dict | None:
 
 @app.get("/api/profile")
 def profile(request: Request):
-    """Where this visitor or account is in the flow: resume, what we understood, search preferences, AI allowance."""
+    """Where this visitor or account is in the flow: resume, what we understood, search preferences, AI resumes left."""
     a = _actor(request)
     res = a.resume() if a else None
     p = a.prefs() if a else None
@@ -881,8 +882,8 @@ def _store_reading(a: Actor, filename: str, text: str, u: dict) -> dict:
 @app.post("/api/profile/resume")
 async def profile_resume(request: Request, response: Response, file: UploadFile = File(...)):
     """Step one for everyone: upload a resume; we read it and suggest titles, experience and cities. The rule-based
-    reading comes back at once; the page then sends the same file to /api/profile/resume/read, and the AI's closer
-    reading (tens of seconds on a busy model) replaces it when it's ready."""
+    reading comes back at once. With a pass, the page then sends the same file to /api/profile/resume/read, and the AI's
+    closer reading (tens of seconds on a busy model) replaces it when it's ready."""
     _rate_limit(f"upload:{request.client.host if request.client else ''}", limit=12, window=600)
     text = await _read_upload(file)
     a = _actor(request, response, create=True)
@@ -891,7 +892,7 @@ async def profile_resume(request: Request, response: Response, file: UploadFile 
     else:
         track("resume_upload", visitor=_visitor(request), utm="guest")
     return {"resume": _store_reading(a, file.filename or "resume", text, resumeai.understand(text, ai=False)),
-            "ai_pending": resumeai.ai_enabled()}
+            "ai_pending": resumeai.ai_enabled() and bool(a.user) and is_pro(a.user)}
 
 
 @app.post("/api/profile/resume/read")
@@ -904,11 +905,14 @@ async def profile_resume_read(request: Request, file: UploadFile = File(...)):
     text = await _read_upload(file)
     if not res or res["text"] != text:
         raise HTTPException(409, "A different resume is on file now")
+    if not a.user or not is_pro(a.user) or not resumeai.ai_enabled() or not aimeter.may_read(a.user["id"]):
+        return {"resume": _understood(res)}  # no pass, or enough uploads read today: the quick reading stands
     pdf = None
     if (file.filename or "").lower().endswith(".pdf"):  # the AI reads the file itself, which extraction mangles
         await file.seek(0)
         pdf = await file.read(MAX_UPLOAD + 1)
-    u = resumeai.understand(text, pdf)
+    with aimeter.on_behalf(a.user["id"]):
+        u = resumeai.understand(text, pdf)
     if not u.get("ai"):
         return {"resume": _understood(res)}  # the model was unavailable: the quick reading stands
     old = res["parsed"] or {}
@@ -1071,17 +1075,23 @@ class AiResumeIn(BaseModel):
 
 def _base_resume(user_id: int, res: dict) -> dict:
     """The resume to tailor, in the builder's shape: the builder's own fields when the current resume was made there
-    (and not hand-edited as LaTeX), otherwise the uploaded file as we read it."""
+    (and not hand-edited as LaTeX), otherwise the uploaded file as we read it. A resume uploaded before the pass was
+    bought was read by rules only, so the AI reads it here, once, before writing from it."""
     b = res.get("builder") or {}
     if res["filename"] in BUILDER_FILES and b and not b.get("tex"):
         return {k: b.get(k) for k in ("basics", "summary", "experience", "projects", "education", "skills", "extras") if k in b}
     if res["parsed"] and res["parsed"].get("resume"):
         if res["parsed"].get("ai"):
             return res["parsed"]["resume"]
-        # Read by rules: read it again, so fixes to the reader reach resumes uploaded before them. Keep a name they
-        # corrected by hand.
-        base = resumeai.to_builder(resumeai.rule_read(res["text"]))
-        base["basics"]["name"] = (res["parsed"]["resume"].get("basics") or {}).get("name") or base["basics"]["name"]
+        # Read by rules: read it again (the AI, or the rules as they are today). Keep a name they corrected by hand.
+        u, old = resumeai.understand(res["text"]), res["parsed"]
+        base, name = u["resume"], (old["resume"].get("basics") or {}).get("name")
+        if name and (old.get("name_set") or not u["ai"]):
+            base.setdefault("basics", {})["name"] = name
+        if u["ai"]:
+            u.pop("text", None)  # the scores they've seen came from the text on file, so that stays
+            conn().execute("UPDATE resumes SET parsed=? WHERE user_id=?",
+                           (json.dumps({**u, "name_set": bool(old.get("name_set"))}), user_id))
         return base
     u = resumeai.understand(res["text"])  # resumes uploaded before this was built, or LaTeX edited by hand
     conn().execute("UPDATE resumes SET parsed=? WHERE user_id=?", (json.dumps(u), user_id))
@@ -1141,12 +1151,14 @@ def _finish_scores(doc: dict, job, yoe: float) -> tuple[int, dict]:
 def ai_resume_start(body: AiResumeIn, request: Request, user=Depends(current_user)):
     """Start an AI resume for one job. Writes the first draft now; the client then asks for each polishing pass."""
     use = _ai_usage(user)
+    if not use["pro"]:
+        raise _need_pass("AI resumes")
+    no_credits = HTTPException(402, "You’ve used every AI resume in your pass. Another pass adds more, and its days.")
+    day_full = HTTPException(429, f"That’s your {aimeter.PER_DAY} AI resumes for today. More at midnight Eastern time.")
+    if use["credits"] <= 0:
+        raise no_credits
     if use["left"] <= 0:
-        when = "at midnight"
-        if use["pro"]:
-            raise HTTPException(429, f"That's all {use['limit']} AI resumes for today. More {when}.")
-        raise HTTPException(402, f"You've used today's {use['limit']} free AI resumes. Pro writes up to {PRO_AI_PER_DAY} a day, "
-                                 f"or come back {when}.")
+        raise day_full
     _rate_limit(f"ai:{user['id']}", limit=6, window=120)
     res = Actor("user", user).resume()
     if not res:
@@ -1154,8 +1166,30 @@ def ai_resume_start(body: AiResumeIn, request: Request, user=Depends(current_use
     j = _job_for(body.job_key, body.jd)
     if jobstore.check_open([j], budget=6.0):  # before any AI work: a resume for a closed posting is wasted
         raise HTTPException(410, f"{j.company} has closed this posting on its job board since we last read it, so we "
-                                 "didn't write a resume for it, and it doesn't count toward today's limit. "
+                                 "didn't write a resume for it, and none was taken from your pass. "
                                  "Pick another match.")
+    ref = secrets.token_hex(8)  # what this resume's AI work is counted under
+    slot = None
+    if resumeai.ai_enabled():  # taken before any work, so clicks in several tabs can't share one; without the AI it's free
+        try:
+            slot = aimeter.take(user["id"])
+        except aimeter.NoCredits:
+            raise no_credits
+        except aimeter.DayFull:
+            raise day_full
+    try:
+        with aimeter.on_behalf(user["id"], ref):
+            rid = _write_draft(body, user, res, j, ref)
+    except Exception:
+        if slot:
+            aimeter.give_back(user["id"], slot)
+        raise
+    track("ai_resume", user_id=user["id"], visitor=_visitor(request), path=j.key[:200], utm="ai" if slot else "rules")
+    return _ai_view(_ai_row(rid, user), user)
+
+
+def _write_draft(body: AiResumeIn, user, res: dict, j, ref: str) -> int:
+    """The first draft, saved. Returns its id."""
     base = _base_resume(user["id"], res)
     yoe = float(user["yoe"] or 0)
     before = resumeai.score(res["text"], res["skills"], yoe, j)
@@ -1163,7 +1197,7 @@ def ai_resume_start(body: AiResumeIn, request: Request, user=Depends(current_use
     jd = j.description or f"{j.title} at {j.company}."
     have, missing, allowed = before["matched"], before["missing"], pot["can_add"]
     x = {"ai": resumeai.ai_enabled(), "potential": pot["score"], "parts_before": before["parts"], "url": j.url,
-         "location": j.location, "used_jd": len(body.jd.strip()) >= 200, "jd": jd[:30000], "allowed": allowed,
+         "location": j.location, "used_jd": len(body.jd.strip()) >= 200, "jd": jd[:30000], "allowed": allowed, "ref": ref,
          "have": have, "missing": [m for m in missing if m not in allowed]}
     now = time.time()
     try:
@@ -1171,26 +1205,33 @@ def ai_resume_start(body: AiResumeIn, request: Request, user=Depends(current_use
             out = resumeai.write_pass("draft", res["text"], base, j, jd, allowed, have, x["missing"], None, [])
         else:
             out = resumeai.quick_tailor(base, res["text"], j)
-    except resumeai.AIBusy as e:  # nothing is counted against the allowance when the first draft fails
+    except resumeai.AIBusy as e:  # the resume goes back to the pass when the first draft fails
         log(f"ai resume draft: AI busy for user {user['id']}: {e!r}")
-        raise HTTPException(503, f"{e} This one wasn’t counted against today’s AI resumes.",
+        raise HTTPException(503, f"{e} This one wasn’t counted, so your pass still has it.",
                             headers={"Retry-After": str(e.retry_in)})
     except Exception as e:
         log(f"ai resume draft failed for user {user['id']}: {e!r}")
         raise HTTPException(502, "The AI writer couldn't start this one. Try again in a minute. "
-                                 "It wasn’t counted against today’s AI resumes.")
+                                 "It wasn’t counted, so your pass still has it.")
     doc, problems, flags = resumeai.guard(out["resume"], base, res["text"], j)
     x.update(changes=out["changes"], to_fill_in=out["to_fill_in"], flags=flags, problems=problems)
     done = not x["ai"]
     after, parts_after = _finish_scores(doc, j, yoe)
     x["parts_after"] = parts_after
-    rid = conn().execute(
+    return conn().execute(
         "INSERT INTO ai_resumes(user_id, job_key, title, company, created, updated, stage, status, data, score_before, "
         "score_after, extra) VALUES(?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id",
         (user["id"], j.key, j.title, j.company, now, now, 1, "done" if done else "running",
          json.dumps({"resume": doc, "base": base}), before["score"], after, json.dumps(x))).fetchone()[0]
-    track("ai_resume", user_id=user["id"], visitor=_visitor(request), path=j.key[:200], utm="ai" if x["ai"] else "rules")
-    return _ai_view(_ai_row(rid, user), user)
+
+
+def _paid_for(x: dict, user) -> bool:
+    """Whether the AI may keep working on this resume: it was started on a pass (and finishes even if the pass ends
+    meanwhile), or there is a pass now. Resumes from when free accounts had one a day are neither."""
+    return bool(x.get("ref")) or is_pro(user)
+
+
+NOT_FULLY_CHECKED = "This one needed more work than usual, so its last checks were skipped. Read every line before you send it."
 
 
 class NextIn(BaseModel):
@@ -1203,6 +1244,8 @@ def ai_resume_next(rid: int, body: NextIn, user=Depends(current_user)):
     r = _ai_row(rid, user)
     if r["status"] == "done":
         return _ai_view(r, user)
+    if not body.finish and not _paid_for(json.loads(r["extra"] or "{}"), user):
+        raise _need_pass("The remaining checks")
     db = conn()
     # One pass at a time: a second click (or tab) waits for the first instead of paying for the pass twice.
     took = db.execute("UPDATE ai_resumes SET status='busy', updated=? WHERE id=? AND (status='running' OR "
@@ -1220,9 +1263,10 @@ def ai_resume_next(rid: int, body: NextIn, user=Depends(current_user)):
     else:
         name = resumeai.PASSES[stage][0]
         try:
-            out = resumeai.write_pass(name, res["text"], d["base"], j, x.get("jd") or j.description or "", x.get("allowed", []),
-                                      x.get("have", []), x.get("missing", []), d["resume"], x.get("problems", []),
-                                      outreach=is_pro(user))
+            with aimeter.on_behalf(user["id"], x.get("ref") or f"id{rid}"):
+                out = resumeai.write_pass(name, res["text"], d["base"], j, x.get("jd") or j.description or "",
+                                          x.get("allowed", []), x.get("have", []), x.get("missing", []), d["resume"],
+                                          x.get("problems", []), outreach=True)
             doc, problems, flags = resumeai.guard(out["resume"], d["base"], res["text"], j)
             d["resume"] = doc
             x.update(changes=out["changes"] or x.get("changes", []), to_fill_in=out["to_fill_in"], flags=flags,
@@ -1233,6 +1277,9 @@ def ai_resume_next(rid: int, body: NextIn, user=Depends(current_user)):
             stage += 1
             if stage >= len(resumeai.PASSES):
                 status = "done"
+        except aimeter.Spent:  # at its ceiling: what's written is good, and it says which checks it didn't get
+            status, x["error"] = "done", ""
+            x["flags"] = [*x.get("flags", []), NOT_FULLY_CHECKED]
         except Exception as e:  # keep the last good version; the client can retry or finish with it
             log(f"ai resume pass {name} failed for {rid}: {e!r}")
             x["error"] = (f"{e} Your resume so far is saved: keep it, or try this step again later."
@@ -1278,11 +1325,16 @@ def ai_resume_fit(rid: int, body: FitIn, user=Depends(current_user)):
         j = _job_for(r["job_key"], x.get("jd", "") if x.get("used_jd") else "")
         res = Actor("user", user).resume()
         try:
-            if x.get("ai"):
-                out = resumeai.fit_pass(body.status, body.lines, res["text"], d["base"], j, x.get("jd") or j.description or "",
-                                        x.get("allowed", []), x.get("have", []), x.get("missing", []), d["resume"])
-                doc = out["resume"]
-            else:
+            doc = None
+            if x.get("ai") and _paid_for(x, user):
+                try:
+                    with aimeter.on_behalf(user["id"], x.get("ref") or f"id{rid}"):
+                        doc = resumeai.fit_pass(body.status, body.lines, res["text"], d["base"], j,
+                                                x.get("jd") or j.description or "", x.get("allowed", []), x.get("have", []),
+                                                x.get("missing", []), d["resume"])["resume"]
+                except (aimeter.Spent, resumeai.AIBusy) as e:
+                    log(f"ai resume fit for {rid} by the rules: {e}")
+            if doc is None:
                 doc = resumeai.rule_fit(body.status, body.lines, d["resume"], d["base"], j)
             doc, problems, flags = resumeai.guard(doc, d["base"], res["text"], j)
         except Exception as e:  # keep the version they have; it's still a good resume, just not page-exact yet
@@ -1730,15 +1782,16 @@ def job_tailor(body: JobIn, user=Depends(current_user)):
     if is_pro(user):
         if used["tailor_today"] >= PRO_TAILORS_PER_DAY:
             raise HTTPException(429, f"That's {PRO_TAILORS_PER_DAY} tailored resumes today. More tomorrow!")
-    elif used["tailor_total"] >= FREE_TAILORS:
-        raise HTTPException(402, "Tailored resumes and referral messages are part of Pro.")
+    else:
+        raise _need_pass("Tailored resumes and referral messages")
     _require_unlocked(user, body.job_key)
     _rate_limit(f"tailor:{user['id']}", limit=6, window=60)
     j, text = _job(body.job_key), _resume_text(user["id"])
     result, note = None, ""
     if ai.enabled():
         try:
-            result = ai.tailor(text, j.title, j.company, j.description, user["name"] or "").model_dump() | {"ai": True}
+            with aimeter.on_behalf(user["id"]):
+                result = ai.tailor(text, j.title, j.company, j.description, user["name"] or "").model_dump() | {"ai": True}
         except Exception as e:  # any API problem: fall back to the rule-based version rather than failing
             log(f"tailor failed for user {user['id']}: {e!r}")
             note = "The AI writer is busy, so these are rule-based suggestions. Try again in a minute."
@@ -1876,7 +1929,7 @@ def _maybe_user(request: Request):
 def _plans(email: str | None) -> dict:
     m = payments.mode(email)
     return {"mode": m, "test": m == "dodo" and payments.DODO_TEST,  # a test checkout says so, and which card to use
-            "limits": {"ats_per_day": FREE_ATS_PER_DAY, "free_tailors": FREE_TAILORS, "free_matches": FREE_MATCHES},
+            "limits": {"ats_per_day": FREE_ATS_PER_DAY, "free_matches": FREE_MATCHES, "ai_per_day": aimeter.PER_DAY},
             "plans": [{"id": k, **v} for k, v in payments.PUBLIC_PLANS.items()],
             "resume_fix_open": _resume_fix_open()}
 
@@ -2035,6 +2088,21 @@ def _notify_admins(subject: str, body_html: str, short: str = "") -> None:
     growth.telegram(f"{short or subject}\nConfirm it: {growth.SITE_URL}/admin")
 
 
+def _ai_budget_alert(period: str, spent: float, budget: float) -> None:
+    """Email only: the Telegram chat may be the public jobs channel."""
+    stopped = spent >= 0.98 * budget
+    var = "AI_DAILY_BUDGET_USD" if period == "today" else "AI_MONTHLY_BUDGET_USD"
+    for addr in ADMIN_EMAILS:
+        emailer.send(addr, f"Offerava AI: ${spent:.2f} of ${budget:g} spent {period}",
+                     f"<p>The AI has cost <b>${spent:.2f}</b> {period}, of a ${budget:g} budget.</p><p>"
+                     + ("New AI resumes are paused until it resets." if stopped else "At the budget, new AI resumes pause.")
+                     + f" To allow more, raise {var} on Vercel and redeploy.</p>"
+                     + emailer.button(f"{growth.SITE_URL}/admin", "See who used what"))
+
+
+aimeter.alert = _ai_budget_alert
+
+
 class VerifyIn(BaseModel):
     razorpay_order_id: str
     razorpay_payment_id: str = ""
@@ -2180,8 +2248,9 @@ def admin_kit(order_id: str, user=Depends(current_user)):
     r = conn().execute("SELECT text, skills FROM resumes WHERE user_id=?", (o["user_id"],)).fetchone()
     if not r or not (r["text"] or "").strip():
         raise HTTPException(400, "This customer has no resume on file")
-    k = fulfil.kit(r["text"], o["notes"] or "", o["name"] or "", o["email"], set(json.loads(r["skills"] or "[]")),
-                   o["yoe"] or 0, CFG)
+    with aimeter.on_behalf(o["user_id"], f"fix-{order_id}"):
+        k = fulfil.kit(r["text"], o["notes"] or "", o["name"] or "", o["email"], set(json.loads(r["skills"] or "[]")),
+                       o["yoe"] or 0, CFG)
     conn().execute("UPDATE payments SET kit=? WHERE order_id=?", (json.dumps(k), order_id))
     return k
 
@@ -2291,6 +2360,7 @@ def admin_resume(user_id: int, user=Depends(current_user)):
 class GrantIn(BaseModel):
     email: str = Field(max_length=200)
     days: int = Field(ge=1, le=400)
+    resumes: int | None = Field(default=None, ge=0, le=200)   # AI resumes; None: one a day, 50 at most
     note: str = Field(default="", max_length=300)
 
 
@@ -2300,7 +2370,7 @@ def admin_grant(body: GrantIn, user=Depends(current_user)):
     row = conn().execute("SELECT id FROM users WHERE email=?", (body.email.strip().lower(),)).fetchone()
     if not row:
         raise HTTPException(404, "No account with that email. Ask them to sign up first.")
-    payments.grant_manual(row["id"], body.days, body.note.strip())
+    payments.grant_manual(row["id"], body.days, body.note.strip(), body.resumes)
     return {"ok": True}
 
 
@@ -2461,7 +2531,7 @@ def admin_stats(days: int = 30, user=Depends(current_user)):
                    "revenue_inr": count(f"SELECT SUM(amount) FROM payments WHERE status='paid' AND NOT {usd}"),
                    "waitlist": count("SELECT COUNT(DISTINCT user_id) FROM events WHERE kind='pass_notify'")},
         "first_uploaders": _first_uploaders_paid(),
-        "funnel": _funnel(since),
+        "funnel": _funnel(since), "ai": aimeter.report(since),
         "seo_pages": [dict(r) for r in db.execute(
             "SELECT path AS name, COUNT(*) AS n FROM events WHERE kind='seo_view' AND ts>=? "
             "GROUP BY path ORDER BY n DESC LIMIT 12", (since,))],

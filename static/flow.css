@@ -515,3 +515,18 @@ body:has(#fpop:not([hidden])) .tabbar{visibility:hidden}
 /* Companies: the list loads 24 at a time */
 .co-more{grid-column:1/-1;display:flex;justify-content:center;padding:12px 0 4px}
 .co-more .hint{margin-left:6px;font-weight:400}
+
+/* the passes, where the AI resume would be written */
+.paywall h4{text-wrap:balance}
+.paywall p{max-width:56ch}
+.pass-picks{display:grid;gap:8px;margin:0 0 14px}
+.pass-pick{all:unset;box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:60px;padding:10px 16px;border:1px solid var(--line-2);border-radius:10px;background:var(--surface);color:var(--fg)}
+.pass-pick > span{display:grid;gap:2px;min-width:0}
+.pass-pick b{font-weight:600;font-size:15px}
+.pass-pick small{font-size:13.5px;color:var(--mute)}
+.pass-pick .pp-price{font-size:19px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.pass-pick .pp-price .was{font-size:13px;font-weight:500;color:var(--dim)}
+button.pass-pick{cursor:pointer;transition:border-color .15s,background-color .15s}
+button.pass-pick:hover{border-color:var(--acc);background:var(--acc-soft)}
+button.pass-pick:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+button.pass-pick:disabled{opacity:.6;cursor:progress}

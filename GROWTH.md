@@ -92,7 +92,7 @@ and shows per channel how many added a resume, made an account, wrote an AI resu
 
 ## Pricing tactics
 
-- Free stays useful: every job, every score, every filter, one AI resume a day. The pass is for more AI resumes.
+- Free stays useful: every job, every score, every filter, what a rewrite could add. AI resumes are what the pass is for.
 - The 3-month Season pass is the anchor (OPT clocks and recruiting seasons are about 3 months).
 - Launch code: 30% off for the first 100 buyers, with a real end date. Per-school codes for attribution.
 - If the dashboard shows checkouts started and not finished, add a cheaper one-week pass before cutting prices.

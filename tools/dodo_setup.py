@@ -23,7 +23,7 @@ sys.path.insert(0, str(ROOT))
 from payments import PLANS, USD_PLANS  # noqa: E402  (the prices the site shows are the prices made here)
 
 VERCEL = [shutil.which("vercel") or "vercel", "--global-config", str(Path.home() / ".vercel-bestfit"), "--scope", "garv-shrivastavas-projects"]
-DESCRIPTION = "Offerava Pro for {days} days, paid once: up to 25 tailored resumes a day, referral notes and cold emails, " \
+DESCRIPTION = "Offerava Pro for {days} days, paid once: {resumes} tailored resumes, each with a referral note and cold email, " \
               "and an email when a strong new match posts. Doesn't renew."
 
 
@@ -68,7 +68,7 @@ def main(apply: bool):
             continue
         print(f"  {plan}: {name} ${p['amount'] / 100:.2f} one-time  {'-> making it' if apply else '(would make it)'}")
         if apply:
-            body = {"name": name, "description": DESCRIPTION.format(days=p["days"]), "tax_category": "saas",
+            body = {"name": name, "description": DESCRIPTION.format(days=p["days"], resumes=p["resumes"]), "tax_category": "saas",
                     "price": {"type": "one_time_price", "currency": "USD", "price": p["amount"], "discount": 0,
                               "purchasing_power_parity": False, "tax_inclusive": False}}
             m = s.post(base + "/products", json=body, timeout=30)

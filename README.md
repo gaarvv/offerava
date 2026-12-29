@@ -8,7 +8,8 @@ Workday boards plus the Amazon, Google, Microsoft, Apple, IBM, Atlassian and Ora
 older than 90 days and recruiters' test listings, scores every opening against your resume out of 100 with the parts
 shown, reads each posting's own words for years of experience, visa sponsorship (`usfacts.py`) and pay, and writes a
 one-page LaTeX resume for the job you pick without inventing anything. US geography lives in `region.py`.
-AI resumes need a free account (1 a day, reset at midnight US Eastern); a paid pass raises that to 25.
+AI resumes are for accounts with a pass: 15, 25 or 50 of them (Sprint, Month, Season), up to 5 a day. `aimeter.py` meters every
+model call and holds the limits: per resume, per account and for the whole site, a day and a month.
 Payments are not wired for the US yet: the landing page shows the proposed passes ($12 / 2 weeks, $19 / 30 days,
 $39 / 3 months, none of them renewing) and its buttons lead to sign-up.
 
