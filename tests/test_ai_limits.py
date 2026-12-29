@@ -18,8 +18,9 @@ os.environ.update(DB_PATH=os.path.join(tempfile.mkdtemp(prefix="oo-limits-"), "a
                   AI_PROVIDER="anthropic", ANTHROPIC_API_KEY="test", ANTHROPIC_BASE_URL="http://127.0.0.1:9",
                   GEMINI_API_KEY="", ADMIN_EMAILS="boss@offerava.test")
 for _k in ("AI_RESUMES_PER_DAY", "AI_RESUME_CEILING_USD", "AI_DAILY_BUDGET_USD", "AI_MONTHLY_BUDGET_USD",
-           "AI_RESUMES_PER_PASS", "ANTHROPIC_WRITER_MODEL", "ANTHROPIC_MODEL"):
+           "AI_RESUMES_PER_PASS", "ANTHROPIC_RESUME_EFFORT", "ANTHROPIC_MODEL"):
     os.environ.pop(_k, None)
+os.environ["ANTHROPIC_RESUME_MODEL"] = "claude-opus-5-5"  # the dearest writer in use, so the limits are tested at their tightest
 if os.environ.get("TEST_DB") == "mongo":
     import mongomock  # noqa: E402
     import db  # noqa: E402

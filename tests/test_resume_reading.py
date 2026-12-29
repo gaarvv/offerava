@@ -160,6 +160,15 @@ def test_a_company_and_its_place_are_told_apart():
         assert (e["company"], e["location"]) == want, (head, e)
 
 
+def test_a_degree_under_a_year_is_not_a_number_with_a_unit():
+    """"May 2026" above "M.S. in Computer Science" read as 2026m, and every such resume was flagged for it."""
+    n = resumeai._numbers
+    assert n("Aug 2024 – May 2026\nM.S. in Computer Science") == {"2024", "2026"}
+    assert n("2026 M.S.") == {"2026"} and n("2026 M.Eng") == {"2026"}
+    assert n("12M rows") == n("12 million rows")
+    assert n("$2.1M, 40k users, 12 million rows, 99.9%, 150+, 3x, 5 m") == {"2.1m", "40k", "12m", "99.9%", "150+", "3x", "5m"}
+
+
 if __name__ == "__main__":
     failed = 0
     for name, fn in [(k, v) for k, v in dict(globals()).items() if k.startswith("test_") and callable(v)]:

@@ -10,7 +10,7 @@
                            are copied from the original; skills and numbers the original doesn't support are flagged
     quick_tailor(...)      the no-API version: reorders and re-headlines the resume for the job, invents nothing
 
-On Claude, the resume model is ANTHROPIC_RESUME_MODEL (default Claude Opus 5.5) and reading an upload uses
+On Claude, the resume model is ANTHROPIC_RESUME_MODEL (default Claude Sonnet 5.6) and reading an upload uses
 ANTHROPIC_MODEL (default Claude Haiku 5.5). On Gemini, both use GEMINI_MODEL, then GEMINI_FALLBACK_MODELS when it's busy.
 
 Both are for accounts with a pass: every call goes through aimeter.call(), which refuses one made for nobody and stops at
@@ -32,7 +32,7 @@ from skills import LOW_SIGNAL, extract_skills
 from sources import log
 
 READ_MODEL = os.environ.get("ANTHROPIC_MODEL", "claude-haiku-5-5")
-WRITE_MODEL = os.environ.get("ANTHROPIC_RESUME_MODEL", "claude-opus-5-5")
+WRITE_MODEL = os.environ.get("ANTHROPIC_RESUME_MODEL", "claude-sonnet-5-6")
 WRITE_EFFORT = os.environ.get("ANTHROPIC_RESUME_EFFORT", "medium")
 GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.6-flash")
 # The newest free-tier model can queue a request for minutes; on a busy answer or a timeout, the next one is tried.
@@ -137,6 +137,8 @@ def _ask(kind: str, system: str, blocks: list, schema: type[BaseModel]) -> BaseM
         spend.claude(r)
     if r.stop_reason == "refusal" or r.parsed_output is None:
         raise RuntimeError("The AI writer declined this one.")
+    if r.stop_reason == "schema_enforcement_failed":  # Sonnet and Opus 5.6: the answer didn't fit the form
+        raise RuntimeError("The AI writer’s answer came back garbled. Try again.")
     if r.stop_reason == "max_tokens":
         raise RuntimeError("The AI writer ran out of room. Try again.")
     return r.parsed_output
@@ -1318,7 +1320,7 @@ def _keep_file_facts(doc: dict, rule: dict, text: str) -> None:
 
 def _fallback(model: str) -> dict:
     """Server-side refusal fallbacks for the models that support them."""
-    if model in ("claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5", "claude-fable-5-1"):
+    if model in ("claude-opus-5-6", "claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-6", "claude-sonnet-5-5", "claude-fable-5-1"):
         return {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"}
     return {}
 
@@ -1529,11 +1531,13 @@ def _closest(item: dict, pool: list[dict], fields: tuple[str, ...]) -> dict | No
     return None
 
 
-_NUM = re.compile(r"(?<![\w.])\d[\d,]*(?:\.\d+)?\s*(?:%|\+|x\b|k\b|l\b|lakh|cr|crore|million|m\b)?", re.I)
+# The unit is on the number's own line and isn't the start of a degree: "May 2026" above "M.S. in ..." is not 2026m.
+_NUM = re.compile(r"(?<![\w.])\d[\d,]*(?:\.\d+)?[^\S\n]*(?:%|\+|(?:x|k|l|m)\b(?!\.\w)|lakh|cr|crore|million)?", re.I)
 
 
 def _numbers(text: str) -> set[str]:
-    return {re.sub(r"[\s,]", "", m.group(0)).lower() for m in _NUM.finditer(text or "")}
+    """The numbers in a text, with their units; 12M and 12 million are the same number."""
+    return {re.sub(r"[\s,]", "", m.group(0)).lower().replace("million", "m") for m in _NUM.finditer(text or "")}
 
 
 def guard(doc: dict, base: dict, original_text: str, job) -> tuple[dict, list[str], list[str]]:
