@@ -131,11 +131,11 @@ def _job(title, company="Acme", *, posted="2026-12-01", min_years=None, location
                            extra={"min_years": min_years})
 
 
-def _find(jobs, q):
+def _find(jobs, q, **kw):
     real = server._tracked_jobs, server._domain_of
     server._tracked_jobs, server._domain_of = (lambda: jobs), (lambda company, url="": "")
     try:
-        return server.find_jobs(SimpleNamespace(client=SimpleNamespace(host="test")), q)
+        return server.find_jobs(SimpleNamespace(client=SimpleNamespace(host="test")), q, **kw)
     finally:
         server._tracked_jobs, server._domain_of = real
 
@@ -160,6 +160,56 @@ def test_find_needs_every_word_and_lists_an_opening_once():
     assert [(j["title"], j["company"]) for j in r["jobs"]] == [("Data Engineer", "Acme"), ("Data Engineer", "Stripe")], r
     assert r["matched"] == 3                                   # openings counted before the repeats collapse
     assert _find(jobs, "d")["jobs"] == [] and _find(jobs, "  ")["jobs"] == []
+
+
+def test_find_reads_places_and_skills_pages_and_narrows():
+    jobs = [_job(f"Data Engineer {i}", company="Stripe") for i in range(30)] + [_job("Data Engineer", company="Austin Labs", location="Austin, TX", min_years=0)]
+    r = _find(jobs, "data new york")
+    assert r["matched"] == 30 and len(r["jobs"]) == 20, r                    # a place counts, and there's more to come
+    more = _find(jobs, "data new york", offset=20)["jobs"]
+    assert len(more) == 10 and not {j["key"] for j in more} & {j["key"] for j in r["jobs"]}
+    assert [j["company"] for j in _find(jobs, "data engineer", newgrad=True)["jobs"]] == ["Austin Labs"]
+    # a new grad role that names no number of years still says who it's for: the page words it from the level
+    assert all(j["min_years"] == 0 or j["level"] in ("intern", "fresher") for j in _find(jobs, "data engineer", newgrad=True)["jobs"])
+    assert {j["company"] for j in _find(jobs, "data engineer", record=True)["jobs"]} == {"Stripe"}
+    # typed as the title of one posting and the place of another: the title comes first
+    assert _find([_job("Data Engineer", location="Austin, TX"), _job("Austin Programme Lead")], "austin")["jobs"][0]["title"] == "Austin Programme Lead"
+
+
+def test_every_employer_uscis_lists_is_on_the_companies_page():
+    from fastapi.testclient import TestClient
+    import employers
+    assert employers.count() > 100_000
+    c = TestClient(server.app)
+    first = c.get("/api/companies").json()
+    assert first["matched"] > employers.count() - 2000 and len(first["companies"]) == 60, first["matched"]
+    # the pages join up: nothing twice, and the last one ends the list
+    seen = []
+    for off in range(0, 600, 60):
+        seen += [(x["name"], x.get("state"), x.get("city")) for x in c.get(f"/api/companies?offset={off}").json()["companies"]]
+    assert len(seen) == 600 == len(set(seen))
+    end = c.get(f"/api/companies?offset={first['matched'] - 1}").json()["companies"]
+    assert len(end) == 1 and not c.get(f"/api/companies?offset={first['matched']}").json()["companies"]
+    # a company we read has its own card, so its legal names aren't listed again; typed, they find that card
+    names = [x["name"] for x in c.get("/api/companies?q=google").json()["companies"]]
+    assert names[0] == "Google" and "Google LLC" not in names, names[:4]
+    assert "Amazon" in [x["name"] for x in c.get("/api/companies?q=amazon development center").json()["companies"]]
+    # one we don't read is found by name, with USCIS's numbers and where it is
+    x = c.get("/api/companies?q=infosys").json()["companies"][0]
+    assert x["name"] == "Infosys Limited" and x["state"] == "TX" and x["h1b"]["new"] > 1000 and len(x["years"]) == 5, x
+    assert not x["tracked"] and x["jobs"] == 0
+    here = c.get("/api/companies?loc=Chicago&industry=Health care").json()
+    assert here["matched"] > 50 and all(e["industry"] == "Health care" for e in here["companies"] if not e.get("listed")), here["matched"]
+
+
+def test_the_directory_sorts_a_typed_name_by_how_well_it_fits():
+    import employers
+    got = [employers.row(i)["name"] for i in employers.find("deloitte")[:3]]
+    assert got and all("deloitte" in n.lower() for n in got), got
+    assert not employers.find("zzqx nobody")
+    assert employers.words("AT&T Services, Inc.") == "at t services inc"
+    r = employers.row(0)
+    assert r["h1b"]["new"] == r["years"][0]["new"] and [y["fy"] for y in r["years"]] == sorted(employers.years(), reverse=True)
 
 
 def test_company_counts_are_worked_out_once_per_pool():

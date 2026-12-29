@@ -1,4 +1,5 @@
-"""Build h1b_data.py: each company's approved H-1B petitions, from USCIS's public H-1B Employer Data Hub.
+"""Build h1b_data.py (each company's approved H-1B petitions) and h1b_employers.tsv.gz (every employer's), from USCIS's
+public H-1B Employer Data Hub.
 
     python tools/h1b_build.py <folder with one CSV per fiscal year, the year in its name> [--review] [--partial YYYY]
 
@@ -19,13 +20,19 @@ Matching a company to USCIS's legal names is the risky part: a wrong match would
   2. or the company's name followed only by corporate words (AMAZON COM SERVICES, GOOGLE LLC, META PLATFORMS);
   3. or a hand-checked alias in ALIASES (SpaceX is SPACE EXPLORATION TECHNOLOGIES).
 Anything else is left unmatched. --review prints every company's matched legal names to check by eye.
+
+h1b_employers.tsv.gz needs no matching: it lists each employer with an approval in these years as USCIS names it, one
+line each (employers.py reads it). Two employers can share a name, so they're told apart by the last four digits of the
+tax ID in the files and by state; the digits themselves are not kept.
 """
 import csv
+import gzip
+import io
 import json
 import re
 import sqlite3
 import sys
-from collections import defaultdict
+from collections import Counter, defaultdict
 from functools import lru_cache
 from pathlib import Path
 
@@ -171,6 +178,11 @@ def site_companies() -> list[str]:
     db = ROOT / "data" / "us.db"
     if db.exists():
         names |= {r[0] for r in sqlite3.connect(db).execute("select distinct company from jobs") if r[0]}
+    try:  # one already on record stays on it, whichever machine this runs on
+        import h1b_data
+        names |= {r["name"] for r in h1b_data.DATA.values() if companies.key(r["name"]) not in {companies.key(n) for n in names}}
+    except ImportError:  # the first build
+        pass
     return sorted(names)
 
 
@@ -197,6 +209,81 @@ def matches(company: str, employer: str) -> bool:
     return False
 
 
+def field(row: dict, *starts: str) -> str:
+    """The first column whose name starts with one of these; USCIS pads some headers and renames others between years."""
+    for start in starts:
+        for k, v in row.items():
+            if k and k.strip().startswith(start):
+                return (v or "").strip()
+    return ""
+
+
+# words a legal name keeps in capitals, or writes its own way, when the rest is put in title case
+KEEP = {"LLC", "LLP", "LP", "PC", "PA", "PLLC", "PLC", "USA", "US", "NA", "IT", "II", "III", "IV", "AI", "MD", "DDS", "DMD", "IBM", "HP",
+        "NYC", "NY", "NJ", "TX", "UC", "SAP", "AT&T", "CVS", "UPS", "GE", "BMW", "KPMG", "HCL", "NTT", "TCS", "LTI", "EY", "RSM",
+        "BNP", "HSBC", "UBS", "SUNY", "CUNY", "UCLA", "USC", "MIT", "3M", "PNC", "TD", "AMD", "NXP", "ASML", "TSMC", "LG", "DBA"}
+OWN = {"INC": "Inc", "CORP": "Corp", "CO": "Co", "LTD": "Ltd", "PVT": "Pvt", "PBC": "PBC", "AND": "and", "OF": "of", "THE": "the",
+       "FOR": "for", "AT": "at", "IN": "in", "ON": "on", "DE": "de"}
+
+
+def nice(name: str) -> str:
+    """INFOSYS LIMITED -> Infosys Limited. The files are all capitals; this only changes case and spacing."""
+    out = []
+    for i, w in enumerate(re.sub(r"\s+", " ", name).strip(" ,.").split(" ")):
+        bare = w.strip(",.()").upper()
+        if bare in KEEP or re.fullmatch(r"(?:[A-Z]\.){2,}", w) or (re.search(r"\d", bare) and len(bare) < 5):
+            out.append(w.upper())
+        elif bare in OWN and (i or bare not in ("THE", "OF", "AT", "IN", "ON", "FOR", "AND", "DE")):
+            out.append(w.upper().replace(bare, OWN[bare]))
+        elif len(bare) <= 4 and bare.isalpha() and not re.search(r"[AEIOUY]", bare):  # no vowel: initials, not a word
+            out.append(w.upper())
+        else:
+            out.append(re.sub(r"[A-Za-z]+('S\b)?", lambda m: m.group(0)[0].upper() + m.group(0)[1:].lower(), w))
+    return " ".join(out)
+
+
+INDUSTRY = {"54": "Professional and technical services", "31": "Manufacturing", "62": "Health care", "52": "Finance and insurance",
+            "51": "Information and software", "61": "Education", "42": "Wholesale trade", "23": "Construction", "44": "Retail",
+            "56": "Business support services", "81": "Other services", "53": "Real estate", "48": "Transport and warehousing",
+            "72": "Hotels and restaurants", "22": "Utilities", "92": "Public administration", "71": "Arts and recreation",
+            "55": "Company management", "21": "Mining, oil and gas", "11": "Farming and forestry"}
+
+
+def write_directory(people: dict, years: list[int], brands: dict[str, str]) -> None:
+    """One line per employer: name, trade name, city, state, industry, the company on the site it belongs to, then new and
+    continuing approvals for each year. Most new approvals in the latest years first."""
+    # One employer's petitions can carry a mistyped tax ID (Infosys has five), so the same name in the same state is one
+    # employer; the same name in another state with another tax ID is somebody else.
+    merged: dict = {}
+    for (legal, _), p in people.items():
+        state = p["places"].most_common(1)[0][0][1] if p["places"] else ""
+        m = merged.setdefault((legal, state), {"names": Counter(), "places": Counter(), "industry": Counter(), "years": {}})
+        for k in ("names", "places", "industry"):
+            m[k].update(p[k])
+        for y, (a, b) in p["years"].items():
+            have = m["years"].get(y, (0, 0))
+            m["years"][y] = (have[0] + a, have[1] + b)
+    rows = []
+    for (legal, _), p in merged.items():
+        per = [p["years"].get(y, (0, 0)) for y in years]
+        if not any(n or c for n, c in per):
+            continue
+        raw = p["names"].most_common(1)[0][0]
+        first, _, trade = re.sub(r"\bD[ /.]?B[ /.]?A\b\.?", "\0", raw, flags=re.I).partition("\0")
+        (city, state) = p["places"].most_common(1)[0][0] if p["places"] else ("", "")
+        ind = p["industry"].most_common(1)[0][0] if p["industry"] else ""
+        rows.append((per, [nice(first or raw), nice(trade), nice(city), state.upper(), INDUSTRY.get(ind[:2], ""), brands.get(legal, "")]))
+    rows.sort(key=lambda r: ([-(n + 0) for n, _ in reversed(r[0])], -sum(c for _, c in r[0]), r[1][0]))
+    buf = io.StringIO()
+    buf.write("\t".join(["name", "trade", "city", "state", "industry", "company"] + [f"{k}{y}" for y in years for k in ("new", "cont")]) + "\n")
+    for per, cells in rows:
+        # zeros are left empty: most employers file in one or two of the years
+        buf.write("\t".join([c.replace("\t", " ") for c in cells] + [str(v or "") for pair in per for v in pair]) + "\n")
+    with open(ROOT / "h1b_employers.tsv.gz", "wb") as f, gzip.GzipFile("", "wb", 9, f, mtime=0) as z:  # same input, same bytes
+        z.write(buf.getvalue().encode())
+    print(f"{len(rows):,} employers; wrote h1b_employers.tsv.gz")
+
+
 def _check_aliases() -> None:
     """A dict literal keeps the last of two equal keys without a word, which once undid Adobe's exact match."""
     import ast
@@ -220,6 +307,7 @@ def build(folder: Path, review: bool):
     if not years:
         raise SystemExit(f"no h1b_datahubexport-YYYY.csv files in {folder}")
     emp = defaultdict(lambda: defaultdict(lambda: [0, 0, 0, 0]))   # employer -> year -> [ia, id, ca, cd]
+    people: dict = {}   # (legal name, last four of the tax ID) -> what the directory says about the employer
     totals = {}
     for y, f in years.items():
         with open(f, newline="", encoding="utf-8-sig", errors="replace") as fh:
@@ -233,9 +321,19 @@ def build(folder: Path, review: bool):
                     i = (0 if m.startswith("New Employment") else 2) + (1 if m.endswith("Denial") else 0)
                     if m.endswith(("Approval", "Denial")):
                         try:
-                            v[i] += int(str(r.get("Measure Values") or "0").replace(",", "") or 0)
+                            got = int(str(r.get("Measure Values") or "0").replace(",", "") or 0)
                         except ValueError:
-                            pass
+                            continue
+                        v[i] += got
+                        if got and m.endswith("Approval"):
+                            p = people.setdefault((n, field(r, "Tax ID").zfill(4)), {"names": Counter(), "places": Counter(), "industry": Counter(), "years": {}})
+                            a, b = p["years"].get(y, (0, 0))
+                            p["years"][y] = (a + got, b) if i == 0 else (a, b + got)
+                            p["names"][r.get("Employer") or r.get("Employer (Petitioner) Name")] += got
+                            if place := field(r, "Petitioner City"):
+                                p["places"][(place, field(r, "Petitioner State"))] += got
+                            if ind := field(r, "Industry"):
+                                p["industry"][ind] += got
                     continue
                 for i, col in enumerate(("Initial Approval", "Initial Denial", "Continuing Approval", "Continuing Denial")):
                     try:
@@ -257,7 +355,7 @@ def build(folder: Path, review: bool):
             del years[y]
             for v in emp.values():
                 v.pop(y, None)
-    out, unmatched = {}, []
+    out, unmatched, brands = {}, [], {}
     names = list(emp)
     for company in site_companies():
         hit = [e for e in names if matches(company, e)]
@@ -276,6 +374,8 @@ def build(folder: Path, review: bool):
             continue
         hit.sort(key=lambda e: -sum(emp[e][y][0] + emp[e][y][2] for y in emp[e]))
         out[companies.key(company)] = {"name": company, "years": per, "legal_names": hit[:6]}
+        for e in hit:
+            brands.setdefault(e, company)
         if review:
             last = per[max(per)]
             print(f"{company:32} FY{max(per)} new {last['new']:5}  cont {last['continuing']:5}  <- {hit[:4]}{' +' + str(len(hit) - 4) if len(hit) > 4 else ''}")
@@ -286,6 +386,7 @@ def build(folder: Path, review: bool):
         f'Fiscal years: {", ".join(str(y) for y in sorted(years))}. Keyed by companies.key(name)."""\n'
         f"LATEST_FY = {latest}\nYEARS = {sorted(years)}\nSOURCE = \"https://www.uscis.gov/tools/reports-and-studies/h-1b-employer-data-hub\"\n"
         f"DATA = {body}\n", encoding="utf-8")
+    write_directory(people, sorted(years), brands)
     print(f"\n{len(out)} companies matched, {len(unmatched)} without USCIS approvals or a safe match; wrote h1b_data.py")
     if review:
         print("unmatched:", ", ".join(unmatched))

@@ -5,7 +5,7 @@
   "functions": {
     "api/index.py": {
       "maxDuration": 300,
-      "includeFiles": "{*.py,config.json,static/**}"
+      "includeFiles": "{*.py,config.json,h1b_employers.tsv.gz,static/**}"
     }
   },
   "headers": [

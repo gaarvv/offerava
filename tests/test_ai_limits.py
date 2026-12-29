@@ -48,7 +48,7 @@ JOBS = [livesearch.finish(Job("Greenhouse", f"L{i}", "Software Engineer", f"Nort
                               f"https://northwind.test/jobs/{i}", DESC, time.strftime("%Y-%m-%d"))) for i in range(3)]
 livesearch.search = lambda p, budget=24.0: (JOBS, {"Greenhouse": {"ok": True, "n": len(JOBS)}})
 server._rate_limit = lambda *a, **k: None  # the burst limits are not what's tested here
-server.jobstore.check_open = lambda jobs, **k: []
+server.jobstore.check_open = lambda jobs, **k: set()
 
 
 class FakeClaude:
