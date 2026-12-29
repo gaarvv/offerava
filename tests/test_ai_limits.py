@@ -274,6 +274,22 @@ def test_a_finished_resume_takes_one_and_the_last_one_asks_for_another_pass():
     assert r.status_code == 402 and "Another pass" in r.json()["detail"], r.text
 
 
+def test_the_dashboard_shows_whether_a_pass_can_still_be_refunded():
+    """Refunds are for 5 or fewer AI resumes since paying; resumes from before the purchase don't count."""
+    fresh()
+    c = person(14)
+    start(c)
+    time.sleep(0.02)
+    _buy(c.uid, "sprint")
+    start(c, 1), start(c, 2)
+    boss = TestClient(server.app)
+    creds = {"email": "boss@offerava.test", "password": "correct-horse-1", "name": "Boss"}
+    if boss.post("/api/signup", json=creds).status_code != 200:
+        boss.post("/api/login", json=creds)
+    rows = boss.get("/api/admin/stats").json()["payments"]
+    assert next(r for r in rows if r["plan"] == "sprint")["ai_since"] == 2, rows[:3]
+
+
 def test_five_a_day_then_tomorrow():
     fresh()
     c = person(30)

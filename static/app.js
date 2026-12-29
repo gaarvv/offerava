@@ -289,6 +289,7 @@ const FAQ = cfg => {
 const perDay = () => state.config?.limits?.ai_per_day ?? 5;
 const passes = () => (state.plans?.plans || []).filter(p => p.resumes);
 const passRange = () => { const n = passes().map(p => p.resumes); return n.length ? `${Math.min(...n)} to ${Math.max(...n)}` : '15 to 50'; };
+const REFUND = 'Full refund within 7 days if you’ve written 5 or fewer AI resumes.';  // the policy itself: legal.html#refunds
 const aiResumes = n => `${n} AI resume${n === 1 ? '' : 's'}`;
 const PLAN_FEATURES = p => [`${p?.resumes ? aiResumes(p.resumes) : 'AI resumes'}, up to ${perDay()} a day`, 'A referral note and cold email with each', 'Email when a strong new match posts', 'Everything in Free'];
 const FREE_FEATURES = () => ['Every job and every score', 'Visa filters: H-1B record, E-Verify, cap-exempt', 'What a rewrite could add to each score', 'Resume builder and job tracker'];
@@ -1390,7 +1391,7 @@ function paywallHTML(j, title = 'AI resumes come with a pass', note = '') {
     ${!state.plans ? '<div class="spinner" style="margin:24px auto"></div>' : list.length ? `<div class="pass-picks">${list.map(pick).join('')}</div>` : ''}
     ${!closed ? '' : store.get('oo.notified', false) ? '<p>Passes go on sale soon. We’ll email you when they do.</p>'
       : '<p>Passes go on sale soon.</p><button type="button" class="btn primary" data-act="notify">Email me when they do</button>'}
-    <p class="hint">Paid once, never renews. Full refund within 7 days. Up to ${perDay()} AI resumes a day.</p>
+    <p class="hint">Paid once, never renews. Up to ${perDay()} AI resumes a day. ${REFUND}</p>
     ${state.me ? '' : '<p class="hint">Already have a pass? <button type="button" class="linkish" data-act="login">Log in</button></p>'}</div>`;
 }
 
@@ -2301,7 +2302,7 @@ async function renderBilling(q) {
     <div class="panel compare"><h3>Free vs Pro</h3><table class="tbl cmp"><thead><tr><th></th><th>Free</th><th>Pro</th></tr></thead><tbody>
       ${COMPARE(state.plans.limits)
         .map(([f, a, b]) => `<tr><td>${f}</td><td>${a}</td><td><b>${b}</b></td></tr>`).join('')}</tbody></table></div>
-    <p class="hint" style="margin-top:22px">Payments are handled by Dodo Payments, our merchant of record, by card, Apple Pay or Google Pay; Dodo also takes care of any sales tax. Passes never renew. See our <a href="/legal#refunds">refund policy</a>.</p>
+    <p class="hint" style="margin-top:22px">Payments are handled by Dodo Payments, our merchant of record, by card, Apple Pay or Google Pay; Dodo also takes care of any sales tax. Passes never renew. ${REFUND} See our <a href="/legal#refunds">refund policy</a>.</p>
   </div>`;
   $$('[data-plan]').forEach(b => b.onclick = () => checkout(b.dataset.plan));
   $('#notifyMe')?.addEventListener('click', () => notifyMe(''));
@@ -2628,7 +2629,8 @@ async function renderAdmin(days = 30) {
         ${table(d.referrers, [['Referrer', r => esc(r.name)], ['Visitors', r => fmtN(r.visitors), 1]])}
 </section>
       <section class="panel"><h3>Recent payments</h3>
-        ${table(d.payments, [['When', r => when(r.created)], ['Customer', r => esc(r.email)], ['Plan', r => esc(r.plan)],
+        <p class="hint" style="margin:0 0 6px">A pass is refundable within 7 days of paying, with 5 or fewer AI resumes since. Refund it in Dodo.</p>
+        ${table(d.payments, [['When', r => when(r.created)], ['Customer', r => esc(r.email)], ['Plan', r => esc(r.plan)], ['AI resumes since', r => r.ai_since == null ? '–' : fmtN(r.ai_since), 1],
           ['Status', r => `<span class="st ${r.status === 'paid' ? 'ok' : ''}">${r.status === 'paid' ? '● Paid' : '○ ' + esc(r.status)}</span>`], ['Amount', r => (r.currency === 'USD' ? fmtUSD : fmtINR)(r.amount), 1]])}</section>
       <section class="panel"><h3>Newest users</h3>
         ${table(d.recent_users, [['Email', r => esc(r.email)], ['Joined', r => when(r.created)], ['Plan', r => r.pro_until * 1000 > Date.now() ? 'Pro' : 'Free']])}

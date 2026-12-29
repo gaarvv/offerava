@@ -2523,11 +2523,15 @@ def admin_stats(days: int = 30, user=Depends(current_user)):
     ai_cost["fees"] = sum(payments.fees(s["amount"], s["status"] == "refunded") for s in sales) / 100
     ai_cost["kept"] = sum(s["amount"] for s in sales if s["status"] == "paid") / 100 - ai_cost["fees"] - ai_cost["spent"]
 
+    def ai_since(p):  # whether a pass can still be refunded (legal.html#refunds): AI resumes written since it was paid
+        return count("SELECT COUNT(*) FROM ai_resumes WHERE user_id=? AND created>=? AND status!='failed'",
+                     p["user_id"], p["paid_at"]) if p["paid_at"] else None
+
     return {
         "today": window(1), "week": window(7), "period": window(days), "days": days, "series": series,
         "referrers": top("ref"), "pages": top("path"),
-        "payments": [{**dict(r), "currency": payments.currency(r["plan"])} for r in db.execute(
-            "SELECT p.created, p.plan, p.amount, p.status, u.email FROM payments p JOIN users u ON u.id=p.user_id "
+        "payments": [{**dict(r), "currency": payments.currency(r["plan"]), "ai_since": ai_since(r)} for r in db.execute(
+            "SELECT p.created, p.plan, p.amount, p.status, p.user_id, p.paid_at, u.email FROM payments p JOIN users u ON u.id=p.user_id "
             "ORDER BY p.created DESC LIMIT 12")],
         "recent_users": [dict(r) for r in db.execute(
             "SELECT email, created, pro_until FROM users ORDER BY created DESC LIMIT 10")],
