@@ -17,14 +17,17 @@
 <link rel="stylesheet" href="/static/ui.css">
 <link rel="stylesheet" href="/static/latex.css">
 <script>
-/* Libraries only some pages use, fetched when a page asks for them (OO.load('confetti')). */
+/* Libraries only some pages use, fetched when a page asks for them (OO.load('confetti')): the address, and the hash the
+   file must have. guard.py lists the same addresses. */
 window.OO = {
-  lazy: { sortable: "https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js",
-          confetti: "https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.4/dist/confetti.browser.min.js" },
+  lazy: { sortable: ["https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js",
+                     "sha384-HZZ/fukV+9G8gwTNjN7zQDG0Sp7MsZy5DDN6VfY3Be7V9dvQpEpR2jF2HlyFUUjU"],
+          confetti: ["https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.4/dist/confetti.browser.min.js",
+                     "sha384-JSZXO0kKYHTylAsDYTb+7Kg2eUyalm19b8Pydcdf8sQ1cCKYZr9lLahoKT9+LFY5"] },
   loading: {},
   load(k) {
     return this.loading[k] ||= new Promise((ok, fail) => {
-      const s = document.createElement('script'); s.src = this.lazy[k]; s.async = true;
+      const s = document.createElement('script'); s.crossOrigin = 'anonymous'; [s.src, s.integrity] = this.lazy[k]; s.async = true;
       s.onload = ok; s.onerror = () => { delete this.loading[k]; fail(new Error('Could not load ' + k)); };
       document.head.append(s);
     });
@@ -109,8 +112,11 @@ document.addEventListener('click', e => {
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script>document.getElementById("sfYear").textContent=new Date().getFullYear()</script>
 <!--BOOT-->
+<script>
+window.OO_BOOT = JSON.parse(document.getElementById('boot')?.textContent || '{}');
+document.getElementById('sfYear').textContent = new Date().getFullYear();
+</script>
 <!-- Deferred, all from this origin: they download alongside the stylesheets and run in order once the page is parsed. -->
 <script src="/static/latex.js" defer></script>
 <script src="/static/stamp.js" defer></script>

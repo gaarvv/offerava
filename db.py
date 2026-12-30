@@ -74,6 +74,7 @@ CREATE TABLE IF NOT EXISTS ai_resumes (
 );
 CREATE INDEX IF NOT EXISTS ai_resumes_user ON ai_resumes(user_id, created);
 CREATE TABLE IF NOT EXISTS ai_spend (k TEXT PRIMARY KEY, usd REAL, calls INTEGER, updated REAL);
+CREATE TABLE IF NOT EXISTS rate_limits (k TEXT PRIMARY KEY, n INTEGER, until REAL);
 """
 
 # Columns added after launch: (table, column, type). Applied on startup if missing.
@@ -157,10 +158,10 @@ def _db_name(uri: str) -> str:
 
 def use_mongo(client, dbname: str = "bestfit_test"):
     """Tests: every thread's connection over this MongoDB client (mongomock, or a real one) instead of SQLite."""
-    global MONGO, PG, _mongo_client
+    global MONGO, PG, _mongo_client, _local
     MONGO, PG, _mongo_client = True, False, client
     os.environ["MONGODB_DB"] = dbname
-    _local.conn = None
+    _local = threading.local()  # every thread's: a reused worker thread would keep the old database
     return conn()
 
 

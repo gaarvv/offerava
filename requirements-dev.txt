@@ -1,0 +1,4 @@
+# What the tests need on top of the site itself. Vercel installs requirements.txt only.
+-r requirements.txt
+httpx>=0.27
+mongomock>=4.3

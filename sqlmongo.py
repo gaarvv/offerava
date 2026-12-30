@@ -33,7 +33,6 @@ import sqlglot
 from sqlglot import exp
 
 _IST = timezone(timedelta(hours=5, minutes=30))
-SCHEMA_VERSION = "1"  # bump when the indexes below change, so the next start builds them
 BULK_BYTES = 4_000_000  # one bulk upsert's size; Atlas's free tier dropped a 1,000-job batch
 BULK_OPS = 200
 _sleep = time.sleep  # tests replace it
@@ -612,8 +611,12 @@ class MongoConn:
 
     # -- setup
     def _ensure_indexes(self, indexes):
+        """Once per set of tables and indexes, so a table added later gets its unique index on the next start. Without
+        one, two upserts at the same moment make two rows, and a count (ai_spend, rate_limits) splits between them."""
         meta = self.db["__meta"]
-        if (meta.find_one({"_id": "schema"}) or {}).get("v") == SCHEMA_VERSION:
+        shape = repr([(t.name, t.pk, t.unique) for t in self.tables.values()] + [indexes, EXTRA_INDEXES])
+        mark = "schema:" + hashlib.sha256(shape.encode()).hexdigest()[:16]
+        if meta.find_one({"_id": mark}):
             return
         for t in self.tables.values():
             c = self.db[t.name]
@@ -623,7 +626,7 @@ class MongoConn:
                 c.create_index([(k, 1) for k in u], unique=True, name=f"{t.name}_{'_'.join(u)}_unique")
         for table, cols in indexes + EXTRA_INDEXES:
             self.db[table].create_index([(k, 1) for k in cols], name=f"{table}_{'_'.join(cols)}")
-        meta.update_one({"_id": "schema"}, {"$set": {"v": SCHEMA_VERSION}}, upsert=True)
+        meta.update_one({"_id": mark}, {"$set": {"built": True}}, upsert=True)
 
     def _coll(self, name):
         if name not in self.tables:
@@ -897,7 +900,14 @@ class MongoConn:
                 pipe = self._upsert_pipeline(t, d, sets, args)
                 f = {k: d[k] for k in keys}
                 if returning is not None or len(docs) == 1:
-                    after = coll.find_one_and_update(f, pipe, upsert=True, return_document=True, projection={"_id": 0}, **kw)
+                    def go():
+                        return coll.find_one_and_update(f, pipe, upsert=True, return_document=True, projection={"_id": 0}, **kw)
+                    try:
+                        after = go()
+                    except _dup_errors():  # someone else added the same row a moment before: now it's an update
+                        if self._session is not None:
+                            raise
+                        after = go()
                     n += 1
                     last = after.get(t.autoinc) if t.autoinc else None
                     if returning is not None:

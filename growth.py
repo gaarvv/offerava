@@ -167,14 +167,18 @@ def close() -> str:
             f'<div class="wrap sf-bottom">© {datetime.now(IST).year} Offerava. Every job links to the employer’s own posting.</div></footer>')
 
 
+# Its hash is in the site's security policy (guard.py), so it has to be the same on every page.
+STAMP_SCRIPT = ('<script>addEventListener("DOMContentLoaded",()=>document.querySelectorAll("[data-stamp]").forEach('
+                'b=>{b.innerHTML=Stamp.svg(JSON.parse(b.dataset.stamp))}))</script>')
+
+
 def _stamps(cos: list[dict]) -> str:
     """Companies' H-1B stamps, drawn by static/stamp.js. The page's text gives the same numbers, so it's fine without them."""
     if not cos:
         return ""
     each = "".join(f'<div data-stamp="{html.escape(json.dumps({"name": c["name"], "h1b": {"fy": c["fy"], "new": c["new"]}}))}"></div>' for c in cos)
     return (f'<div class="mast-stamps{" many" if len(cos) > 1 else ""}">{each}</div><script src="/static/stamp.js" defer></script>'
-            '<script>addEventListener("DOMContentLoaded",()=>document.querySelectorAll("[data-stamp]").forEach('
-            'b=>{b.innerHTML=Stamp.svg(JSON.parse(b.dataset.stamp))}))</script>')
+            + STAMP_SCRIPT)
 
 
 def _shell(title: str, desc: str, canonical: str, utm: str, h1: str, lead: str, side: str, main: str,

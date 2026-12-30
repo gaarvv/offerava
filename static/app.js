@@ -1499,8 +1499,9 @@ function printResume(R) {
   w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(fileBase(R))}</title>
     <link rel="stylesheet" href="${location.origin}/static/latex.css">
     <style>@page{size:A4;margin:0}html,body{margin:0;background:#fff}.tex-page{min-height:0;-webkit-box-decoration-break:clone;box-decoration-break:clone}.tex-page-break{border:0;margin:0}</style></head>
-    <body><div class="tex-page" style="${TeX.fitStyle(R.fit)}">${TeX.render(resumeTeX(R)).html}</div>
-    <script>document.fonts.ready.then(()=>setTimeout(()=>{print()},250))<\/script></body></html>`);
+    <body><div class="tex-page" style="${TeX.fitStyle(R.fit)}">${TeX.render(resumeTeX(R)).html}</div></body></html>`);
+  // From here, not from a script in that window: the site's security policy covers it too and allows no new scripts.
+  w.addEventListener('load', () => w.document.fonts.ready.then(() => setTimeout(() => w.closed || w.print(), 250)));
   w.document.close();
 }
 function downloadTeX(R) {
@@ -1529,10 +1530,10 @@ const CM_BASE = 'https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/';
 let cmLoad = null;
 function loadCodeMirror() {
   if (window.CodeMirror?.modes?.stex) return Promise.resolve(window.CodeMirror);
-  const add = (tag, attrs) => new Promise((ok, no) => { const el = Object.assign(document.createElement(tag), attrs); el.onload = ok; el.onerror = no; document.head.append(el); });
-  cmLoad ||= add('link', { rel: 'stylesheet', href: CM_BASE + 'codemirror.min.css' })
-    .then(() => add('script', { src: CM_BASE + 'codemirror.min.js' }))
-    .then(() => add('script', { src: CM_BASE + 'mode/stex/stex.min.js' }))
+  const add = (tag, attrs) => new Promise((ok, no) => { const el = Object.assign(document.createElement(tag), { crossOrigin: 'anonymous' }, attrs); el.onload = ok; el.onerror = no; document.head.append(el); });
+  cmLoad ||= add('link', { rel: 'stylesheet', href: CM_BASE + 'codemirror.min.css', integrity: 'sha384-zaeBlB/vwYsDRSlFajnDd7OydJ0cWk+c2OWybl3eSUf6hW2EbhlCsQPqKr3gkznT' })
+    .then(() => add('script', { src: CM_BASE + 'codemirror.min.js', integrity: 'sha384-ZYmwuq4n2gOcNxMSiJ6jyTj+BbIrilr7p6dlq6q5nmSWKmsH9UU4K1qqjycMkfmR' }))
+    .then(() => add('script', { src: CM_BASE + 'mode/stex/stex.min.js', integrity: 'sha384-n2wtKiiFdL2aVjOQU5/wAHr99MFhapi3cCgkCmuoYubaWJEBZ4pJQKZvwtPBC6Zj' }))
     .then(() => window.CodeMirror)
     .catch(e => { cmLoad = null; throw e; });
   return cmLoad;
@@ -1580,7 +1581,7 @@ async function renderBuilder() {
         <div id="formWrap"><div class="tex-note" id="formNote" hidden></div>
           ${imported ? `<div class="tex-note b-import" id="importNote"><b>Filled in from ${esc(imported)}.</b> Check each section: PDFs sometimes split words or put a line under the wrong heading.</div>` : ''}
           <nav class="b-nav" id="bNav" aria-label="Resume sections"></nav>
-          <form class="form" id="form" onsubmit="return false"></form></div>
+          <form class="form" id="form"></form></div>
         <div id="texWrap" hidden><div class="tex-note" id="texNote"></div>
           <div class="tex-editor"><textarea id="texArea" spellcheck="false" autocapitalize="off" aria-label="LaTeX source"></textarea></div></div>
       </div>
@@ -1597,6 +1598,7 @@ async function renderBuilder() {
     </div></div>`;
 
   const form = $('#form');
+  form.addEventListener('submit', e => e.preventDefault());
   // Wide screens: the preview stays in view beside the form (scrolling on its own), and shows the part of the page
   // being edited, so a change near the end of the resume is in sight as it's typed.
   const SECTION = { summary: 'Summary', education: 'Education', experience: 'Experience', projects: 'Projects', skills: 'Technical Skills' };
@@ -2490,8 +2492,9 @@ function openReceipt(x) {
       ${row('Plan', esc(x.plan_name))}${row('Validity', `${x.days} days${x.valid_until ? ` · Pro until ${fmtDate(x.valid_until)}` : ''}`)}
       ${row('Paid with', esc(x.method) + (x.utr ? ` · UTR ${esc(x.utr)}` : ''))}${row('Amount', money(x.amount, x.currency))}</table>
     <p class="m">One-time payment. Nothing renews automatically.${(x.method || '').includes('Dodo') ? ' Your tax invoice comes from Dodo Payments, our merchant of record.' : ''} Refund policy: ${esc(location.host)}/legal#refunds</p>
-    <p style="margin-top:22px"><button onclick="print()">Print or save as PDF</button></p></body></html>`);
+    <p style="margin-top:22px"><button>Print or save as PDF</button></p></body></html>`);
   w.document.close();
+  w.document.querySelector('button').onclick = () => w.print();
 }
 
 async function checkout(plan, notes) {

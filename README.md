@@ -62,6 +62,7 @@ either, the workflow falls back to calling the site's own `/api/cron/refresh`, w
 | Email (reset, verification) + Pro job alerts via Resend | `emailer.py`, `alerts.py` |
 | Resume Fix delivery kit (retired; finishes old India orders) | `fulfil.py` |
 | Abandoned-checkout, Pro-expiring and win-back emails | `lifecycle.py` |
+| Rate limits (shared by every server, in the database) and the browser security headers | `guard.py` |
 | Vercel entrypoint, daily cron, 2nd refresh via GitHub Actions | `api/index.py`, `vercel.json`, `.github/workflows/refresh.yml` |
 | Frontend, no build step: the shared look (type, colour, buttons, bar, footer), the app's screens, the pages the server draws, the H-1B stamps | `static/base.css`, `ui.css`, `pages.css`, `stamp.js` |
 | Frontend: the landing page, the app, its palette and shortcuts, the LaTeX preview | `static/landing.js`, `app.js`, `ux.js`, `latex.js` |
@@ -72,11 +73,13 @@ Matching runs against the cached pool, so a user's matches come back in millisec
 ## Tests
 
 ```
-pip install pytest httpx mongomock
-for t in tests/test_*.py; do python "$t" || break; done
+pip install -r requirements-dev.txt
+python tests/run_all.py
 ```
 
-Run each file on its own like this: some of them share state and fail when pytest runs them all in one process.
+GitHub runs the same on every push (`.github/workflows/tests.yml`). Each file runs in its own process: some of them
+share state and fail when pytest runs them all in one. A new inline script or a file from another host has to be
+allowed in `guard.py`, or browsers will refuse it; `tests/test_protections.py` says so first.
 
 ## Deploy (cheapest first)
 
@@ -115,7 +118,7 @@ Google Search Console. See `GROWTH.md` for getting your first users.
 - Keep `ENABLE_LINKEDIN=0` on the public site: LinkedIn's terms prohibit scraping, and
   reselling that data is the kind of use they enforce against. Greenhouse/Lever/Ashby and the
   remote boards are public APIs meant for this. Add more companies in `config.json`.
-- Run a single uvicorn worker: the job pool, scheduler and rate limiter live in process memory.
+- Run a single uvicorn worker: the job pool and scheduler live in process memory.
 - The AI resume writer uses Claude when `ANTHROPIC_API_KEY` is set, else Gemini when `GEMINI_API_KEY` is set
   (the free tier, for testing; Google may use free-tier prompts to improve its models), else the rule-based
   reader and `quick_tailor`. `AI_PROVIDER=anthropic|gemini` forces one. `/api/config` shows `"writer": true`

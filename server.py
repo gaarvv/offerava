@@ -46,6 +46,7 @@ import emailer
 import employers
 import fulfil
 import growth
+import guard
 import jobstore
 import lifecycle
 import livesearch
@@ -53,6 +54,7 @@ import payments
 import resumeai
 import roles
 from db import DatabaseDown, conn, ist_day, track
+from guard import client_ip, rate_limit as _rate_limit
 from scorer import fits_experience, rank
 from skills import extract_skills
 from sources import log
@@ -193,18 +195,6 @@ def _visitor(request: Request) -> str:
     return re.sub(r"[^A-Za-z0-9_-]", "", request.headers.get("X-Visitor", ""))[:64]
 
 
-_attempts: dict[str, list[float]] = defaultdict(list)
-
-
-def _rate_limit(key: str, limit: int = 10, window: int = 600) -> None:
-    now = time.time()
-    hits = [t for t in _attempts[key] if now - t < window]
-    if len(hits) >= limit:
-        raise HTTPException(429, "Too many attempts, try again in a few minutes")
-    hits.append(now)
-    _attempts[key] = hits
-
-
 # ----------------------------------------------------------------------------- auth routes
 class SignupIn(BaseModel):
     email: str = Field(max_length=200)
@@ -250,7 +240,7 @@ def _send_verify(user_id: int, email: str) -> bool:
 
 @app.post("/api/signup")
 def signup(body: SignupIn, request: Request, response: Response):
-    _rate_limit(f"signup:{request.client.host if request.client else ''}")
+    _rate_limit(f"signup:{client_ip(request)}")
     email = body.email.strip().lower()
     if not EMAIL_RX.match(email):
         raise HTTPException(400, "Enter a valid email")
@@ -271,6 +261,7 @@ def signup(body: SignupIn, request: Request, response: Response):
 def login(body: LoginIn, request: Request, response: Response):
     email = body.email.strip().lower()
     _rate_limit(f"login:{email}")
+    _rate_limit(f"login-ip:{client_ip(request)}", limit=60)  # one address trying many accounts; a campus shares one
     row = conn().execute("SELECT * FROM users WHERE email=?", (email,)).fetchone()
     if not row or not _check_pw(body.password, row["pw_hash"]):
         raise HTTPException(401, "Wrong email or password")
@@ -336,7 +327,7 @@ def invite_link(code: str):
 @app.get("/api/invite/{code}")
 def invite_info(code: str, request: Request):
     """Who sent this invite, for the note a visitor sees. First name only."""
-    _rate_limit(f"invite:{request.client.host if request.client else ''}", limit=30)
+    _rate_limit(f"invite:{client_ip(request)}", limit=30)
     code = code.lower()
     row = conn().execute("SELECT name FROM users WHERE ref_code=?", (code,)).fetchone() if REF_RX.fullmatch(code) else None
     if not row:
@@ -459,7 +450,7 @@ class ForgotIn(BaseModel):
 def forgot(body: ForgotIn, request: Request):
     """Answers the same way whether or not the account exists, so it can't be used to probe emails."""
     email = body.email.strip().lower()
-    _rate_limit(f"forgot:{request.client.host if request.client else ''}", limit=5)
+    _rate_limit(f"forgot:{client_ip(request)}", limit=5)
     _rate_limit(f"forgot:{email}", limit=3, window=3600)
     if not emailer.enabled():
         raise HTTPException(503, "Password reset by email isn't switched on yet. Write to us from the Contact page.")
@@ -887,7 +878,7 @@ async def profile_resume(request: Request, response: Response, file: UploadFile 
     """Step one for everyone: upload a resume; we read it and suggest titles, experience and cities. The rule-based
     reading comes back at once. With a pass, the page then sends the same file to /api/profile/resume/read, and the AI's
     closer reading (tens of seconds on a busy model) replaces it when it's ready."""
-    _rate_limit(f"upload:{request.client.host if request.client else ''}", limit=12, window=600)
+    _rate_limit(f"upload:{client_ip(request)}", limit=12, window=600)
     text = await _read_upload(file)
     a = _actor(request, response, create=True)
     if a.kind == "user":
@@ -902,7 +893,7 @@ async def profile_resume(request: Request, response: Response, file: UploadFile 
 async def profile_resume_read(request: Request, file: UploadFile = File(...)):
     """The AI's reading of the resume just uploaded. It replaces the quick reading only if that resume is still the
     one on file, and keeps a name the visitor corrected by hand meanwhile."""
-    _rate_limit(f"read:{request.client.host if request.client else ''}", limit=12, window=600)
+    _rate_limit(f"read:{client_ip(request)}", limit=12, window=600)
     a = _actor(request)
     res = a.resume() if a else None
     text = await _read_upload(file)
@@ -984,7 +975,7 @@ def run_search(body: SearchIn, request: Request, response: Response):
     db = conn()
     row = db.execute("SELECT created FROM searches WHERE key=?", (key,)).fetchone()
     if body.fresh or not row or time.time() - row["created"] > livesearch.SEARCH_TTL:
-        _rate_limit(f"search:{request.client.host if request.client else ''}", limit=15, window=600)
+        _rate_limit(f"search:{client_ip(request)}", limit=15, window=600)
         jobs, status = livesearch.search(p, budget=22.0 if ON_VERCEL else 26.0)
         jobstore.save_live(jobs)
         db.execute("""INSERT INTO searches(key, prefs, created, sources, jobs) VALUES(?,?,?,?,?)
@@ -1031,7 +1022,7 @@ class ClosedIn(BaseModel):
 def results_closed(body: ClosedIn, request: Request):
     """Which of these postings their boards say have closed. My jobs asks once it's on screen: the boards take seconds to
     answer, and the list used to wait for them behind an empty page."""
-    _rate_limit(f"closed:{request.client.host if request.client else ''}", limit=60, window=600)
+    _rate_limit(f"closed:{client_ip(request)}", limit=60, window=600, shared=False)
     keys = list(dict.fromkeys(k[:300] for k in body.keys))
     known = {k for k in keys if jobstore.is_closed(k)}
     jobs = [j for k in keys if k not in known and (j := jobstore.peek(k) or jobstore.get(k))]
@@ -1655,7 +1646,7 @@ def company_search(request: Request, q: str = Query("", max_length=80), loc: str
                    hiring: bool = False, offset: int = Query(0, ge=0, le=200000), limit: int = Query(60, ge=1, le=120)):
     """Every company we know of, a page at a time: the ones whose job boards we read, with their open jobs in a place;
     top employers we can't read; then every other US employer with an H-1B approval on USCIS's books (employers.py)."""
-    _rate_limit(f"companies:{request.client.host if request.client else ''}", limit=240, window=60)
+    _rate_limit(f"companies:{client_ip(request)}", limit=240, window=60, shared=False)
     d = companies.directory(CFG)
     counts, places, names = _company_counts(loc)
     for k, name in names.items():
@@ -1749,7 +1740,7 @@ def find_jobs(request: Request, q: str = Query("", max_length=80), offset: int =
               newgrad: bool = False, remote: bool = False, record: bool = False, visa: bool = False):
     """The search: today's openings at the companies we track that hold every word typed, in their title, company, place or
     skills. Public, like the postings themselves; no scores (those need a resume)."""
-    _rate_limit(f"find:{request.client.host if request.client else ''}", limit=400, window=600)
+    _rate_limit(f"find:{client_ip(request)}", limit=400, window=600, shared=False)
     words = re.findall(r"[a-z0-9+#]+", q.lower())
     words = [w for w in words if w not in _SMALL_WORDS] or words  # "python jobs in austin"
     if len(q.strip()) < 2 or not words:
@@ -1825,7 +1816,7 @@ def _resume_text(user_id: int) -> str:
 def job_detail(request: Request, key: str = Query(max_length=300)):
     """The posting's own text, fetched on demand so the match list stays small. Open to everyone: the postings are
     public, and the search flow shows every result."""
-    _rate_limit(f"detail:{request.client.host if request.client else ''}", limit=240, window=600)
+    _rate_limit(f"detail:{client_ip(request)}", limit=240, window=600, shared=False)
     j = _with_description(_job(key))
     return {"closed": bool(jobstore.check_open([j])), "description": (j.description or "")[:30000], "skills": j.extra.get("skills", []),
             "min_years": j.extra.get("min_years"), "level": j.extra.get("level", ""), "url": j.url, "company": j.company,
@@ -2038,7 +2029,7 @@ class OrderIn(BaseModel):
 @app.get("/api/coupon")
 def coupon_info(request: Request, code: str = Query(max_length=30)):
     """Lets the pricing page show discounted prices for a code from a WhatsApp link or typed in."""
-    _rate_limit(f"coupon:{request.client.host if request.client else ''}", limit=30)
+    _rate_limit(f"coupon:{client_ip(request)}", limit=30)
     c, why = payments.coupon_check(code)
     return {"ok": bool(c), "message": why, **(c or {})}
 
@@ -2238,6 +2229,10 @@ def cron_refresh(request: Request):
     else:
         stats = jobstore.refresh(CFG, linkedin=ENABLE_LINKEDIN, budget=150 if ON_VERCEL else None)
     try:
+        guard.sweep()
+    except Exception as e:
+        log(f"clearing old rate limits failed: {e!r}")
+    try:
         stats["alerts"] = alerts.send_due(CFG)
     except Exception as e:
         log(f"job alerts failed: {e!r}")
@@ -2261,10 +2256,12 @@ def health():
 SUPPORT_EMAIL = os.environ.get("SUPPORT_EMAIL", "support@offerava.com")
 
 
+_LEGAL = (HERE / "static" / "legal.html").read_text(encoding="utf-8")
+
+
 @app.get("/legal", response_class=HTMLResponse)
 def legal():
-    page = (HERE / "static" / "legal.html").read_text(encoding="utf-8")
-    page = _versioned(page.replace("<!--HEAD-->", growth.HEAD).replace("<!--BAR-->", growth.bar()).replace("<!--CLOSE-->", growth.close()))
+    page = _versioned(_LEGAL.replace("<!--HEAD-->", growth.HEAD).replace("<!--BAR-->", growth.bar()).replace("<!--CLOSE-->", growth.close()))
     return HTMLResponse(page.replace("support@offerava.com", html.escape(SUPPORT_EMAIL)), headers=SHARED_CACHE)
 
 
@@ -2290,7 +2287,7 @@ class TrackIn(BaseModel):
 
 @app.post("/api/track")
 def track_pageview(body: TrackIn, request: Request):
-    _rate_limit(f"track:{request.client.host if request.client else ''}", limit=300, window=600)
+    _rate_limit(f"track:{client_ip(request)}", limit=300, window=600, shared=False)
     ref = re.sub(r"^https?://(www\.)?", "", body.ref).split("/")[0]
     host = request.headers.get("host", "")
     track("pageview", visitor=_visitor(request), path=body.path, ref="" if ref == host else ref, utm=body.utm)
@@ -2538,7 +2535,7 @@ def _seo_hit(request: Request) -> None:
     if not ua or _BOT_UA.search(ua):
         return
     try:  # a person reads a few pages a minute; a loop past that would only bloat the events table
-        _rate_limit(f"seo:{request.client.host if request.client else ''}", limit=30, window=600)
+        _rate_limit(f"seo:{client_ip(request)}", limit=30, window=600, shared=False)
     except HTTPException:
         return
     ref = re.sub(r"^https?://(www\.)?", "", request.headers.get("referer", "")).split("/")[0]
@@ -2823,6 +2820,8 @@ _INDEX = _versioned((HERE / "static" / "index.html").read_text(encoding="utf-8")
                                               growth.SITE_URL + "/")))
 
 
+app.add_middleware(guard.BrowserProtections, csp=guard.policy(_INDEX, _LEGAL, growth.STAMP_SCRIPT))
+
 # The stamps already on the landing page's passport when it opens: the employers with the most new H-1B approvals.
 _STAMPS = [{"name": c["name"], "h1b": {"fy": c["fy"], "new": c["new"]}} for c in h1b.ranked()[:4]]
 
@@ -2842,7 +2841,7 @@ def spa(path: str):
     # visitor, so the page stays the same for everyone and the CDN can serve it (a deploy clears the CDN's copy).
     cfg = public_config()
     boot = json.dumps({"config": cfg, "plans": _plans(None), "h1b": _STAMPS}, separators=(",", ":")).replace("<", "\\u003c")
-    page = _INDEX.replace("<!--BOOT-->", f"<script>window.OO_BOOT={boot}</script>")
+    page = _INDEX.replace("<!--BOOT-->", f'<script type="application/json" id="boot">{boot}</script>')
     if path in PUBLIC_PATHS:
         page = page.replace(f'<link rel="canonical" href="{growth.SITE_URL}/">',
                             f'<link rel="canonical" href="{growth.SITE_URL}/{path}">', 1)

@@ -14,6 +14,7 @@ import os
 import re
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -69,7 +70,7 @@ def _jobs():
 def _use_sqlite(n):
     db.MONGO, db.PG = False, False
     db.DB_PATH = Path(_tmp) / f"run{n}.db"
-    db._local.conn = None
+    db._local = threading.local()
 
 
 def _use_mongo(n):
@@ -86,7 +87,7 @@ def _use_mongo(n):
 
 
 def _fresh_app():
-    server._attempts.clear()
+    server.guard._attempts.clear()
     jobstore._pool = None
     for name in ("_company_cache", "_results_cache"):
         if hasattr(server, name):
